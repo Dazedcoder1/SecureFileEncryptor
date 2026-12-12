@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Secure File Encryptor Pro
+GenericName=File Encryption
+Comment=Encrypt files and folders with a password
+Exec=secure-file-encryptor %F
+Icon=secure-file-encryptor
+Terminal=false
+Categories=Utility;Security;Qt;
+MimeType=application/x-sfep;
+Keywords=encrypt;decrypt;password;privacy;aes;

@@ -16,11 +16,13 @@ build/
 dist/
 *.egg-info/
 *.spec
+!packaging/sfe.spec
 
 # Runtime artifacts (never commit user data)
 *.log
 *.log.*
-database/history.db
+history.db
+activity.db
 settings.json
 *.sfep
 
