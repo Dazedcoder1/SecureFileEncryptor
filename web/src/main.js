@@ -1,0 +1,578 @@
+import './styles.css';
+import { hydrateIcons, icon, setIcon } from './icons.js';
+import { estimate, generate, policyIssues } from './core/passwords.js';
+
+// ------------------------------------------------------------------ helpers
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+function human(n) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return i === 0 ? `${n} B` : `${n.toFixed(1)} ${units[i]}`;
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = el('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 120_000);
+}
+
+async function looksEncrypted(file) {
+  if (file.size < 5) return false;
+  const b = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  return b[0] === 0x53 && b[1] === 0x46 && b[2] === 0x45 && b[3] === 0x50;
+}
+
+// ------------------------------------------------------------------ theme
+const THEME_KEY = 'sfe-theme';
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+function currentTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  return saved === 'light' || saved === 'dark' ? saved : systemDark.matches ? 'dark' : 'light';
+}
+function applyTheme() {
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme;
+  const btn = $('theme-toggle');
+  setIcon(btn.querySelector('.ico'), theme === 'dark' ? 'sun' : 'moon');
+  btn.querySelector('.label').textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+  btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+}
+
+// ------------------------------------------------------------------ worker
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+const pending = new Map();
+let nextId = 1;
+worker.onmessage = (e) => {
+  const msg = e.data;
+  const job = pending.get(msg.id);
+  if (!job) return;
+  if (msg.type === 'progress') job.onProgress(msg);
+  else {
+    pending.delete(msg.id);
+    if (msg.type === 'done') job.resolve(msg.result);
+    else job.reject(msg);
+  }
+};
+function runJob(message, onProgress) {
+  const id = nextId++;
+  const promise = new Promise((resolve, reject) => pending.set(id, { resolve, reject, onProgress }));
+  worker.postMessage({ ...message, id });
+  return { id, promise };
+}
+
+// ------------------------------------------------------------------ state
+const PAGES = {
+  encrypt: {
+    title: 'Encrypt',
+    subtitle: 'Lock files and folders with a password. Only someone with the password can open them.',
+    dropIcon: 'lock',
+    dropTitle: 'Drop files or folders to encrypt',
+    dropTitleTouch: 'Choose files to encrypt',
+    dropSub: 'Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included.',
+    verb: 'Encrypt',
+    runIcon: 'lock',
+  },
+  decrypt: {
+    title: 'Decrypt',
+    subtitle: 'Open .sfep files with the password they were encrypted with.',
+    dropIcon: 'unlock',
+    dropTitle: 'Drop .sfep files to decrypt',
+    dropTitleTouch: 'Choose .sfep files to decrypt',
+    dropSub: 'Original names are restored. Encrypted folders download as a .zip. Files from the desktop app, including version 1, open too.',
+    verb: 'Decrypt',
+    runIcon: 'unlock',
+  },
+};
+const lists = { encrypt: [], decrypt: [] };
+const passwords = { encrypt: ['', ''], decrypt: ['', ''] };
+let page = 'encrypt';
+let running = null; // { mode, cancelled, jobId }
+let itemSeq = 1;
+const touchOnly = window.matchMedia('(hover: none)').matches;
+const folderPickerSupported = 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
+
+// ------------------------------------------------------------------ navigation
+function showPage(name) {
+  if (!['encrypt', 'decrypt', 'about'].includes(name)) name = 'encrypt';
+  if (page !== 'about' && PAGES[page]) passwords[page] = [$('pw').value, $('pw2').value];
+  page = name;
+  for (const b of document.querySelectorAll('.nav-btn')) {
+    if (b.dataset.page === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  $('about-page').hidden = name !== 'about';
+  $('crypto-page').hidden = name === 'about';
+  if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+  if (name === 'about') return;
+
+  const cfg = PAGES[name];
+  const enc = name === 'encrypt';
+  $('page-title').textContent = cfg.title;
+  $('page-subtitle').textContent = cfg.subtitle;
+  setIcon($('drop-icon'), cfg.dropIcon);
+  $('drop-title').textContent = touchOnly ? cfg.dropTitleTouch : cfg.dropTitle;
+  $('drop-sub').textContent = cfg.dropSub;
+  $('add-folder').hidden = !enc || !folderPickerSupported;
+  $('pw2-wrap').hidden = !enc;
+  $('suggest').hidden = !enc;
+  $('pw-note').hidden = !enc;
+  $('options-card').hidden = !enc;
+  $('pw').autocomplete = enc ? 'new-password' : 'current-password';
+  $('pw').placeholder = 'Password';
+  [$('pw').value, $('pw2').value] = passwords[name];
+  hideBanner();
+  updatePassword();
+  renderList();
+}
+
+// ------------------------------------------------------------------ password
+function updatePassword() {
+  const enc = page === 'encrypt';
+  const pw = $('pw').value;
+  const strength = $('strength');
+  strength.hidden = !enc || !pw;
+  if (enc && pw) {
+    const r = estimate(pw);
+    const colours = ['--danger', '--danger', '--warning', '--success', '--success'];
+    $('meter-fill').style.width = `${Math.max(r.score, 6)}%`;
+    $('meter-fill').style.background = `var(${colours[r.strength]})`;
+    $('strength-label').textContent = `Strength: ${r.label}`;
+    $('strength-hint').textContent = r.hint;
+  }
+  const pw2 = $('pw2').value;
+  const issue = $('pw-issue');
+  issue.hidden = true;
+  if (enc && pw2 && pw2 !== pw && pw2.length >= Math.min(pw.length, 1)) {
+    if (!pw.startsWith(pw2)) {
+      issue.textContent = "The passwords don't match.";
+      issue.hidden = false;
+    }
+  }
+  updateRunButton();
+}
+
+function toggleEye(btn) {
+  const input = $(btn.dataset.target);
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  setIcon(btn.querySelector('.ico'), show ? 'eye-off' : 'eye');
+  btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+}
+
+async function suggestPassword() {
+  const pw = generate(20);
+  for (const id of ['pw', 'pw2']) {
+    $(id).value = pw;
+    $(id).type = 'text';
+  }
+  for (const b of document.querySelectorAll('.eye')) {
+    setIcon(b.querySelector('.ico'), 'eye-off');
+    b.setAttribute('aria-label', 'Hide password');
+  }
+  updatePassword();
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(pw);
+    copied = true;
+  } catch {
+    /* clipboard not allowed; the password is visible to copy by hand */
+  }
+  $('strength-hint').textContent = copied
+    ? 'Copied to your clipboard. Save it in your password manager before you continue.'
+    : 'Save this password somewhere safe before you continue.';
+}
+
+// ------------------------------------------------------------------ adding items
+function addItems(list, items) {
+  for (const it of items) list.push({ id: itemSeq++, status: 'queued', ...it });
+  hideBanner();
+  renderList();
+}
+
+function folderItemFromEntries(name, files, dirs) {
+  const entries = [
+    ...[...dirs].sort().map((path) => ({ path, dir: true })),
+    ...files.map(({ path, file }) => ({ path, file })),
+  ];
+  const size = files.reduce((n, f) => n + f.file.size, 0);
+  return { kind: 'folder', name, entries, size, count: files.length };
+}
+
+/** Files from <input webkitdirectory>, grouped by top folder. */
+function foldersFromInput(fileList) {
+  const groups = new Map();
+  for (const file of fileList) {
+    const parts = (file.webkitRelativePath || file.name).split('/');
+    const top = parts.shift();
+    if (!groups.has(top)) groups.set(top, { files: [], dirs: new Set() });
+    const g = groups.get(top);
+    for (let i = 1; i < parts.length; i++) g.dirs.add(parts.slice(0, i).join('/'));
+    g.files.push({ path: parts.join('/'), file });
+  }
+  return [...groups].map(([name, g]) => folderItemFromEntries(name, g.files, g.dirs));
+}
+
+const readEntries = (reader) => new Promise((res, rej) => reader.readEntries(res, rej));
+const entryFile = (entry) => new Promise((res, rej) => entry.file(res, rej));
+
+async function walkDirectory(dirEntry) {
+  const files = [];
+  const dirs = new Set();
+  async function walk(dir, prefix) {
+    const reader = dir.createReader();
+    for (;;) {
+      const batch = await readEntries(reader);
+      if (!batch.length) break;
+      for (const entry of batch) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory) {
+          dirs.add(path);
+          await walk(entry, path);
+        } else if (entry.isFile) {
+          files.push({ path, file: await entryFile(entry) });
+        }
+      }
+    }
+  }
+  await walk(dirEntry, '');
+  return { files, dirs };
+}
+
+async function itemsFromDrop(dataTransfer) {
+  const out = [];
+  const entries = [...dataTransfer.items]
+    .filter((i) => i.kind === 'file')
+    .map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null));
+  if (entries.length && entries.every(Boolean)) {
+    for (const entry of entries) {
+      if (entry.isDirectory) {
+        const { files, dirs } = await walkDirectory(entry);
+        out.push({ dir: true, name: entry.name, files, dirs });
+      } else {
+        out.push({ file: await entryFile(entry) });
+      }
+    }
+  } else {
+    for (const file of dataTransfer.files) out.push({ file });
+  }
+  return out;
+}
+
+async function addToDecrypt(files) {
+  const items = [];
+  for (const file of files) {
+    const ok = await looksEncrypted(file);
+    items.push(
+      ok
+        ? { kind: 'file', name: file.name, size: file.size, file }
+        : { kind: 'file', name: file.name, size: file.size, file, status: 'error', error: 'This is not a file encrypted by Secure File Encryptor.', invalid: true },
+    );
+  }
+  addItems(lists.decrypt, items);
+}
+
+async function handleDropped(dropped) {
+  if (page === 'decrypt') {
+    const files = [];
+    for (const d of dropped) {
+      if (d.dir) files.push(...d.files.map((f) => f.file).filter((f) => f.name.toLowerCase().endsWith('.sfep')));
+      else files.push(d.file);
+    }
+    await addToDecrypt(files);
+    return;
+  }
+  // Encrypting: if everything dropped is already encrypted, offer it to Decrypt instead.
+  const plainFiles = dropped.filter((d) => !d.dir).map((d) => d.file);
+  if (plainFiles.length && plainFiles.length === dropped.length) {
+    const flags = await Promise.all(plainFiles.map(looksEncrypted));
+    if (flags.every(Boolean)) {
+      showPage('decrypt');
+      await addToDecrypt(plainFiles);
+      showBanner('These files are already encrypted, so they were added to Decrypt.', '', false);
+      return;
+    }
+  }
+  addItems(
+    lists.encrypt,
+    dropped.map((d) =>
+      d.dir ? folderItemFromEntries(d.name, d.files, d.dirs) : { kind: 'file', name: d.file.name, size: d.file.size, file: d.file },
+    ),
+  );
+}
+
+// ------------------------------------------------------------------ list
+function renderList() {
+  if (page === 'about') return;
+  const list = lists[page];
+  const ul = $('items');
+  ul.replaceChildren();
+  $('list-head').hidden = list.length === 0;
+  $('list-count').textContent = `${plural(list.length, 'ITEM').toUpperCase()}`;
+  $('clear-list').disabled = !!running;
+  for (const item of list) ul.append(renderItem(item));
+  updateRunButton();
+}
+
+function itemSubtitle(item) {
+  if (item.status === 'error') return item.error;
+  if (item.status === 'done') {
+    return page === 'encrypt' || item.result.kind === 'file'
+      ? `Saved as ${item.result.fileName}`
+      : `Folder saved as ${item.result.fileName}`;
+  }
+  if (item.status === 'working') {
+    if (item.phase === 'key') return 'Preparing the key…';
+    if (item.phase === 'zip') return 'Packing the folder…';
+    const pct = item.total ? Math.floor((item.done / item.total) * 100) : 0;
+    return `${page === 'encrypt' ? 'Encrypting' : 'Decrypting'}… ${pct}%`;
+  }
+  if (item.kind === 'folder') return `Folder · ${plural(item.count, 'file')} · ${human(item.size)}`;
+  return human(item.size);
+}
+
+function renderItem(item) {
+  const li = el('li', `item ${item.status}`);
+  li.dataset.id = item.id;
+  const iconBox = el('div', 'item-icon');
+  iconBox.append(icon(item.kind === 'folder' ? 'folder' : page === 'decrypt' ? 'file-lock' : 'file'));
+  const body = el('div', 'item-body');
+  body.append(el('div', 'item-name', item.name), el('div', 'item-sub', itemSubtitle(item)));
+  if (item.status === 'working') {
+    const bar = el('div', `item-progress${item.phase === 'data' ? '' : ' indeterminate'}`);
+    const fill = el('div');
+    if (item.phase === 'data' && item.total) fill.style.width = `${(item.done / item.total) * 100}%`;
+    bar.append(fill);
+    body.append(bar);
+  }
+  const actions = el('div', 'item-actions');
+  if (item.status === 'done') {
+    const dl = el('button', 'btn small-btn');
+    dl.append(icon('download'), document.createTextNode('Save'));
+    dl.title = `Save ${item.result.fileName} again`;
+    dl.addEventListener('click', () => saveBlob(item.result.blob, item.result.fileName));
+    const ok = el('span', 'ok');
+    ok.append(icon('check'));
+    actions.append(dl, ok);
+  }
+  if (item.status !== 'working') {
+    const rm = el('button', 'icon-btn');
+    rm.setAttribute('aria-label', `Remove ${item.name}`);
+    rm.append(icon('x'));
+    rm.disabled = !!running;
+    rm.addEventListener('click', () => {
+      const list = lists[page];
+      list.splice(list.indexOf(item), 1);
+      renderList();
+    });
+    actions.append(rm);
+  }
+  li.append(iconBox, body, actions);
+  return li;
+}
+
+function updateItem(item) {
+  const li = $('items').querySelector(`[data-id="${item.id}"]`);
+  if (li) li.replaceWith(renderItem(item));
+}
+
+function updateRunButton() {
+  if (page === 'about') return;
+  const cfg = PAGES[page];
+  const todo = lists[page].filter((i) => i.status !== 'done' && !i.invalid).length;
+  const runBtn = $('run');
+  setIcon(runBtn.querySelector('.ico'), cfg.runIcon);
+  if (running && running.mode === page) {
+    $('run-label').textContent = `${cfg.verb === 'Encrypt' ? 'Encrypting' : 'Decrypting'}…`;
+    runBtn.disabled = true;
+    $('cancel').hidden = false;
+    return;
+  }
+  $('cancel').hidden = true;
+  $('run-label').textContent = todo ? `${cfg.verb} ${plural(todo, 'item')}` : cfg.verb;
+  runBtn.disabled = !!running || todo === 0 || !$('pw').value;
+}
+
+// ------------------------------------------------------------------ banner
+function showBanner(text, sub, isError) {
+  const b = $('banner');
+  b.hidden = false;
+  b.classList.toggle('error', !!isError);
+  setIcon(b.querySelector('.banner-icon'), isError ? 'alert' : 'check');
+  const t = $('banner-text');
+  t.textContent = text;
+  if (sub) t.append(el('span', 'small', sub));
+}
+function hideBanner() {
+  $('banner').hidden = true;
+}
+
+// ------------------------------------------------------------------ run
+async function run() {
+  const mode = page;
+  const pw = $('pw').value;
+  if (mode === 'encrypt') {
+    const issues = policyIssues(pw, $('pw2').value);
+    if (issues.length) {
+      $('pw-issue').textContent = issues[0];
+      $('pw-issue').hidden = false;
+      return;
+    }
+  }
+  const todo = lists[mode].filter((i) => i.status !== 'done' && !i.invalid);
+  if (!todo.length || !pw) return;
+  running = { mode, cancelled: false, jobId: null };
+  hideBanner();
+  const level = $('level').value;
+  const hideName = $('hide-names').checked;
+  for (const item of todo) {
+    item.status = 'queued';
+    item.error = undefined;
+  }
+  renderList();
+
+  let ok = 0;
+  let failed = 0;
+  let wrongPassword = 0;
+  for (const item of todo) {
+    if (running.cancelled) break;
+    item.status = 'working';
+    item.phase = 'key';
+    if (page === mode) updateItem(item);
+    const message =
+      mode === 'encrypt'
+        ? {
+            type: 'encrypt',
+            password: pw,
+            level,
+            hideName,
+            item: item.kind === 'folder' ? { kind: 'folder', name: item.name, entries: item.entries } : { kind: 'file', file: item.file },
+          }
+        : { type: 'decrypt', password: pw, file: item.file };
+    const job = runJob(message, (p) => {
+      item.phase = p.phase;
+      item.done = p.done;
+      item.total = p.total;
+      if (page === mode) updateItem(item);
+    });
+    running.jobId = job.id;
+    try {
+      item.result = await job.promise;
+      item.status = 'done';
+      ok++;
+      saveBlob(item.result.blob, item.result.fileName);
+    } catch (err) {
+      if (err.code === 'cancelled') {
+        item.status = 'queued';
+      } else {
+        item.status = 'error';
+        item.error = err.message;
+        failed++;
+        if (err.code === 'wrong-password') wrongPassword++;
+      }
+    }
+    if (page === mode) updateItem(item);
+  }
+  const cancelled = running.cancelled;
+  running = null;
+  if (page === mode) {
+    renderList();
+    const verb = mode === 'encrypt' ? 'encrypted' : 'decrypted';
+    const where = ok ? 'Your browser saved the results to your downloads.' : '';
+    if (cancelled) showBanner(`Stopped. ${plural(ok, 'item')} ${verb}.`, where, false);
+    else if (failed && wrongPassword === failed && !ok) showBanner('The password is incorrect.', 'Check it and try again.', true);
+    else if (failed) showBanner(`${plural(ok, 'item')} ${verb}, ${failed} failed.`, where, true);
+    else showBanner(`${plural(ok, 'item')} ${verb}`, where, false);
+  }
+}
+
+function cancel() {
+  if (!running) return;
+  running.cancelled = true;
+  if (running.jobId) worker.postMessage({ type: 'cancel', id: running.jobId });
+}
+
+// ------------------------------------------------------------------ wiring
+function init() {
+  hydrateIcons();
+  applyTheme();
+  systemDark.addEventListener('change', applyTheme);
+  $('theme-toggle').addEventListener('click', () => {
+    localStorage.setItem(THEME_KEY, currentTheme() === 'dark' ? 'light' : 'dark');
+    applyTheme();
+  });
+
+  for (const b of document.querySelectorAll('.nav-btn')) b.addEventListener('click', () => showPage(b.dataset.page));
+  window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
+
+  for (const id of ['pw', 'pw2']) $(id).addEventListener('input', updatePassword);
+  $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
+  $('pw2').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
+  for (const b of document.querySelectorAll('.eye')) b.addEventListener('click', () => toggleEye(b));
+  $('suggest').addEventListener('click', suggestPassword);
+  $('level').addEventListener('change', () => {
+    $('level-note').textContent =
+      $('level').value === 'high'
+        ? 'Slower, and needs 256 MB of free memory. Best on computers.'
+        : 'Works well on phones and computers.';
+  });
+
+  $('add-files').addEventListener('click', (e) => { e.stopPropagation(); $('file-input').click(); });
+  $('add-folder').addEventListener('click', (e) => { e.stopPropagation(); $('folder-input').click(); });
+  $('file-input').addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (page === 'decrypt') await addToDecrypt(files);
+    else await handleDropped(files.map((file) => ({ file })));
+  });
+  $('folder-input').addEventListener('change', (e) => {
+    const items = foldersFromInput([...e.target.files]);
+    e.target.value = '';
+    addItems(lists.encrypt, items);
+  });
+
+  const zone = $('dropzone');
+  zone.addEventListener('click', (e) => {
+    if (e.target.closest('button, input')) return;
+    $('file-input').click();
+  });
+  zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file-input').click(); } });
+  let depth = 0;
+  zone.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; zone.classList.add('active'); });
+  zone.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; zone.classList.remove('active'); } });
+  zone.addEventListener('dragover', (e) => e.preventDefault());
+  zone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    depth = 0;
+    zone.classList.remove('active');
+    if (running) return;
+    await handleDropped(await itemsFromDrop(e.dataTransfer));
+  });
+  // A file dropped anywhere else would make the browser navigate away from the page.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  $('clear-list').addEventListener('click', () => { lists[page].length = 0; hideBanner(); renderList(); });
+  $('banner-close').addEventListener('click', hideBanner);
+  $('run').addEventListener('click', run);
+  $('cancel').addEventListener('click', cancel);
+  window.addEventListener('beforeunload', (e) => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+
+  showPage(location.hash.slice(1) || 'encrypt');
+}
+
+init();

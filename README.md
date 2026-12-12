@@ -4,6 +4,8 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 
 ![Encrypt screen, dark theme](docs/screenshots/encrypt-dark.png)
 
+**Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
+
 ## Features
 
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
@@ -25,6 +27,21 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 | ![Encrypt, light](docs/screenshots/encrypt-light.png) | ![Decrypt, light](docs/screenshots/decrypt-light.png) |
 | **In progress** | **Settings** |
 | ![Progress, dark](docs/screenshots/encrypt-progress-dark.png) | ![Settings, dark](docs/screenshots/settings-dark.png) |
+
+## Web app
+
+The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; the page has no server to send anything to.
+
+- Folders you decrypt in the browser download as a `.zip`.
+- The desktop app is faster for very large files (several GB), because the browser keeps the result in memory until it is saved.
+
+The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, and [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
+
+```bash
+cd web && npm ci
+npm run dev      # local preview
+npm test         # unit tests
+```
 
 ## Install
 
