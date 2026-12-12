@@ -1,0 +1,239 @@
+"""Application window: sidebar navigation and the four pages."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sfe import APP_NAME, __version__
+from sfe.core import jobs
+from sfe.gui import icons, theme
+from sfe.gui import widgets as w
+from sfe.gui.pages.activity_page import ActivityPage
+from sfe.gui.pages.crypto_page import CryptoPage, is_encrypted
+from sfe.gui.pages.settings_page import SettingsPage
+from sfe.storage.history import History, HistoryError
+from sfe.storage.settings import SettingsStore
+
+logger = logging.getLogger(__name__)
+
+PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_ACTIVITY, PAGE_SETTINGS = range(4)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, settings: SettingsStore, data_dir: Path) -> None:
+        super().__init__()
+        self.settings = settings
+        self.data_dir = data_dir
+        self.history: History | None = None
+        self._open_history()
+
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(icons.app_icon())
+        self.setMinimumSize(940, 640)
+        self.resize(1160, 760)
+        self.setAcceptDrops(True)
+
+        central = QWidget()
+        central.setObjectName("Content")
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.setCentralWidget(central)
+
+        outer.addWidget(self._build_sidebar())
+        self.stack = QStackedWidget()
+        outer.addWidget(self.stack, 1)
+
+        self.encrypt_page = CryptoPage(jobs.ENCRYPT, settings)
+        self.decrypt_page = CryptoPage(jobs.DECRYPT, settings)
+        self.activity_page = ActivityPage(settings, self.history)
+        self.settings_page = SettingsPage(settings)
+        for page in (self.encrypt_page, self.decrypt_page, self.activity_page, self.settings_page):
+            self.stack.addWidget(page)
+
+        for page in (self.encrypt_page, self.decrypt_page):
+            page.drop.paths_dropped.connect(self.route_paths)
+            page.busy_changed.connect(self._busy_changed)
+            page.batch_finished.connect(self._record)
+        self.activity_page.open_settings.connect(lambda: self.go(PAGE_SETTINGS))
+        self.settings_page.theme_changed.connect(self.apply_theme)
+        self.settings_page.settings_changed.connect(self._settings_changed)
+
+        if settings.settings.window_geometry:
+            self.restoreGeometry(QByteArray.fromBase64(settings.settings.window_geometry.encode()))
+        self.go(PAGE_ENCRYPT)
+
+    # ---------------------------------------------------------------- sidebar
+    def _build_sidebar(self) -> QWidget:
+        side = QFrame()
+        side.setObjectName("Sidebar")
+        side.setFixedWidth(232)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(16, 20, 16, 16)
+        lay.setSpacing(4)
+
+        brand = QHBoxLayout()
+        brand.setSpacing(10)
+        logo = w.label()
+        logo.setPixmap(icons.render_svg(icons.APP_ICON_SVG.encode(), 36))
+        brand.addWidget(logo)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(w.label("Secure File", "Brand"))
+        names.addWidget(w.label("Encryptor Pro", "BrandSub"))
+        brand.addLayout(names, 1)
+        lay.addLayout(brand)
+        lay.addSpacing(22)
+
+        self.nav = QButtonGroup(self)
+        self.nav.setExclusive(True)
+        self._nav_buttons: list[QPushButton] = []
+        for index, (text, _icon_name) in enumerate(
+            (("Encrypt", "lock"), ("Decrypt", "unlock"), ("Activity", "clock"), ("Settings", "settings"))
+        ):
+            btn = QPushButton(f"  {text}")
+            btn.setObjectName("NavButton")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=index: self.go(i))
+            self.nav.addButton(btn, index)
+            self._nav_buttons.append(btn)
+            lay.addWidget(btn)
+        theme.hub.subscribe(self._retint_nav)
+        self.nav.idToggled.connect(lambda *_: self._retint_nav(theme.current()))
+
+        lay.addStretch(1)
+        self.theme_btn = QPushButton()
+        self.theme_btn.setObjectName("Ghost")
+        self.theme_btn.setCursor(Qt.PointingHandCursor)
+        self.theme_btn.clicked.connect(self._toggle_theme)
+        lay.addWidget(self.theme_btn, 0, Qt.AlignLeft)
+        theme.hub.subscribe(self._retint_theme_btn)
+        foot = w.label(f"Version {__version__}  ·  AES-256-GCM", "SidebarFoot")
+        lay.addWidget(foot)
+        return side
+
+    def _retint_nav(self, p: theme.Palette) -> None:
+        names = ("lock", "unlock", "clock", "settings")
+        for btn, name in zip(self._nav_buttons, names, strict=False):
+            btn.setIcon(icons.icon(name, p.accent if btn.isChecked() else p.muted, 20))
+
+    def _retint_theme_btn(self, p: theme.Palette) -> None:
+        dark = p.name == "dark"
+        self.theme_btn.setText("  Light mode" if dark else "  Dark mode")
+        self.theme_btn.setIcon(icons.icon("sun" if dark else "moon", p.muted, 18))
+
+    # ------------------------------------------------------------- navigation
+    def go(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        self._nav_buttons[index].setChecked(True)
+        if index == PAGE_ACTIVITY:
+            self.activity_page.reload()
+
+    def route_paths(self, paths: list[Path]) -> None:
+        """Send encrypted files to Decrypt and everything else to Encrypt."""
+        paths = [p for p in paths if p.exists()]
+        to_decrypt = [p for p in paths if is_encrypted(p)]
+        to_encrypt = [p for p in paths if p not in to_decrypt]
+        if to_encrypt:
+            self.encrypt_page.add_paths(to_encrypt)
+        if to_decrypt:
+            self.decrypt_page.add_paths(to_decrypt)
+        if to_decrypt and not to_encrypt:
+            self.go(PAGE_DECRYPT)
+        elif to_encrypt:
+            self.go(PAGE_ENCRYPT)
+            if to_decrypt:
+                n = len(to_decrypt)
+                self.encrypt_page.banner.show_message(
+                    "info",
+                    f"{n} encrypted file{'s were' if n != 1 else ' was'} added to Decrypt",
+                    "Already-encrypted files go to the Decrypt list automatically.",
+                )
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        paths = [Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            event.acceptProposedAction()
+            self.route_paths(paths)
+
+    # ------------------------------------------------------------------ theme
+    def apply_theme(self, key: str) -> None:
+        theme.hub.set(QApplication.instance(), theme.resolve(key))
+
+    def _toggle_theme(self) -> None:
+        new = "light" if theme.current().name == "dark" else "dark"
+        self.settings.update(theme=new)
+        for btn in self.settings_page.theme_group.buttons():
+            btn.setChecked(btn.text().lower() == new)
+        self.apply_theme(new)
+
+    # ---------------------------------------------------------------- history
+    def _open_history(self) -> None:
+        if not self.settings.settings.keep_history:
+            self.history = None
+            return
+        try:
+            self.history = History(self.data_dir)
+            self.history.prune(self.settings.settings.history_limit)
+        except HistoryError as exc:
+            logger.warning("%s", exc)
+            self.history = None
+
+    def _settings_changed(self) -> None:
+        had = self.history is not None
+        self._open_history()
+        if had != (self.history is not None):
+            self.activity_page.set_history(self.history)
+        for page in (self.encrypt_page, self.decrypt_page):
+            if not page.is_busy():
+                page.apply_settings()
+
+    def _record(self, mode: str, summary: jobs.BatchSummary) -> None:
+        if self.history is None:
+            return
+        try:
+            for o in summary.outcomes:
+                self.history.add(mode, o.source.name, o.size_bytes, o.ok, o.message)
+        except HistoryError as exc:
+            logger.warning("%s", exc)
+
+    # ------------------------------------------------------------------ busy
+    def _busy_changed(self, _busy: bool) -> None:
+        busy = self.encrypt_page.is_busy() or self.decrypt_page.is_busy()
+        self.settings_page.setEnabled(not busy)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self.encrypt_page.is_busy() or self.decrypt_page.is_busy():
+            answer = QMessageBox.question(
+                self, APP_NAME, "An operation is still running. Cancel it and quit? Unfinished files are removed."
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            for page in (self.encrypt_page, self.decrypt_page):
+                if page._worker is not None:  # noqa: SLF001
+                    page._worker.cancel()  # noqa: SLF001
+            for thread in self.findChildren(type(self.thread())):
+                thread.wait(5000)
+        self.settings.update(window_geometry=bytes(self.saveGeometry().toBase64()).decode())
+        super().closeEvent(event)

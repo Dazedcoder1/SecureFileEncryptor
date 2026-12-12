@@ -1,0 +1,52 @@
+name: Build apps
+
+# Builds downloadable apps for each OS. Runs on version tags or by hand.
+# It only uploads build artifacts; publishing a release stays a manual step.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - run: pip install -e ".[dev]"
+      - run: python scripts/build.py
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $v = python -c "import sfe; print(sfe.__version__)"
+          iscc "/DAppVersion=$v" packaging\windows\installer.iss
+      - name: Archive
+        shell: bash
+        run: |
+          cd dist
+          case "${{ runner.os }}" in
+            macOS) ditto -c -k --keepParent "Secure File Encryptor Pro.app" SecureFileEncryptor-macOS.zip ;;
+            Linux) tar czf SecureFileEncryptor-Linux.tar.gz SecureFileEncryptor ;;
+            Windows) 7z a SecureFileEncryptor-Windows-portable.zip SecureFileEncryptor > /dev/null ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SecureFileEncryptor-${{ runner.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*Setup*.exe

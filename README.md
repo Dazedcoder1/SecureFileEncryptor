@@ -1,151 +1,121 @@
-# 🛡 Secure File Encryptor Pro
+# Secure File Encryptor Pro
 
-![Python](https://img.shields.io/badge/Python-3.12%2B-blue?logo=python&logoColor=white)
-![PyQt5](https://img.shields.io/badge/GUI-PyQt5-41cd52?logo=qt&logoColor=white)
-![Encryption](https://img.shields.io/badge/Encryption-AES--256--GCM-orange)
-![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088ff?logo=githubactions&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-134%20passing-brightgreen)
-![License](https://img.shields.io/badge/License-MIT-yellow)
-![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
+Encrypt files and folders with a password, on Windows, macOS and Linux. One clean window for people, one `sfe` command for scripts, and a file format built on standard, well-reviewed cryptography.
 
-A professional desktop application for encrypting and decrypting files and folders with industry-standard authenticated cryptography — built with Python, PyQt5, and the `cryptography` library using Clean Architecture principles.
+![Encrypt screen, dark theme](docs/screenshots/encrypt-dark.png)
 
----
+## Features
 
-## ✨ Features
+- **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
+- **Drag and drop.** Drop anything on the window: encrypted files go to Decrypt, everything else to Encrypt.
+- **Strong by default.** AES-256-GCM with Argon2id, a memory-hard password hash that makes guessing expensive.
+- **Nothing leaks.** File names, sizes and contents are all inside the encryption. Turn on *Hide file names* and even the output file gets a random name.
+- **Tamper-proof.** Any change, truncation or reordering of an encrypted file is detected, and a wrong password is told apart from a damaged file.
+- **Big files are fine.** Data is streamed in 1 MiB pieces, so a 50 GB video never sits in memory.
+- **Safe writes.** Output appears only when it is complete; a cancelled or failed job leaves nothing half-written behind.
+- **Private by default.** The activity list is off until you turn it on, and even then it stores only time, action, file name, size and result.
+- **Light and dark themes**, following your system by default.
+- **Command line** for automation: `sfe encrypt`, `sfe decrypt`, `sfe info`.
+- **Opens older files.** Files made by version 1 of this app still decrypt.
 
-- **AES-256-GCM authenticated encryption** — confidentiality *and* tamper detection in one primitive
-- **Password-based key derivation** — PBKDF2-HMAC-SHA256 with 600,000 iterations and a random per-file salt
-- **Streaming engine** — files are processed in 4 MiB chunks, so a 20 GB video never sits in RAM
-- **Folder encryption** — recursive, preserving the directory structure exactly
-- **Integrity verification** — SHA-256 of the plaintext is stored (authenticated) and re-checked after decryption: explicit *Integrity Passed / Failed* verdict
-- **Wrong-password vs. corrupted-file detection** — a key check value (KCV) in the header distinguishes the two error cases
-- **Drag & drop** — single files, multiple files, or whole folders; encrypted items are auto-routed to decryption
-- **Modern GUI with dark & light themes** — rounded controls, hover states, accent colors, one-click toggle
-- **Live progress** — current file, overall percentage, speed, elapsed and remaining time
-- **Fully responsive** — all crypto runs on QThread workers with cooperative cancellation; the UI never freezes
-- **Encryption history** — SQLite-backed log with search, filter, sort, delete, and CSV export
-- **Settings** — default save location, overwrite policy, integrity auto-verify, history size, language-ready
-- **Secure by design** — passwords never stored or logged, wipeable password buffers, atomic output files, crafted-file hardening
+## Screenshots
 
-## 📸 Screenshots
+| Encrypt | Decrypt |
+|---|---|
+| ![Encrypt, light](docs/screenshots/encrypt-light.png) | ![Decrypt, light](docs/screenshots/decrypt-light.png) |
+| **In progress** | **Settings** |
+| ![Progress, dark](docs/screenshots/encrypt-progress-dark.png) | ![Settings, dark](docs/screenshots/settings-dark.png) |
 
-**Dashboard (dark mode)** — drag & drop zone with automatic encrypt/decrypt routing:
+## Install
 
-<img width="1918" height="967" alt="image" src="https://github.com/user-attachments/assets/9dd52b19-47da-41c2-9b04-de2c3a86e717" />
+**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are built by the *Build apps* workflow and attached to each release.
 
-
- **Encrypt dialog — live strength meter** 
- <img width="849" height="685" alt="image" src="https://github.com/user-attachments/assets/dd45083d-cb05-47d7-bb8b-a00176be6454" />
-
-
-
- **Decrypt dialog — auto integrity check** 
-
- <img width="850" height="552" alt="image" src="https://github.com/user-attachments/assets/d819a6d9-6a99-43da-b9f2-f4757f5a2bfe" />
-
-
-**Encryption history** — search, filter, sort, CSV export, SHA-256 per file:
-
-<img width="1732" height="1003" alt="image" src="https://github.com/user-attachments/assets/dc631a78-a7d2-4f82-b606-81c79fb4475e" />
-
-
-
-## 🚀 Installation
+**From source** (Python 3.11.4 or newer):
 
 ```bash
 git clone https://github.com/Dazedcoder1/SecureFileEncryptor.git
 cd SecureFileEncryptor
-python -m venv .venv
-.venv\Scripts\activate          # Windows   (source .venv/bin/activate on Linux/macOS)
-pip install -r requirements.txt
-python app.py
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install ".[gui]"
+secure-file-encryptor        # the desktop app
+sfe --help                   # the command line
 ```
 
-Requires **Python 3.10+** (3.12 recommended).
+Only need the command line? `pip install .` skips the GUI toolkit.
 
-## 📖 Usage
+## Using the app
 
-1. **Encrypt** — click *Encrypt Files…* (or drop files/folders on the drop zone), choose a strong password, optionally pick an output folder. Each file becomes `name.ext.sfep`.
-2. **Decrypt** — drop `.sfep` files (auto-detected) or click *Decrypt Files…* and enter the password. Integrity is verified automatically.
-3. **History** — searchable, sortable log of every operation with SHA-256 hashes; export to CSV.
-4. **Settings** — theme, default output folder, overwrite policy, history size.
+1. Drop files or folders on the window, or use **Add files** / **Add folder**.
+2. Type a password twice. The meter shows how hard it is to guess; **Suggest a strong password** makes one for you.
+3. Press **Encrypt**. Each item becomes `name.sfep` next to the original, or in a folder you choose.
 
-Command-line test run:
+To decrypt, drop the `.sfep` files on the window, type the password and press **Decrypt**.
+
+> **There is no password recovery.** If the password is lost, the data is gone. Keep it in a password manager.
+
+## Command line
 
 ```bash
-python -m pytest tests/ -v        # 134 tests
+sfe encrypt report.pdf photos/              # prompts for the password
+sfe encrypt -o ~/vault --hide-names *.pdf   # random output names, into ~/vault
+sfe decrypt photos.sfep                     # restores the photos/ folder
+sfe info photos.sfep                        # format and settings, no password needed
+
+# in scripts: read the password from stdin
+printf '%s\n' "$PASS" | sfe encrypt --password-stdin backup.tar
 ```
 
-## 🏗 Architecture
-
-Clean Architecture with strict inward-pointing dependencies:
-
-```
-        ┌────────────────────────────────────────┐
-        │  UI (PyQt5 windows, dialogs, widgets)  │
-        ├────────────────────────────────────────┤
-        │  Workers (QThread batch orchestration) │
-        ├──────────────┬─────────────────────────┤
-        │ Crypto Engine│  Database (SQLite)      │
-        ├──────────────┴─────────────────────────┤
-        │  Models · Utils · Config (no Qt here)  │
-        └────────────────────────────────────────┘
-```
-
-- **models/** — pure dataclasses/enums, zero dependencies
-- **crypto/** — AES-GCM streaming engine, KDF, integrity, password container
-- **database/** — connection-per-operation SQLite gateway (thread-safe)
-- **workers/** — Template-Method QThread workers emitting typed signals
-- **ui/** — views render and emit; `MainWindow` is the single controller
-- **config/ · utils/** — constants, settings, logging, validation (Qt-free)
-
-## 📁 Folder Structure
-
-```
-SecureFileEncryptor/
-├── app.py                  # entry point
-├── config/                 # constants.py, settings.py
-├── crypto/                 # aes_engine, key_derivation, integrity, password_manager, utils
-├── database/               # database.py (history gateway)
-├── models/                 # records.py (domain types)
-├── ui/                     # main_window, dashboard, dialogs, history, settings, about, widgets, theme
-├── workers/                # base_worker, encrypt_worker, decrypt_worker
-├── utils/                  # logger, validator, file_utils, helpers
-├── assets/themes/          # dark.qss, light.qss
-├── tests/                  # 134 unit + GUI + integration tests
-└── docs/                   # SRS, architecture, user manual, developer guide, API
-```
-
-## 🔐 Security Features
-
-| Mechanism | Detail |
+| Option | Meaning |
 |---|---|
-| Cipher | AES-256-GCM (authenticated encryption, 128-bit tags) |
-| KDF | PBKDF2-HMAC-SHA256, 600k iterations, 128-bit random salt per file |
-| Nonces | 96-bit: random 4-byte file prefix + 8-byte chunk counter (never reused) |
-| Header authentication | Full 85-byte header is AAD for every chunk — tampering breaks decryption |
-| Truncation defense | Plaintext size stored in the authenticated header |
-| Wrong password | 128-bit key check value — distinct error from corruption |
-| Integrity | SHA-256 plaintext hash verified after decryption |
-| Memory hygiene | Passwords in wipeable `bytearray`s, zeroed after use |
-| Crash safety | Output written to `.part`, atomically renamed on success |
-| Hardening | Magic header, version gate, KDF iteration cap against crafted files |
+| `-o, --output DIR` | write results into `DIR` instead of next to each input |
+| `-f, --force` | replace existing files instead of saving as `name (2).ext` |
+| `--hide-names` | give encrypted files random names (the real name is restored on decrypt) |
+| `--strong` | slower, 256 MiB key derivation for very sensitive data |
+| `--password-stdin` | read the password from the first line of stdin |
+| `--allow-weak` | accept a password the strength check rejects |
+| `-q, --quiet` | print errors only |
 
-See [SECURITY.md](SECURITY.md) for the threat model and reporting policy.
+Exit codes: `0` all done, `1` some items failed, `2` usage error, `130` cancelled.
 
-## 🗺 Roadmap
+## How it protects your data
 
-- [ ] Argon2id as an alternative KDF
-- [ ] Encrypted filename option for folder encryption
-- [ ] Portable single-EXE build (PyInstaller) with signed releases
-- [ ] Translations (the settings layer is already language-ready)
-- [ ] Key-file (two-factor) encryption mode
+| | |
+|---|---|
+| Cipher | AES-256-GCM, authenticated, in 1 MiB segments (STREAM construction) |
+| Password hashing | Argon2id: 3 passes over 64 MiB (*Standard*) or 4 over 256 MiB (*High*, or `--strong`); scrypt where Argon2id is unavailable |
+| Keys | HKDF-SHA256 splits the password key into an encryption key and a key commitment |
+| Per file | random 128-bit salt and random nonce prefix |
+| Visible without password | only the format version and the password-hashing settings |
 
-## 🤝 Contributing
+The full threat model and limits are in [SECURITY.md](SECURITY.md); the byte-level format is in [docs/FORMAT.md](docs/FORMAT.md).
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
+## Project layout
 
-## 📄 License
+```
+src/sfe/
+  core/        encryption engine, file format, password hashing (no GUI code)
+  storage/     settings and the optional activity list
+  gui/         PySide6 desktop app (pages, widgets, theme, icons)
+  cli.py       the sfe command
+tests/         pytest suite (core, CLI, storage and GUI)
+packaging/     PyInstaller spec, Windows installer, Linux desktop entry
+scripts/       build.py, make_icons.py, screenshots.py
+```
 
-MIT — see [LICENSE](LICENSE).
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest                  # runs headless; the GUI tests use an offscreen display
+ruff check . && ruff format --check .
+python scripts/build.py # standalone app for this OS in dist/
+python scripts/screenshots.py docs/screenshots
+```
+
+On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
+
+Pushing a tag like `v2.0.0` runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive as downloadable artifacts. Publishing a release from them is a manual step.
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).
