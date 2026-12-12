@@ -155,6 +155,15 @@ def stylesheet(p: Palette) -> str:
     QPushButton#Segment {{ border-radius: 8px; padding: 8px 14px; }}
     QPushButton#Segment:checked {{ background: {p.accent_soft}; color: {p.accent}; border-color: {p.accent}; }}
 
+    QDialog {{ background: {p.bg}; }}
+    QPlainTextEdit {{
+        background: {p.surface2}; border: 1px solid {p.border}; border-radius: 10px; padding: 6px 8px;
+        font-family: monospace; font-size: 12px;
+    }}
+    QPlainTextEdit:focus {{ border-color: {p.accent}; }}
+    #KeyRow {{ background: {p.surface2}; border: 1px solid {p.border}; border-radius: 12px; }}
+    #Fingerprint {{ color: {p.muted}; font-family: monospace; font-size: 12px; }}
+    QCheckBox {{ spacing: 10px; }}
     QLineEdit, QComboBox {{
         background: {p.surface2}; border: 1px solid {p.border}; border-radius: 10px;
         padding: 9px 12px; selection-background-color: {p.accent}; selection-color: {p.accent_text};

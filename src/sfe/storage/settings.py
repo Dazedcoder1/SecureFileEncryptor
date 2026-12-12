@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 
 THEMES = ("system", "light", "dark")
 SECURITY_LEVELS = ("standard", "high")
+LOCK_PASSWORD = "password"
+LOCK_PUBLIC_KEY = "public-key"
+LOCK_MODES = (LOCK_PASSWORD, LOCK_PUBLIC_KEY)
 
 
 def app_data_dir() -> Path:
@@ -47,6 +50,7 @@ class Settings:
     output_dir: str = ""  # "" = save next to the original
     overwrite: bool = False  # False = keep both ("name (1).ext")
     hide_names: bool = False
+    lock_with: str = LOCK_PASSWORD  # last choice on the Encrypt page
     keep_history: bool = False  # privacy first: off until the user turns it on
     history_limit: int = 200
     window_geometry: str = ""
@@ -57,6 +61,8 @@ class Settings:
             s = replace(s, theme="system")
         if s.security_level not in SECURITY_LEVELS:
             s = replace(s, security_level="standard")
+        if s.lock_with not in LOCK_MODES:
+            s = replace(s, lock_with=LOCK_PASSWORD)
         if not 10 <= s.history_limit <= 10_000:
             s = replace(s, history_limit=200)
         return s

@@ -1,6 +1,6 @@
 # Secure File Encryptor Pro
 
-Encrypt files and folders with a password, on Windows, macOS and Linux. One clean window for people, one `sfe` command for scripts, and a file format built on standard, well-reviewed cryptography.
+Encrypt files and folders with a password, or share them using post-quantum public keys, on Windows, macOS and Linux. One clean window for people, one `sfe` command for scripts, and a file format built on standard, well-reviewed cryptography.
 
 ![Encrypt screen, dark theme](docs/screenshots/encrypt-dark.png)
 
@@ -8,6 +8,7 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 
 ## Features
 
+- **Share without a password.** Send people your public key, and they can encrypt files that only you can open, or the other way round. Keys use ML-KEM-768 (CRYSTALS-Kyber) together with X25519, so files stay safe even against a future quantum computer.
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
 - **Drag and drop.** Drop anything on the window: encrypted files go to Decrypt, everything else to Encrypt.
 - **Strong by default.** AES-256-GCM with Argon2id, a memory-hard password hash that makes guessing expensive.
@@ -17,7 +18,7 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 - **Safe writes.** Output appears only when it is complete; a cancelled or failed job leaves nothing half-written behind.
 - **Private by default.** The activity list is off until you turn it on, and even then it stores only time, action, file name, size and result.
 - **Light and dark themes**, following your system by default.
-- **Command line** for automation: `sfe encrypt`, `sfe decrypt`, `sfe info`.
+- **Command line** for automation: `sfe encrypt`, `sfe decrypt`, `sfe info`, `sfe keys`.
 - **Opens older files.** Files made by version 1 of this app still decrypt.
 
 ## Screenshots
@@ -70,6 +71,15 @@ To decrypt, drop the `.sfep` files on the window, type the password and press **
 
 > **There is no password recovery.** If the password is lost, the data is gone. Keep it in a password manager.
 
+### Sharing with public keys
+
+1. Open **Keys** and press **Create key**. Give it a name and a passphrase; the passphrase protects the key on this computer.
+2. Send your **public key** to the people who will send you files: copy it into an email or chat, or save it as a `.sfepub` file. It is safe to share.
+3. To encrypt for someone, add their public key with **Add contact**. On **Encrypt**, choose **Lock with: Public key**, tick the people (and yourself, if you want to open the file too) and press **Encrypt**.
+4. To decrypt, drop the file on the window, pick your key and type its passphrase.
+
+Before you rely on someone's public key, check its fingerprint with them by phone or in person. Back up your private key with **Back up private key**: without it, files encrypted for you cannot be opened.
+
 ## Command line
 
 ```bash
@@ -80,6 +90,14 @@ sfe info photos.sfep                        # format and settings, no password n
 
 # in scripts: read the password from stdin
 printf '%s\n' "$PASS" | sfe encrypt --password-stdin backup.tar
+
+# public keys
+sfe keys new "Alice laptop"                     # create your key pair
+sfe keys export "Alice laptop" -o alice.sfepub  # share this file
+sfe keys import bob.sfepub                      # add a contact
+sfe encrypt --to Bob --to me report.pdf         # for Bob and for you
+sfe decrypt report.pdf.sfep                     # asks for your key's passphrase
+sfe keys list                                   # your keys, contacts and fingerprints
 ```
 
 | Option | Meaning |
@@ -87,6 +105,8 @@ printf '%s\n' "$PASS" | sfe encrypt --password-stdin backup.tar
 | `-o, --output DIR` | write results into `DIR` instead of next to each input |
 | `-f, --force` | replace existing files instead of saving as `name (2).ext` |
 | `--hide-names` | give encrypted files random names (the real name is restored on decrypt) |
+| `--to NAME` | encrypt for a public key: a contact or key name, a fingerprint, a `.sfepub` file or `me`; repeat for more people |
+| `--key NAME` | decrypt with this one of your keys (default: try them all) |
 | `--strong` | slower, 256 MiB key derivation for very sensitive data |
 | `--password-stdin` | read the password from the first line of stdin |
 | `--allow-weak` | accept a password the strength check rejects |
@@ -101,8 +121,9 @@ Exit codes: `0` all done, `1` some items failed, `2` usage error, `130` cancelle
 | Cipher | AES-256-GCM, authenticated, in 1 MiB segments (STREAM construction) |
 | Password hashing | Argon2id: 3 passes over 64 MiB (*Standard*) or 4 over 256 MiB (*High*, or `--strong`); scrypt where Argon2id is unavailable |
 | Keys | HKDF-SHA256 splits the password key into an encryption key and a key commitment |
+| Public keys | ML-KEM-768 + X25519 (the X-Wing hybrid) wraps a random file key for each recipient; private keys are sealed with Argon2id and AES-256-GCM |
 | Per file | random 128-bit salt and random nonce prefix |
-| Visible without password | only the format version and the password-hashing settings |
+| Visible without password | only the format version, and the password-hashing settings or the number of recipients |
 
 The full threat model and limits are in [SECURITY.md](SECURITY.md); the byte-level format is in [docs/FORMAT.md](docs/FORMAT.md).
 
@@ -131,7 +152,7 @@ python scripts/screenshots.py docs/screenshots
 
 On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
 
-Publishing a GitHub release (for example tag `v2.0.0`) runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive and attaches them to the release.
+Publishing a GitHub release (for example tag `v2.1.0`) runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive and attaches them to the release.
 
 ## Changes
 

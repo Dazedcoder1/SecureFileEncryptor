@@ -416,11 +416,11 @@ class ProgressCard(Card):
         bottom.addWidget(self.cancel)
         self.body.addLayout(bottom)
 
-    def start(self, verb: str, count: int) -> None:
+    def start(self, verb: str, count: int, detail: str = "Deriving key from your password…") -> None:
         self.title.setText(f"{verb} {count} item{'s' if count != 1 else ''}…")
         self.bar.setValue(0)
         self.percent.setText("0%")
-        self.detail.setText("Deriving key from your password…")
+        self.detail.setText(detail)
         self.cancel.setEnabled(True)
         self.cancel.setText("Cancel")
 

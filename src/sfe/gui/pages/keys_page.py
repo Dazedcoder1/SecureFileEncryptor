@@ -1,0 +1,456 @@
+"""The Keys page: your post-quantum key pairs and the public keys of your contacts."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sfe import APP_NAME
+from sfe.core import jobs, keys, passwords, pq
+from sfe.core.errors import CryptoError
+from sfe.core.kdf import SecurityLevel, default_params
+from sfe.gui import widgets as w
+from sfe.storage.keyring import Contact, Keyring, MyKey
+from sfe.storage.settings import SettingsStore
+
+INTRO = (
+    "Share files without sharing a password. Give people your public key: files they encrypt for it "
+    "open only with your private key. Keys use ML-KEM-768 (CRYSTALS-Kyber) together with X25519, "
+    "so they stay safe even against future quantum computers."
+)
+
+
+def _safe_file_stem(name: str) -> str:
+    stem = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in name).strip() or "key"
+    return stem[:40]
+
+
+# ---------------------------------------------------------------------- rows
+class KeyRow(QFrame):
+    """Name and fingerprint on the left, action buttons on the right."""
+
+    def __init__(self, title: str, fingerprint: str, detail: str, icon: str) -> None:
+        super().__init__()
+        self.setObjectName("KeyRow")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 10, 10, 10)
+        lay.setSpacing(12)
+        badge = QFrame()
+        badge.setObjectName("IconBadge")
+        badge.setFixedSize(38, 38)
+        bl = QVBoxLayout(badge)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(w.IconLabel(icon, 20, "accent"), 0, Qt.AlignCenter)
+        lay.addWidget(badge)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        self.title = w.label(title)
+        self.title.setStyleSheet("font-weight: 600;")
+        self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        text.addWidget(self.title)
+        fp = w.label(fingerprint, "Fingerprint")
+        fp.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        fp.setToolTip(
+            "Fingerprint. Compare it with the other person (for example on a call) to be sure the key is theirs."
+        )
+        text.addWidget(fp)
+        if detail:
+            text.addWidget(w.label(detail, "Small"))
+        lay.addLayout(text, 1)
+        self.buttons = QHBoxLayout()
+        self.buttons.setSpacing(4)
+        lay.addLayout(self.buttons)
+
+    def add_button(self, tooltip: str, icon: str, slot, danger: bool = False) -> QPushButton:
+        btn = w.icon_button("", icon, "Ghost", role="danger" if danger else "muted")
+        btn.setToolTip(tooltip)
+        btn.setAccessibleName(tooltip)
+        btn.setFixedSize(34, 34)
+        btn.clicked.connect(slot)
+        self.buttons.addWidget(btn)
+        return btn
+
+
+# ------------------------------------------------------------------- dialogs
+class CreateKeyDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Create your key")
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(w.label("Create your key", "DropTitle"))
+        lay.addWidget(
+            w.label(
+                "Name it so people recognise it, for example your name and this device. "
+                "The passphrase protects the private key on this computer.",
+                "Muted",
+                wrap=True,
+            )
+        )
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Key name, e.g. Alice laptop")
+        self.name.setMaxLength(keys.MAX_NAME_LENGTH)
+        lay.addWidget(self.name)
+        self.passphrase = w.PasswordField("Passphrase")
+        self.confirm = w.PasswordField("Repeat passphrase")
+        self.meter = w.StrengthMeter()
+        lay.addWidget(self.passphrase)
+        lay.addWidget(self.confirm)
+        lay.addWidget(self.meter)
+        lay.addWidget(
+            w.label(
+                "There is no way to recover a forgotten passphrase. Back up the key after creating it.",
+                "Small",
+                wrap=True,
+            )
+        )
+        self.issue = w.label("", "Danger", wrap=True)
+        self.issue.hide()
+        lay.addWidget(self.issue)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        self.create_btn = QPushButton("Create key")
+        self.create_btn.setObjectName("Primary")
+        self.create_btn.clicked.connect(self.accept)
+        row.addWidget(self.create_btn)
+        lay.addLayout(row)
+        for field in (self.name, self.passphrase, self.confirm):
+            field.textChanged.connect(self._validate)
+        self._validate()
+
+    def _validate(self) -> None:
+        phrase = self.passphrase.text()
+        self.meter.update_for(phrase)
+        issues = passwords.policy_issues(phrase) if phrase else []
+        if self.confirm.text() and self.confirm.text() != phrase:
+            issues.append("The passphrases don't match.")
+        self.confirm.set_error(bool(self.confirm.text()) and self.confirm.text() != phrase)
+        self.issue.setText(" ".join(issues))
+        self.issue.setVisible(bool(issues))
+        ok = bool(keys.clean_name(self.name.text())) and bool(phrase) and not issues and self.confirm.text() == phrase
+        self.create_btn.setEnabled(ok)
+
+
+class AddContactDialog(QDialog):
+    """Paste or open someone's public key, check its fingerprint, and save it."""
+
+    def __init__(self, parent: QWidget | None = None, text: str = "") -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add a contact")
+        self.setMinimumWidth(520)
+        self.public: keys.PublicKey | None = None
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(w.label("Add someone's public key", "DropTitle"))
+        lay.addWidget(w.label("Paste the public key they sent you, or open their .sfepub file.", "Muted", wrap=True))
+        self.text = QPlainTextEdit()
+        self.text.setPlaceholderText("# Secure File Encryptor public key\n# Name: …\nsfepub1…")
+        self.text.setMinimumHeight(130)
+        lay.addWidget(self.text)
+        open_btn = w.icon_button("Open file…", "file", "Ghost", role="accent")
+        open_btn.clicked.connect(self._open_file)
+        lay.addWidget(open_btn, 0, Qt.AlignLeft)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Name")
+        self.name.setMaxLength(keys.MAX_NAME_LENGTH)
+        lay.addWidget(self.name)
+        self.status = w.label("", "Small", wrap=True)
+        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.status)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        self.add_btn = QPushButton("Add contact")
+        self.add_btn.setObjectName("Primary")
+        self.add_btn.clicked.connect(self.accept)
+        row.addWidget(self.add_btn)
+        lay.addLayout(row)
+        self._name_edited = False
+        self.name.textEdited.connect(lambda _t: setattr(self, "_name_edited", True))
+        self.text.textChanged.connect(self._parse)
+        self.name.textChanged.connect(self._update_button)
+        self.text.setPlainText(text)
+        self._parse()
+
+    def _open_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open a public key", "", "Public keys (*.sfepub *.txt);;All files (*)"
+        )
+        if path:
+            try:
+                self.text.setPlainText(Path(path).read_text(encoding="utf-8", errors="replace")[:20000])
+            except OSError as exc:
+                self.status.setText(jobs.friendly_error(exc))
+
+    def _parse(self) -> None:
+        raw = self.text.toPlainText()
+        self.public = None
+        if not raw.strip():
+            self.status.setObjectName("Small")
+            self.status.setText("The fingerprint will show here. Check it with the person before you rely on the key.")
+        else:
+            try:
+                self.public = keys.PublicKey.from_text(raw)
+            except CryptoError as exc:
+                self.status.setObjectName("Danger")
+                self.status.setText(str(exc))
+            else:
+                self.status.setObjectName("Success")
+                self.status.setText(
+                    f"Valid key. Fingerprint: {self.public.fingerprint}. "
+                    "Ask the person to read theirs to you to be sure it really is their key."
+                )
+                if not self._name_edited and self.public.name:
+                    self.name.setText(self.public.name)
+        w.repolish(self.status)
+        self._update_button()
+
+    def _update_button(self) -> None:
+        self.add_btn.setEnabled(self.public is not None and bool(keys.clean_name(self.name.text())))
+
+
+# ---------------------------------------------------------------------- page
+class KeysPage(QScrollArea):
+    keys_changed = Signal()
+
+    def __init__(self, settings: SettingsStore, keyring: Keyring) -> None:
+        super().__init__()
+        self.settings = settings
+        self.keyring = keyring
+        self.setWidgetResizable(True)
+        inner = QWidget()
+        inner.setObjectName("Content")
+        self.setWidget(inner)
+        root = QVBoxLayout(inner)
+        root.setContentsMargins(36, 30, 36, 28)
+        root.setSpacing(16)
+        head = QVBoxLayout()
+        head.setSpacing(4)
+        head.addWidget(w.label("Keys", "PageTitle"))
+        head.addWidget(w.label(INTRO, "PageSubtitle", wrap=True))
+        root.addLayout(head)
+
+        self.banner = w.Banner()
+        root.addWidget(self.banner)
+        self.unavailable = w.label(
+            "Public-key encryption is not available in this installation: it needs the 'cryptography' "
+            "package version 48 or newer. The official downloads include it.",
+            "Danger",
+            wrap=True,
+        )
+        self.unavailable.setVisible(not pq.available())
+        root.addWidget(self.unavailable)
+
+        # Your keys
+        card = w.Card()
+        top = QHBoxLayout()
+        top.addWidget(w.label("YOUR KEYS", "SectionTitle"), 1)
+        self.import_btn = w.icon_button("Import backup…", "download", "Ghost", role="accent")
+        self.import_btn.clicked.connect(self._import_backup)
+        top.addWidget(self.import_btn)
+        self.create_btn = w.icon_button("Create key", "plus")
+        self.create_btn.clicked.connect(self._create)
+        top.addWidget(self.create_btn)
+        card.body.addLayout(top)
+        self.mine_box = QVBoxLayout()
+        self.mine_box.setSpacing(8)
+        card.body.addLayout(self.mine_box)
+        root.addWidget(card)
+
+        # Contacts
+        card = w.Card()
+        top = QHBoxLayout()
+        top.addWidget(w.label("CONTACTS", "SectionTitle"), 1)
+        self.add_btn = w.icon_button("Add contact", "plus")
+        self.add_btn.clicked.connect(lambda: self._add_contact())
+        top.addWidget(self.add_btn)
+        card.body.addLayout(top)
+        self.contacts_box = QVBoxLayout()
+        self.contacts_box.setSpacing(8)
+        card.body.addLayout(self.contacts_box)
+        root.addWidget(card)
+
+        for btn in (self.import_btn, self.create_btn, self.add_btn):
+            btn.setEnabled(pq.available())
+        root.addStretch(1)
+        self.reload()
+
+    # ---------------------------------------------------------------- listing
+    @staticmethod
+    def _clear(box: QVBoxLayout) -> None:
+        while box.count():
+            item = box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+
+    def reload(self) -> None:
+        self._clear(self.mine_box)
+        self._clear(self.contacts_box)
+        mine = self.keyring.my_keys()
+        if not mine:
+            self.mine_box.addWidget(
+                w.label(
+                    "You have no key yet. Create one, then send your public key to the people who will send you files.",
+                    "Muted",
+                    wrap=True,
+                )
+            )
+        for key in mine:
+            created = dt.datetime.fromtimestamp(key.info.created).strftime("%d %b %Y") if key.info.created else ""
+            row = KeyRow(key.name, key.fingerprint, f"Created {created}" if created else "", "key")
+            row.add_button("Copy public key", "copy", lambda _=False, k=key: self._copy(k.public))
+            row.add_button("Save public key to share…", "upload", lambda _=False, k=key: self._save_public(k.public))
+            row.add_button("Back up private key…", "download", lambda _=False, k=key: self._backup(k))
+            row.add_button("Delete key", "trash", lambda _=False, k=key: self._delete_mine(k), danger=True)
+            self.mine_box.addWidget(row)
+        contacts = self.keyring.contacts()
+        if not contacts:
+            self.contacts_box.addWidget(
+                w.label("Add the public keys of people you want to send files to.", "Muted", wrap=True)
+            )
+        for contact in contacts:
+            row = KeyRow(contact.name, contact.fingerprint, "", "users")
+            row.add_button("Copy public key", "copy", lambda _=False, c=contact: self._copy(c.public))
+            row.add_button("Remove contact", "trash", lambda _=False, c=contact: self._remove(c), danger=True)
+            self.contacts_box.addWidget(row)
+
+    def _changed(self) -> None:
+        self.reload()
+        self.keys_changed.emit()
+
+    # ---------------------------------------------------------------- actions
+    def _create(self) -> None:
+        dialog = CreateKeyDialog(self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            params = default_params(SecurityLevel(self.settings.settings.security_level))
+            key = self.keyring.create(dialog.name.text(), passwords.to_bytes(dialog.passphrase.text()), params)
+        except (CryptoError, OSError) as exc:
+            self.banner.show_message("error", "Couldn't create the key", jobs.friendly_error(exc))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._changed()
+        self.banner.show_message(
+            "success",
+            f"Created “{key.name}”",
+            "Share your public key with the copy or save button. Back up the private key somewhere safe.",
+        )
+
+    def _copy(self, public: keys.PublicKey) -> None:
+        QGuiApplication.clipboard().setText(public.to_text())
+        self.banner.show_message(
+            "success", "Public key copied", f"Paste it into an email or chat. Fingerprint: {public.fingerprint}"
+        )
+
+    def _save_public(self, public: keys.PublicKey) -> None:
+        default = f"{_safe_file_stem(public.name)}{keys.PUBLIC_EXTENSION}"
+        path, _ = QFileDialog.getSaveFileName(self, "Save public key", default, "Public keys (*.sfepub)")
+        if not path:
+            return
+        try:
+            Path(path).write_text(public.to_text(), encoding="utf-8")
+        except OSError as exc:
+            self.banner.show_message("error", "Couldn't save the public key", jobs.friendly_error(exc))
+            return
+        self.banner.show_message("success", "Public key saved", "Send this file to the people who will send you files.")
+
+    def _backup(self, key: MyKey) -> None:
+        default = f"{_safe_file_stem(key.name)}{keys.PRIVATE_EXTENSION}"
+        path, _ = QFileDialog.getSaveFileName(self, "Back up private key", default, "Private keys (*.sfekey)")
+        if not path:
+            return
+        try:
+            Path(path).write_bytes(key.path.read_bytes())
+        except OSError as exc:
+            self.banner.show_message("error", "Couldn't save the backup", jobs.friendly_error(exc))
+            return
+        self.banner.show_message(
+            "success",
+            "Private key backed up",
+            "The backup is encrypted with your passphrase. Keep it somewhere safe, like a USB drive.",
+        )
+
+    def _import_backup(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import a key", "", "Keys (*.sfekey *.sfepub);;All files (*)")
+        if not path:
+            return
+        data = Path(path).read_bytes() if Path(path).is_file() else b""
+        if not keys.is_private_key_file(data):
+            self._add_contact(data.decode("utf-8", errors="replace")[:20000])
+            return
+        try:
+            key = self.keyring.import_private(data)
+        except (CryptoError, OSError) as exc:
+            self.banner.show_message("error", "Couldn't import the key", jobs.friendly_error(exc))
+            return
+        self._changed()
+        self.banner.show_message("success", f"Imported “{key.name}”", f"Fingerprint: {key.fingerprint}")
+
+    def _add_contact(self, text: str = "") -> None:
+        dialog = AddContactDialog(self, text)
+        if dialog.exec() != QDialog.Accepted or dialog.public is None:
+            return
+        try:
+            contact = self.keyring.add_contact(dialog.public.to_text(), dialog.name.text())
+        except (CryptoError, OSError) as exc:
+            self.banner.show_message("error", "Couldn't add the contact", jobs.friendly_error(exc))
+            return
+        self._changed()
+        self.banner.show_message(
+            "success", f"Added “{contact.name}”", "You can now encrypt files for them on the Encrypt page."
+        )
+
+    def _confirm(self, title: str, text: str) -> bool:
+        return QMessageBox.question(self, APP_NAME, f"{title}\n\n{text}") == QMessageBox.Yes
+
+    def _delete_mine(self, key: MyKey) -> None:
+        if not self._confirm(
+            f"Delete your key “{key.name}”?",
+            "Files encrypted for this key can never be opened again unless you have a backup.",
+        ):
+            return
+        try:
+            self.keyring.delete_mine(key.id)
+        except (CryptoError, OSError) as exc:
+            self.banner.show_message("error", "Couldn't delete the key", jobs.friendly_error(exc))
+            return
+        self._changed()
+
+    def _remove(self, contact: Contact) -> None:
+        if not self._confirm(f"Remove “{contact.name}” from your contacts?", "You can add their key again later."):
+            return
+        try:
+            self.keyring.remove_contact(contact.id)
+        except (CryptoError, OSError) as exc:
+            self.banner.show_message("error", "Couldn't remove the contact", jobs.friendly_error(exc))
+            return
+        self._changed()

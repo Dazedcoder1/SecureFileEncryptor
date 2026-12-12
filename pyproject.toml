@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "secure-file-encryptor-pro"
 dynamic = ["version"]
-description = "Encrypt files and folders with a password. AES-256-GCM, Argon2id, desktop app and CLI."
+description = "Encrypt files and folders with a password or a post-quantum public key. AES-256-GCM, Argon2id, ML-KEM-768, desktop app and CLI."
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Dazedcoder" }]
-keywords = ["encryption", "aes-gcm", "argon2", "security", "privacy", "desktop"]
+keywords = ["encryption", "aes-gcm", "argon2", "ml-kem", "kyber", "post-quantum", "security", "privacy", "desktop"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: X11 Applications :: Qt",
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Security :: Cryptography",
 ]
 dependencies = [
-    "cryptography>=44.0.0",
+    "cryptography>=48.0.0",  # 48 is the first release with ML-KEM in its wheels
 ]
 
 [project.optional-dependencies]

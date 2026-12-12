@@ -5,7 +5,7 @@ pytest.importorskip("PySide6")
 from sfe.core import engine, jobs  # noqa: E402
 from sfe.gui import theme  # noqa: E402
 from sfe.gui.app import build_window  # noqa: E402
-from sfe.gui.main_window import PAGE_DECRYPT, PAGE_ENCRYPT  # noqa: E402
+from sfe.gui.main_window import PAGE_ACTIVITY, PAGE_DECRYPT, PAGE_ENCRYPT  # noqa: E402
 from sfe.gui.pages import crypto_page  # noqa: E402
 from sfe.storage.settings import SettingsStore  # noqa: E402
 
@@ -26,7 +26,7 @@ def window(qtbot, tmp_path, monkeypatch, fast_params):
 
 
 def test_window_builds(window):
-    assert window.stack.count() == 4
+    assert window.stack.count() == 5
     assert window.stack.currentIndex() == PAGE_ENCRYPT
 
 
@@ -103,7 +103,7 @@ def test_history_opt_in(window, qtbot, tmp_path):
     page.confirm.setText(PW)
     with qtbot.waitSignal(page.batch_finished, timeout=20000):
         page.submit_btn.click()
-    window.go(2)
+    window.go(PAGE_ACTIVITY)
     assert window.activity_page.table.rowCount() == 1
     assert window.activity_page.table.item(0, 2).text() == "h.txt"
 
@@ -128,3 +128,113 @@ def test_remove_and_clear(window, tmp_path):
     assert len(page._rows) == 2
     page.clear()
     assert page._rows == {} and page.queue.count() == 0
+
+
+# ----------------------------------------------------------- public-key sharing
+KEY_PHRASE = "Orchard-lantern-quiet-77"
+
+
+@pytest.fixture
+def keys_window(window, monkeypatch, fast_params):
+    from sfe.core import pq
+    from sfe.gui.pages import keys_page
+
+    if not pq.available():
+        pytest.skip("ML-KEM needs cryptography >= 48")
+    monkeypatch.setattr(keys_page, "default_params", lambda level: fast_params)
+    return window
+
+
+def _accept(dialog_cls, **fields):
+    from PySide6.QtWidgets import QDialog
+
+    class Accepting(dialog_cls):
+        def exec(self):
+            for name, value in fields.items():
+                getattr(self, name).setText(value) if name != "text" else self.text.setPlainText(value)
+            return QDialog.Accepted if (not hasattr(self, "create_btn") or self.create_btn.isEnabled()) else 0
+
+    return Accepting
+
+
+def test_create_key_and_add_contact_dialogs(keys_window, monkeypatch):
+    from sfe.core import keys
+    from sfe.gui.pages import keys_page
+
+    page = keys_window.keys_page
+    # The create button stays off until the passphrase is strong and repeated.
+    dialog = keys_page.CreateKeyDialog(page)
+    dialog.name.setText("Laptop")
+    dialog.passphrase.setText("password1")
+    dialog.confirm.setText("password1")
+    assert not dialog.create_btn.isEnabled()
+    dialog.passphrase.setText(KEY_PHRASE)
+    dialog.confirm.setText(KEY_PHRASE)
+    assert dialog.create_btn.isEnabled()
+
+    monkeypatch.setattr(
+        keys_page,
+        "CreateKeyDialog",
+        _accept(keys_page.CreateKeyDialog, name="Laptop", passphrase=KEY_PHRASE, confirm=KEY_PHRASE),
+    )
+    page._create()
+    assert [k.name for k in keys_window.keyring.my_keys()] == ["Laptop"]
+    assert "Laptop" in page.banner.title.text()
+
+    friend = keys.PrivateKey.generate("Sam").public
+    dialog = keys_page.AddContactDialog(page, "garbage")
+    assert dialog.public is None and not dialog.add_btn.isEnabled()
+    dialog = keys_page.AddContactDialog(page, friend.to_text())
+    assert dialog.public is not None and dialog.add_btn.isEnabled()
+    assert dialog.name.text() == "Sam"
+    monkeypatch.setattr(keys_page, "AddContactDialog", _accept(keys_page.AddContactDialog, text=friend.to_text()))
+    page._add_contact()
+    assert [c.name for c in keys_window.keyring.contacts()] == ["Sam"]
+
+    # Both pages picked up the change.
+    names = [box.text() for box, _ in keys_window.encrypt_page._recipient_boxes]
+    assert names == ["Laptop  (you)", "Sam"]
+    assert keys_window.decrypt_page.key_combo.count() == 1
+
+
+def test_encrypt_for_key_then_decrypt_through_ui(keys_window, qtbot, tmp_path, fast_params):
+    from sfe.core import engine
+    from sfe.storage.settings import LOCK_PUBLIC_KEY
+
+    ring = keys_window.keyring
+    me = ring.create("Me", KEY_PHRASE.encode(), fast_params)
+    keys_window.keys_page._changed()
+
+    f = tmp_path / "letter.txt"
+    f.write_text("for my key only")
+    page = keys_window.encrypt_page
+    page.add_paths([f])
+    page._set_lock(LOCK_PUBLIC_KEY, save=True)
+    assert page.lock_mode() == LOCK_PUBLIC_KEY
+    assert not page.pw_card.isVisible() and page.key_card.isVisible()
+    assert [k.id for k in page.selected_recipients()] == [me.id]  # your only key is ticked for you
+    assert page.submit_btn.isEnabled()  # no password needed
+    page._recipient_boxes[0][0].setChecked(False)
+    assert not page.submit_btn.isEnabled()  # nobody to encrypt for
+    page._recipient_boxes[0][0].setChecked(True)
+    with qtbot.waitSignal(page.batch_finished, timeout=20000) as blocker:
+        page.submit_btn.click()
+    assert len(blocker.args[1].succeeded) == 1
+    enc = tmp_path / "letter.txt.sfep"
+    assert engine.file_mode(enc) == engine.MODE_PUBLIC_KEY
+    assert keys_window.settings.settings.lock_with == LOCK_PUBLIC_KEY
+
+    f.unlink()
+    keys_window.route_paths([enc])
+    dpage = keys_window.decrypt_page
+    assert dpage.key_card.isVisible() and not dpage.pw_card.isVisible()
+    dpage.key_passphrase.setText("not the passphrase")
+    with qtbot.waitSignal(dpage.batch_finished, timeout=20000) as blocker:
+        dpage.submit_btn.click()
+    assert len(blocker.args[1].failed) == 1
+    assert "passphrase" in dpage.banner.message.text()
+    dpage.key_passphrase.setText(KEY_PHRASE)
+    with qtbot.waitSignal(dpage.batch_finished, timeout=20000):
+        dpage.submit_btn.click()
+    assert f.read_text() == "for my key only"
+    assert dpage.key_passphrase.text() == ""
