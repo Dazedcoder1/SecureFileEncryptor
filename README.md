@@ -28,7 +28,7 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 
 ## Install
 
-**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are built by the *Build apps* workflow and attached to each release.
+**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest).
 
 **From source** (Python 3.11.4 or newer):
 
@@ -114,7 +114,7 @@ python scripts/screenshots.py docs/screenshots
 
 On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
 
-Pushing a tag like `v2.0.0` runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive as downloadable artifacts. Publishing a release from them is a manual step.
+Publishing a GitHub release (for example tag `v2.0.0`) runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive and attaches them to the release.
 
 ## Changes
 
