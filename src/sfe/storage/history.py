@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 _SCHEMA = """
@@ -61,7 +61,7 @@ class History:
             raise HistoryError(f"Activity history is unavailable: {exc}") from exc
 
     def add(self, operation: str, name: str, size_bytes: int, ok: bool, message: str = "") -> None:
-        at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        at = datetime.now(UTC).isoformat(timespec="seconds")
         with self._conn() as c:
             c.execute(
                 "INSERT INTO activity (at, operation, name, size_bytes, ok, message) VALUES (?, ?, ?, ?, ?, ?)",

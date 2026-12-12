@@ -43,7 +43,7 @@ _INFO_COMMIT = b"SFEP v2 key commitment"
 _MAX_MEMORY_BYTES = 1024 * 1024 * 1024  # 1 GiB
 
 
-class SecurityLevel(str, enum.Enum):
+class SecurityLevel(enum.StrEnum):
     """How expensive key derivation is for new files."""
 
     STANDARD = "standard"  # Argon2id 64 MiB, t=3 (RFC 9106 recommendation)

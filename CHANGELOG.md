@@ -27,7 +27,7 @@ A full redesign: new interface, new file format, new engine.
 - GUI toolkit moved from PyQt5 to PySide6 (Qt 6, LGPL). Qt 5 is out of support and PyQt5's GPL licence restricts how the app can be distributed.
 - The activity list is **off by default**. When turned on it keeps only time, action, file name, size and result: no full paths and no file hashes. It lives in `activity.db`; the old `history.db` from version 1 is not read and can be deleted.
 - Existing files are kept by default: a clash saves as `name (2).ext` unless you choose *Replace*.
-- Requires Python 3.10.12 or newer when running from source.
+- Requires Python 3.11.4 or newer when running from source (needed for safe folder extraction).
 
 ### Compatibility
 

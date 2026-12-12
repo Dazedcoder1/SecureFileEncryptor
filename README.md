@@ -30,7 +30,7 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 
 **Download:** ready-made apps for Windows (installer or portable), macOS and Linux are built by the *Build apps* workflow and attached to each release.
 
-**From source** (Python 3.10.12 or newer):
+**From source** (Python 3.11.4 or newer):
 
 ```bash
 git clone https://github.com/Dazedcoder1/SecureFileEncryptor.git

@@ -87,7 +87,7 @@ def is_encrypted_file(path: Path) -> bool:
 
 def _check_tar_support() -> None:
     if not hasattr(tarfile, "data_filter"):
-        raise CryptoError("Folder support needs Python 3.10.12, 3.11.4, 3.12 or newer for safe extraction.")
+        raise CryptoError("Folder support needs Python 3.11.4 or newer for safe extraction.")
 
 
 def _new_header(password: bytes, params: KdfParams, chunk_size: int) -> tuple[Header, bytes]:

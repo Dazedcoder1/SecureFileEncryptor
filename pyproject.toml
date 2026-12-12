@@ -7,7 +7,7 @@ name = "secure-file-encryptor-pro"
 dynamic = ["version"]
 description = "Encrypt files and folders with a password. AES-256-GCM, Argon2id, desktop app and CLI."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Dazedcoder" }]
 keywords = ["encryption", "aes-gcm", "argon2", "security", "privacy", "desktop"]
 classifiers = [
@@ -51,7 +51,7 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
