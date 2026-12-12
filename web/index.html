@@ -108,6 +108,17 @@
                   </div>
                   <label class="switch"><input type="checkbox" id="hide-names" /><span></span></label>
                 </div>
+                <div class="toggle-row" id="pack-row" hidden>
+                  <div>
+                    <div>Pack into one file</div>
+                    <div class="small">All the files go into a single .sfep, like a folder. It opens as a folder in the desktop app and as a .zip in the browser.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="pack" /><span></span></label>
+                </div>
+                <div id="pack-name-wrap" hidden>
+                  <label class="field-label" for="pack-name">Name for the packed file</label>
+                  <input type="text" id="pack-name" class="text-input" value="My files" maxlength="100" autocomplete="off" />
+                </div>
               </div>
 
               <button class="btn primary big" id="run"><span data-icon="lock"></span><span id="run-label">Encrypt</span></button>

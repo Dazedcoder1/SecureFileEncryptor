@@ -1,6 +1,7 @@
 import './styles.css';
 import { hydrateIcons, icon, setIcon } from './icons.js';
 import { estimate, generate, policyIssues } from './core/passwords.js';
+import { safeFilename } from './core/names.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -84,6 +85,8 @@ const PAGES = {
     dropTitle: 'Drop files or folders to encrypt',
     dropTitleTouch: 'Choose files to encrypt',
     dropSub: 'Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included.',
+    dropSubTouch:
+      'Pick one or more files. To keep several together, turn on Pack into one file. For a whole folder, compress it to a .zip in your Files app and add the zip.',
     verb: 'Encrypt',
     runIcon: 'lock',
   },
@@ -126,7 +129,7 @@ function showPage(name) {
   $('page-subtitle').textContent = cfg.subtitle;
   setIcon($('drop-icon'), cfg.dropIcon);
   $('drop-title').textContent = touchOnly ? cfg.dropTitleTouch : cfg.dropTitle;
-  $('drop-sub').textContent = cfg.dropSub;
+  $('drop-sub').textContent = touchOnly && cfg.dropSubTouch && !folderPickerSupported ? cfg.dropSubTouch : cfg.dropSub;
   $('add-folder').hidden = !enc || !folderPickerSupported;
   $('pw2-wrap').hidden = !enc;
   $('suggest').hidden = !enc;
@@ -390,8 +393,53 @@ function updateItem(item) {
   if (li) li.replaceWith(renderItem(item));
 }
 
+// ------------------------------------------------------------------ packing
+const todoItems = (mode) => lists[mode].filter((i) => i.status !== 'done' && !i.invalid);
+const packing = () => page === 'encrypt' && $('pack').checked && todoItems('encrypt').length >= 2;
+
+function updatePackRow() {
+  const show = page === 'encrypt' && todoItems('encrypt').length >= 2;
+  $('pack-row').hidden = !show;
+  $('pack-name-wrap').hidden = !show || !$('pack').checked;
+  $('pack').disabled = !!running;
+  $('pack-name').disabled = !!running;
+}
+
+function uniqueName(name, taken) {
+  if (!taken.has(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  for (let n = 2; ; n++) {
+    const candidate = `${stem} (${n})${ext}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/** Joins the queued items into one folder item, for encrypting as a single .sfep. */
+function packItems(items, name) {
+  const taken = new Set();
+  const entries = [];
+  let size = 0;
+  let count = 0;
+  for (const item of items) {
+    const top = uniqueName(item.name, taken);
+    taken.add(top);
+    if (item.kind === 'folder') {
+      entries.push({ path: top, dir: true });
+      for (const e of item.entries) entries.push({ ...e, path: `${top}/${e.path}` });
+      count += item.count;
+    } else {
+      entries.push({ path: top, file: item.file });
+      count += 1;
+    }
+    size += item.size;
+  }
+  return { id: itemSeq++, status: 'queued', kind: 'folder', name, entries, size, count };
+}
+
 function updateRunButton() {
   if (page === 'about') return;
+  updatePackRow();
   const cfg = PAGES[page];
   const todo = lists[page].filter((i) => i.status !== 'done' && !i.invalid).length;
   const runBtn = $('run');
@@ -403,7 +451,7 @@ function updateRunButton() {
     return;
   }
   $('cancel').hidden = true;
-  $('run-label').textContent = todo ? `${cfg.verb} ${plural(todo, 'item')}` : cfg.verb;
+  $('run-label').textContent = packing() ? 'Encrypt into one file' : todo ? `${cfg.verb} ${plural(todo, 'item')}` : cfg.verb;
   runBtn.disabled = !!running || todo === 0 || !$('pw').value;
 }
 
@@ -433,8 +481,17 @@ async function run() {
       return;
     }
   }
-  const todo = lists[mode].filter((i) => i.status !== 'done' && !i.invalid);
+  let todo = todoItems(mode);
   if (!todo.length || !pw) return;
+  if (mode === 'encrypt' && packing()) {
+    const name = safeFilename($('pack-name').value.trim(), 'My files');
+    const bundle = packItems(todo, name);
+    const list = lists.encrypt;
+    const at = list.indexOf(todo[0]);
+    for (const item of todo) list.splice(list.indexOf(item), 1);
+    list.splice(at, 0, bundle);
+    todo = [bundle];
+  }
   running = { mode, cancelled: false, jobId: null };
   hideBanner();
   const level = $('level').value;
@@ -524,6 +581,7 @@ function init() {
   $('pw2').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
   for (const b of document.querySelectorAll('.eye')) b.addEventListener('click', () => toggleEye(b));
   $('suggest').addEventListener('click', suggestPassword);
+  $('pack').addEventListener('change', updateRunButton);
   $('level').addEventListener('change', () => {
     $('level-note').textContent =
       $('level').value === 'high'
