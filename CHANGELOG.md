@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Web version at https://dazedcoder1.github.io/SecureFileEncryptor/: encrypt and decrypt files and folders in the browser, on computers and phones, with nothing uploaded. It reads and writes the same `.sfep` files as the desktop app, including version 1 files.
+
 ## 2.0.0
 
 A full redesign: new interface, new file format, new engine.
