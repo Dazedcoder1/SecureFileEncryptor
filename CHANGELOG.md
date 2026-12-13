@@ -12,17 +12,20 @@
 
 - **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers), and the *Room relay* workflow puts it online once the Cloudflare secrets are saved.
 - The Android app now asks for internet access, used only by rooms.
+- **Fingerprint or face unlock for your keys on Android** (Android 11 and newer, optional). Turn it on per key on the Keys page with the key's passphrase; *Decrypt* then shows *Use fingerprint or face*. The passphrase always still works. If a fingerprint or face is added to the phone, it turns itself off for safety and asks for the passphrase. The app asks for the fingerprint permission for this only; it can't read your fingerprints.
 
 - **Share files without sharing a password.** Create a key pair on the new *Keys* page (or `sfe keys new`), send people your public key, and encrypt files and folders for one or more of them with *Lock with: Public key* (or `sfe encrypt --to NAME`). Each person opens the file with their own private key and passphrase.
 - Keys are post-quantum: ML-KEM-768 (FIPS 203, the standard form of CRYSTALS-Kyber) combined with X25519 as X-Wing, so a file stays safe unless both are broken. These files use the new format version 3; see `docs/FORMAT.md`.
 - Private keys are stored encrypted with a passphrase (Argon2id) and can be backed up as `.sfekey` files. Public keys are short text you can paste into an email, with a fingerprint to check over the phone.
 - `sfe keys list | new | export | backup | import | delete`, `sfe encrypt --to`, `sfe decrypt --key`.
+- **Public keys on the website.** A new *Keys* page creates keys, imports key backups (`.sfekey`) from the desktop app and keeps people's public keys. *Encrypt* can lock files for people's public keys, and *Decrypt* opens version 3 files with your key and its passphrase. Keys are kept only in that browser, encrypted with their passphrase, so save a backup of each key you create there.
+- **Public keys on Android.** The Android app has a *Keys* page too (from *Manage keys* or Settings): create a key, share your public key, back it up as a `.sfekey` file or import one from the desktop app or the website, and keep people's public keys. *Encrypt* can lock files for people, and *Decrypt* opens version 3 files with your key and its passphrase.
 - Web version at https://dazedcoder1.github.io/SecureFileEncryptor/: encrypt and decrypt files and folders in the browser, on computers and phones, with nothing uploaded. It reads and writes the same `.sfep` files as the desktop app, including version 1 files.
 
 ### Changed
 
 - Needs `cryptography` 48 or later.
-- Password-locked files are unchanged (format version 2), and every older file still opens. The web app opens password files only for now.
+- Password-locked files are unchanged (format version 2), and every older file still opens.
 
 ## 2.0.0
 

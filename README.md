@@ -6,7 +6,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 
 **Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
 
-**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone. See [android/README.md](android/README.md).
+**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone, with a password or public keys, and optional fingerprint or face unlock for your keys. See [android/README.md](android/README.md).
 
 ## Features
 
@@ -38,9 +38,10 @@ The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entir
 
 - Folders you decrypt in the browser download as a `.zip`.
 - **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
+- **Public keys:** the *Keys* page creates keys, imports a key backup (`.sfekey`) from the desktop app, and keeps the public keys of people you send files to. Your keys stay in that browser only, encrypted with their passphrase. Clearing the site's data or using a private window loses them, so save a backup of each key.
 - **Very large files:** in Chrome and Edge on a computer, turn on *Save straight to a folder* (it comes on by itself for files over 1 GB) and pick a folder; results are written to disk as they are made. Other browsers, and all phone browsers, hold each result in memory until it is saved, so files over about 2 GB may not work there; use the desktop app or the Android app for those. Folders you decrypt are still unpacked in memory before they are zipped.
 
-The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, and [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
+The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id, and [@noble/post-quantum](https://github.com/paulmillr/noble-post-quantum) for ML-KEM-768 + X25519. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
 
 ```bash
 cd web && npm ci
