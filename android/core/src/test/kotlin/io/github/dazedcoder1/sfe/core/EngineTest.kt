@@ -91,7 +91,7 @@ class EngineTest {
             assertFailsWith<InvalidFileFormatException> { decryptBytes(withInt(6, 1000)) } // passes
             assertFailsWith<InvalidFileFormatException> { decryptBytes(withInt(38, 100)) } // chunk
             assertFailsWith<InvalidFileFormatException> { decryptBytes(enc.copyOf().also { it[5] = 9 }) } // kdf id
-            assertFailsWith<UnsupportedVersionException> { decryptBytes(enc.copyOf().also { it[4] = 3 }) }
+            assertFailsWith<UnsupportedVersionException> { decryptBytes(enc.copyOf().also { it[4] = 4 }) }
             assertFailsWith<InvalidFileFormatException> { decryptBytes("hello world, not encrypted".toByteArray()) }
             assertTrue(!guardCalled)
         } finally {
