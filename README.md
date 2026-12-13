@@ -6,6 +6,8 @@ Encrypt files and folders with a password, on Windows, macOS and Linux. One clea
 
 **Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
 
+**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone. See [android/README.md](android/README.md).
+
 ## Features
 
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.

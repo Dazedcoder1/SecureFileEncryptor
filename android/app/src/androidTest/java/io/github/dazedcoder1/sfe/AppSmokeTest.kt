@@ -1,0 +1,48 @@
+package io.github.dazedcoder1.sfe
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AppSmokeTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun scrollTo(text: String) {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(text))
+    }
+
+    @Test
+    fun encryptPageShowsAndButtonWaitsForFiles() {
+        rule.onNodeWithText("Choose what to protect").assertIsDisplayed()
+        scrollTo("Add a file or folder first.")
+        rule.onNodeWithText("Add a file or folder first.").assertIsDisplayed()
+    }
+
+    @Test
+    fun strengthMeterReacts() {
+        scrollTo("Suggest a strong password")
+        rule.onNodeWithText("Password").performTextInput("correct horse battery staple 42")
+        rule.onNodeWithText("Strength:", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun tabsSwitchPages() {
+        rule.onNodeWithText("Decrypt").performClick()
+        rule.onNodeWithText("Choose encrypted files").assertIsDisplayed()
+        rule.onNodeWithText("Settings").performClick()
+        rule.onNodeWithText("Security level for new files", substring = true, ignoreCase = true).assertIsDisplayed()
+        rule.onNodeWithText("Activity").performClick()
+        rule.onNodeWithText("Nothing yet").assertIsDisplayed()
+    }
+}

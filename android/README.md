@@ -1,0 +1,46 @@
+# Secure File Encryptor for Android
+
+The Android app encrypts and decrypts files and whole folders with a password, on the phone itself. It reads and writes the same `.sfep` files as the desktop app and the website (format v2, and v1 for reading), so a file locked on one opens on the others.
+
+**Download:** [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk). Open it on the phone and allow installing from your browser or Files app when Android asks. Needs Android 8.0 or newer.
+
+## What it does
+
+- **Encrypt:** add files from any app (phone storage, Drive, Downloads) or a whole folder, choose a password, and pick where to save. Options to hide file names and to pack several items into one encrypted file.
+- **Decrypt:** add `.sfep` files; folders come back as folders.
+- **Share to the app:** share files from another app to Secure File Encryptor, or open a `.sfep` file with it.
+- **Settings:** light or dark look, security level (Standard or High), what to do when a name already exists, activity history, and blocking screenshots.
+
+## How it is built
+
+- Kotlin and Jetpack Compose (Material 3), with the desktop app's colours in light and dark.
+- `core/` is a plain Kotlin library with the file format: AES-256-GCM in the STREAM construction (`javax.crypto`), Argon2id, scrypt, HKDF and PBKDF2 from [Bouncy Castle](https://www.bouncycastle.org/). No crypto is written by hand.
+- Files are reached through Android's own file picker (Storage Access Framework), so the app asks for no storage permission and has no internet permission.
+
+## Tests
+
+- `./gradlew :core:test` runs the core tests on any JDK 17+ (set `SFE_CORE_ONLY=1` to skip the app module when there is no Android SDK).
+- Cross-checks with the Python core: CI makes files with `scripts/web_interop.py make`, the Kotlin tests decrypt them, and the files the Kotlin core writes are decrypted by `scripts/web_interop.py check`.
+- On an emulator, CI installs the release APK and runs its built-in self-test, then the UI and on-device tests in `app/src/androidTest`.
+
+## Signing
+
+Release APKs are signed with a key from these repository secrets, when present:
+
+| Secret | Value |
+| --- | --- |
+| `SFE_KEYSTORE_BASE64` | the keystore file, base64-encoded |
+| `SFE_KEYSTORE_PASSWORD` | keystore password |
+| `SFE_KEY_ALIAS` | key alias |
+| `SFE_KEY_PASSWORD` | key password (defaults to the keystore password) |
+
+Without them CI signs with a temporary debug key. Android only installs an update over an existing copy when both are signed with the same key, so with the temporary key each new download has to replace the app (uninstall first). Encrypted files are not affected either way.
+
+To make a key once:
+
+```
+keytool -genkeypair -v -keystore release.jks -alias sfe -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.jks
+```
+
+Keep `release.jks` and its password safe: losing them means future versions can't update the installed app.
