@@ -1,0 +1,652 @@
+package io.github.dazedcoder1.sfe.core.rooms
+
+import io.github.dazedcoder1.sfe.core.Json
+import io.github.dazedcoder1.sfe.core.Names
+import java.io.IOException
+import java.io.InputStream
+import java.math.BigInteger
+import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/** A WebSocket to the relay. send() must not block for long; it may queue. */
+interface RelaySocket {
+    fun send(bytes: ByteArray): Boolean
+    fun sendText(text: String): Boolean
+    /** Bytes queued but not yet written to the network. */
+    fun queued(): Long
+    fun close()
+}
+
+/** Called from network threads. */
+interface RelayEvents {
+    fun onText(text: String)
+    fun onBinary(bytes: ByteArray)
+    fun onClosed()
+}
+
+fun interface RelayConnector {
+    fun open(url: String, events: RelayEvents): RelaySocket
+}
+
+/**
+ * A room session: two devices joined by a room code, sending files to each
+ * other end-to-end encrypted. The protocol is in docs/ROOMS.md and matches
+ * web/src/rooms/session.js. This side always uses the relay (no direct link).
+ *
+ * host() and join() block until the room is open, and send() blocks until the
+ * transfer ends, so call them off the main thread. Listener methods run on the
+ * session's own thread, one at a time.
+ */
+class RoomSession(
+    relayUrl: String,
+    private val connector: RelayConnector,
+    private val listener: Listener,
+    private val app: String = "android",
+    private val sinks: (IncomingFile) -> Sink,
+) {
+    enum class State { IDLE, WAITING, CONNECTING, VERIFYING, CONNECTED, CLOSED }
+    enum class SendResult { SENT, DECLINED, CANCELLED }
+
+    interface Listener {
+        fun onState(state: State, error: String?, message: String?) {}
+        fun onCode(code: String) {}
+        fun onOffer(offer: Offer) {}
+        fun onProgress(progress: Progress) {}
+        fun onFile(file: ReceivedFile) {}
+        fun onReceived(id: Long) {}
+        fun onCancelled(incoming: Boolean, id: Long) {}
+        /** A received file could not be saved; the transfer was stopped. */
+        fun onSaveFailed(id: Long, message: String) {}
+    }
+
+    /** Where a received file goes. Called on the session thread. */
+    interface Sink {
+        fun write(bytes: ByteArray, off: Int, len: Int)
+        fun close(): Any?
+        fun abort()
+    }
+
+    class Outgoing(val name: String, val size: Long, val type: String = "", val open: () -> InputStream)
+    data class IncomingFile(val name: String, val size: Long, val type: String)
+    data class Offer(val id: Long, val files: List<IncomingFile>, val total: Long)
+    data class Progress(val incoming: Boolean, val id: Long, val done: Long, val total: Long, val finished: Boolean = false)
+    data class ReceivedFile(val id: Long, val index: Int, val file: IncomingFile, val result: Any?)
+
+    private val base = relayUrl.trimEnd('/').replaceFirst(Regex("^http"), "ws")
+    private val thread: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "sfe-room").apply { isDaemon = true }
+    }
+
+    @Volatile var state = State.IDLE
+        private set
+    @Volatile var code: String? = null
+        private set
+    @Volatile var role: String? = null
+        private set
+    /** The other device's hello message, once connected. */
+    @Volatile var peerApp: String? = null
+        private set
+
+    @Volatile private var socket: RelaySocket? = null
+    private var keepAlive: ScheduledFuture<*>? = null
+    private var exchangeTimer: ScheduledFuture<*>? = null
+    private var w: BigInteger = BigInteger.ONE
+    private var pake: Spake2.State? = null
+    private var earlyPake: ByteArray? = null
+    private var keys: Spake2.Result? = null
+    private var confirmed = false
+    private val sendLock = Any()
+    private var sendKey: SecretKeySpec? = null
+    private var recvKey: SecretKeySpec? = null
+    private var sendCount = 0L
+    private var recvCount = 0L
+    private var gotHello = false
+
+    private class OutJob(val id: Long, val total: Long) {
+        val reply = CompletableFuture<String>()
+        val received = CompletableFuture<Boolean>()
+        @Volatile var sent = 0L
+        @Volatile var acked = 0L
+        @Volatile var cancelled = false
+    }
+
+    private class InJob(val id: Long, val files: List<IncomingFile>, val total: Long) {
+        var accepted = false
+        var index = -1
+        var sink: Sink? = null
+        var fileBytes = 0L
+        var received = 0L
+        var lastAck = 0L
+    }
+
+    @Volatile private var outgoing: OutJob? = null
+    private var incoming: InJob? = null
+    private var discarding: Long? = null
+    private var offerSeq = 0L
+
+    private fun post(block: () -> Unit) {
+        if (thread.isShutdown) return
+        try {
+            thread.execute {
+                try {
+                    block()
+                } catch (e: SaveFailed) {
+                    saveFailed(e)
+                } catch (e: Exception) {
+                    fail("protocol")
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
+    private fun setState(s: State, error: String? = null) {
+        state = s
+        listener.onState(s, error, error?.let { MESSAGES[it] ?: MESSAGES["protocol"] })
+    }
+
+    // ------------------------------------------------------------ opening
+
+    /** Open a new room. Returns the code to give the other person, or null if it failed (see onState). */
+    fun host(): String? {
+        role = "host"
+        for (attempt in 0 until 12) {
+            val nameplate = RoomCode.nameplateFor(attempt)
+            val result = connect(nameplate, "host")
+            if (result == "taken") continue
+            if (result != "ready") {
+                post { fail(result) }
+                return null
+            }
+            val c = RoomCode.make(nameplate)
+            w = Spake2.passwordScalar(c)
+            code = c
+            post {
+                setState(State.WAITING)
+                listener.onCode(c)
+            }
+            return c
+        }
+        post { fail("taken") }
+        return null
+    }
+
+    /** Join the room for a code. Throws IllegalArgumentException with a message to show if the code is malformed. */
+    fun join(text: String) {
+        val parsed = RoomCode.parse(text)
+        if (parsed is RoomCode.Parsed.Problem) throw IllegalArgumentException(parsed.message)
+        parsed as RoomCode.Parsed.Ok
+        role = "guest"
+        code = parsed.code
+        w = Spake2.passwordScalar(parsed.code)
+        post { setState(State.CONNECTING) }
+        val result = connect(parsed.nameplate, "guest")
+        if (result != "ready") {
+            post { fail(result) }
+            return
+        }
+        post { beginExchange() }
+    }
+
+    private fun connect(nameplate: String, role: String): String {
+        val result = CompletableFuture<String>()
+        var mine: RelaySocket? = null
+        val sock = try {
+            connector.open("$base/v1/rooms/$nameplate?role=$role", object : RelayEvents {
+                override fun onText(text: String) {
+                    if (text == "pong") return
+                    val m = runCatching { Json.parse(text) as? Map<*, *> }.getOrNull() ?: return
+                    if (!result.isDone) {
+                        result.complete(if (m["t"] == "ready") "ready" else (m["code"] as? String ?: "bad-request"))
+                        return
+                    }
+                    post { onRelayNotice(m) }
+                }
+
+                override fun onBinary(bytes: ByteArray) = post { handleFrame(bytes) }
+
+                override fun onClosed() {
+                    if (!result.isDone) result.complete("network")
+                    else post { if (socket != null && socket === mine) onRelayClosed() }
+                }
+            })
+        } catch (e: Exception) {
+            return "network"
+        }
+        mine = sock
+        val r = try {
+            result.get(30, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            "network"
+        } catch (e: Exception) {
+            "network"
+        }
+        if (r == "ready") {
+            socket = sock
+            keepAlive = thread.scheduleAtFixedRate({ socket?.sendText("ping") }, 25, 25, TimeUnit.SECONDS)
+        } else {
+            runCatching { sock.close() }
+        }
+        return r
+    }
+
+    private fun onRelayNotice(m: Map<*, *>) {
+        when (m["t"]) {
+            "peer" -> if (role == "host" && state == State.WAITING) beginExchange()
+            "closed", "error" -> fail(m["code"] as? String ?: "peer-left")
+        }
+    }
+
+    private fun onRelayClosed() {
+        if (state != State.CLOSED) fail(if (state == State.CONNECTED) "peer-left" else "network")
+    }
+
+    private fun beginExchange() {
+        if (state == State.CLOSED) return
+        setState(State.VERIFYING)
+        val st = Spake2.start(if (role == "host") Spake2.Side.A else Spake2.Side.B, w)
+        pake = st
+        sendRaw(byteArrayOf(FRAME_PAKE) + st.message)
+        exchangeTimer = thread.schedule({ if (state == State.VERIFYING) fail("timeout") }, 30, TimeUnit.SECONDS)
+        earlyPake?.let {
+            earlyPake = null
+            handleFrame(it)
+        }
+    }
+
+    // ------------------------------------------------------------ frames
+
+    private fun sendRaw(frame: ByteArray) {
+        synchronized(sendLock) {
+            if (socket?.send(frame) != true) post { fail("network") }
+        }
+    }
+
+    private fun nonce(n: Long) = ByteArray(12).also { b -> for (i in 0 until 8) b[11 - i] = (n ushr (8 * i)).toByte() }
+
+    /** Encrypt and send one message, in order. Safe from any thread. */
+    private fun seal(type: Byte, body: ByteArray, off: Int = 0, len: Int = body.size, evenIfClosed: Boolean = false): Boolean {
+        synchronized(sendLock) {
+            if (state == State.CLOSED && !evenIfClosed) return false
+            val key = sendKey ?: return false
+            val n = sendCount++
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, nonce(n)))
+            val frame = ByteArray(1 + 1 + len + 16)
+            frame[0] = FRAME_SEALED
+            var o = 1 + c.update(byteArrayOf(type), 0, 1, frame, 1)
+            o += c.update(body, off, len, frame, o)
+            c.doFinal(frame, o)
+            val ok = socket?.send(frame) == true
+            if (!ok && !evenIfClosed) post { fail("peer-left") }
+            return ok
+        }
+    }
+
+    private fun sendJson(vararg pairs: Pair<String, Any?>, evenIfClosed: Boolean = false): Boolean =
+        seal(MSG_JSON, Json.obj(*pairs).toByteArray(Charsets.UTF_8), evenIfClosed = evenIfClosed)
+
+    private fun handleFrame(frame: ByteArray) {
+        if (state == State.CLOSED || frame.isEmpty()) return
+        when (frame[0]) {
+            FRAME_PAKE -> {
+                if (keys != null) return fail("wrong-code")
+                val st = pake ?: run {
+                    earlyPake = frame
+                    return
+                }
+                val result = Spake2.finish(st, frame.copyOfRange(1, frame.size))
+                keys = result
+                val (hg, gh) = Spake2.trafficKeys(result.Ke, result.TT)
+                val host = role == "host"
+                synchronized(sendLock) {
+                    sendKey = SecretKeySpec(if (host) hg else gh, "AES")
+                }
+                recvKey = SecretKeySpec(if (host) gh else hg, "AES")
+                sendRaw(byteArrayOf(FRAME_CONFIRM) + result.confirm)
+            }
+            FRAME_CONFIRM -> {
+                val k = keys
+                if (k == null || confirmed) return fail("wrong-code")
+                if (!MessageDigest.isEqual(frame.copyOfRange(1, frame.size), k.expect)) return fail("wrong-code")
+                confirmed = true
+                exchangeTimer?.cancel(false)
+                pake = null
+                sendJson("t" to "hello", "v" to PROTOCOL, "app" to app, "rtc" to false)
+            }
+            FRAME_SEALED -> {
+                if (!confirmed) return fail("protocol")
+                val c = Cipher.getInstance("AES/GCM/NoPadding")
+                c.init(Cipher.DECRYPT_MODE, recvKey, GCMParameterSpec(128, nonce(recvCount++)))
+                val plain = try {
+                    c.doFinal(frame, 1, frame.size - 1)
+                } catch (e: Exception) {
+                    return fail("protocol")
+                }
+                when (plain[0]) {
+                    MSG_JSON -> handleMessage(Json.parse(String(plain, 1, plain.size - 1, Charsets.UTF_8)) as? Map<*, *> ?: return fail("protocol"))
+                    MSG_DATA -> handleData(plain, 1, plain.size - 1)
+                }
+            }
+            else -> fail("protocol")
+        }
+    }
+
+    private fun Map<*, *>.long(key: String): Long? = when (val v = this[key]) {
+        is Long -> v
+        is Double -> if (v == Math.floor(v) && kotlin.math.abs(v) < 9e15) v.toLong() else null
+        else -> null
+    }
+
+    private fun handleMessage(m: Map<*, *>) {
+        val id = m.long("id")
+        when (m["t"]) {
+            "hello" -> {
+                if (gotHello) return
+                if (m.long("v") != PROTOCOL.toLong()) return fail("protocol")
+                gotHello = true
+                peerApp = m["app"] as? String
+                // A web page that can go direct still falls back to the relay with us.
+                setState(State.CONNECTED)
+            }
+            "rtc-offer" -> sendJson("t" to "rtc-off")
+            "rtc-ready" -> sendJson("t" to "rtc-off")
+            "offer" -> onOffer(m)
+            "accept" -> outgoing?.takeIf { it.id == id }?.reply?.complete("accept")
+            "decline" -> outgoing?.takeIf { it.id == id }?.reply?.complete("decline")
+            "received" -> outgoing?.takeIf { it.id == id }?.received?.complete(true)
+            "ack" -> outgoing?.takeIf { it.id == id }?.let { job ->
+                synchronized(job) {
+                    job.acked = maxOf(job.acked, m.long("bytes") ?: 0)
+                    (job as Object).notifyAll()
+                }
+            }
+            "file" -> onFileStart(id, m.long("i"))
+            "file-end" -> onFileEnd(id, m.long("i"), m.long("size"))
+            "offer-end" -> onOfferEnd(id)
+            "cancel" -> onCancel(id)
+            "bye" -> fail("peer-left")
+        }
+    }
+
+    // ------------------------------------------------------------ sending
+
+    /**
+     * Offer files to the other device and send them if it accepts. Blocks until
+     * the transfer ends. Throws IOException if a file can't be read.
+     */
+    fun send(files: List<Outgoing>): SendResult {
+        check(state == State.CONNECTED) { "Not connected" }
+        require(files.isNotEmpty() && files.size <= MAX_FILES) { "Send between 1 and $MAX_FILES files at a time." }
+        val total = files.sumOf { it.size }
+        val job = synchronized(this) {
+            check(outgoing == null) { "Already sending" }
+            OutJob(++offerSeq, total).also { outgoing = it }
+        }
+        try {
+            val list = files.map { mapOf("name" to it.name, "size" to it.size, "type" to it.type) }
+            sendJson("t" to "offer", "id" to job.id, "files" to list)
+            val reply = job.reply.get()
+            if (reply != "accept") return if (reply == "decline") SendResult.DECLINED else SendResult.CANCELLED
+            val buf = ByteArray(CHUNK)
+            files.forEachIndexed { i, f ->
+                sendJson("t" to "file", "id" to job.id, "i" to i)
+                var fileSent = 0L
+                f.open().use { input ->
+                    while (true) {
+                        if (job.cancelled || state != State.CONNECTED) return SendResult.CANCELLED
+                        val n = readFully(input, buf)
+                        if (n <= 0) break
+                        if (fileSent + n > f.size) throw IOException("${f.name} changed while it was being sent.")
+                        synchronized(job) {
+                            while (job.sent - job.acked > WINDOW && !job.cancelled && state == State.CONNECTED) (job as Object).wait(1000)
+                        }
+                        while ((socket?.queued() ?: 0) > 2 * 1024 * 1024 && state == State.CONNECTED) Thread.sleep(20)
+                        if (!seal(MSG_DATA, buf, 0, n)) return SendResult.CANCELLED
+                        fileSent += n
+                        job.sent += n
+                        listener.onProgress(Progress(false, job.id, job.sent, total))
+                    }
+                }
+                if (fileSent != f.size) throw IOException("${f.name} changed while it was being sent.")
+                sendJson("t" to "file-end", "id" to job.id, "i" to i, "size" to f.size)
+            }
+            sendJson("t" to "offer-end", "id" to job.id)
+            if (!job.received.get() || job.cancelled) return SendResult.CANCELLED
+            listener.onProgress(Progress(false, job.id, total, total, finished = true))
+            return SendResult.SENT
+        } catch (e: IOException) {
+            job.cancelled = true
+            sendJson("t" to "cancel", "id" to job.id)
+            throw e
+        } finally {
+            synchronized(this) { if (outgoing === job) outgoing = null }
+        }
+    }
+
+    private fun readFully(input: InputStream, buf: ByteArray): Int {
+        var n = 0
+        while (n < buf.size) {
+            val r = input.read(buf, n, buf.size - n)
+            if (r < 0) break
+            n += r
+        }
+        return n
+    }
+
+    /** Stop the transfer with this id, in either direction. */
+    fun cancel(id: Long) {
+        outgoing?.takeIf { it.id == id }?.let { job ->
+            // Tell the other device first, so the cancel goes out before any new offer.
+            sendJson("t" to "cancel", "id" to id)
+            job.cancelled = true
+            job.reply.complete("cancel")
+            job.received.complete(false)
+            synchronized(job) { (job as Object).notifyAll() }
+            return
+        }
+        post {
+            if (incoming?.id == id) {
+                abortIncoming()
+                sendJson("t" to "cancel", "id" to id)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ receiving
+
+    private fun onOffer(m: Map<*, *>) {
+        discarding = null
+        val id = m.long("id")
+        val raw = (m["files"] as? List<*>)?.take(MAX_FILES).orEmpty()
+        val files = raw.mapNotNull { f ->
+            val o = f as? Map<*, *> ?: return@mapNotNull null
+            val name = o["name"] as? String ?: return@mapNotNull null
+            val size = o.long("size")?.takeIf { it >= 0 } ?: return@mapNotNull null
+            IncomingFile(Names.safeFilename(name, "file"), size, (o["type"] as? String)?.take(100) ?: "")
+        }
+        if (id == null || files.isEmpty() || files.size != raw.size || incoming != null) {
+            sendJson("t" to "decline", "id" to id, "why" to if (incoming != null) "busy" else "invalid")
+            return
+        }
+        val job = InJob(id, files, files.sumOf { it.size })
+        incoming = job
+        listener.onOffer(Offer(id, files, job.total))
+    }
+
+    fun accept(id: Long) = post {
+        val job = incoming
+        if (job != null && job.id == id && !job.accepted) {
+            job.accepted = true
+            sendJson("t" to "accept", "id" to id)
+            listener.onProgress(Progress(true, id, 0, job.total))
+        }
+    }
+
+    fun decline(id: Long) = post {
+        if (incoming?.id == id) {
+            incoming = null
+            sendJson("t" to "decline", "id" to id)
+        }
+    }
+
+    private fun onFileStart(id: Long?, i: Long?) {
+        if (id != null && id == discarding) return
+        val job = incoming
+        if (job == null || !job.accepted || job.id != id || i != job.index + 1L || i >= job.files.size) return fail("protocol")
+        job.index = i.toInt()
+        job.fileBytes = 0
+        job.sink = try {
+            sinks(job.files[job.index])
+        } catch (e: Exception) {
+            throw SaveFailed(job.id, e)
+        }
+    }
+
+    private class SaveFailed(val id: Long, cause: Exception) : Exception(cause)
+
+    /** Saving went wrong on this device: stop the transfer, keep the room. */
+    private fun saveFailed(e: SaveFailed) {
+        if (incoming?.id != e.id) return
+        abortIncoming()
+        sendJson("t" to "cancel", "id" to e.id)
+        listener.onSaveFailed(e.id, e.cause?.message ?: "The file could not be saved.")
+    }
+
+    private fun handleData(b: ByteArray, off: Int, len: Int) {
+        val job = incoming
+        if (job == null && discarding != null) return
+        val sink = job?.sink ?: return fail("protocol")
+        if (job.fileBytes + len > job.files[job.index].size) return fail("protocol")
+        try {
+            sink.write(b, off, len)
+        } catch (e: Exception) {
+            throw SaveFailed(job.id, e)
+        }
+        job.fileBytes += len
+        job.received += len
+        if (job.received - job.lastAck >= ACK_EVERY) {
+            job.lastAck = job.received
+            sendJson("t" to "ack", "id" to job.id, "bytes" to job.received)
+        }
+        listener.onProgress(Progress(true, job.id, job.received, job.total))
+    }
+
+    private fun onFileEnd(id: Long?, i: Long?, size: Long?) {
+        if (id != null && id == discarding) return
+        val job = incoming
+        val sink = job?.sink
+        if (sink == null || job.id != id || i != job.index.toLong()) return fail("protocol")
+        val meta = job.files[job.index]
+        if (job.fileBytes != meta.size || size != meta.size) return fail("protocol")
+        val result = try {
+            sink.close()
+        } catch (e: Exception) {
+            throw SaveFailed(job.id, e)
+        }
+        job.sink = null
+        sendJson("t" to "ack", "id" to job.id, "bytes" to job.received)
+        listener.onFile(ReceivedFile(job.id, job.index, meta, result))
+    }
+
+    private fun onOfferEnd(id: Long?) {
+        if (id != null && id == discarding) return
+        val job = incoming
+        if (job == null || job.id != id || job.index != job.files.size - 1 || job.sink != null) return fail("protocol")
+        incoming = null
+        sendJson("t" to "received", "id" to id)
+        listener.onProgress(Progress(true, id, job.total, job.total, finished = true))
+        listener.onReceived(id)
+    }
+
+    private fun onCancel(id: Long?) {
+        if (id == null) return
+        if (incoming?.id == id) {
+            abortIncoming()
+            listener.onCancelled(true, id)
+        }
+        outgoing?.takeIf { it.id == id }?.let { job ->
+            job.cancelled = true
+            job.reply.complete("cancel")
+            job.received.complete(false)
+            synchronized(job) { (job as Object).notifyAll() }
+            listener.onCancelled(false, id)
+        }
+    }
+
+    private fun abortIncoming() {
+        val job = incoming ?: return
+        incoming = null
+        discarding = job.id
+        runCatching { job.sink?.abort() }
+    }
+
+    // ------------------------------------------------------------ closing
+
+    private fun fail(code: String) {
+        if (state != State.CLOSED) shut(code)
+    }
+
+    /** Leave the room. */
+    fun close() = post {
+        if (state == State.CLOSED) return@post
+        if (state == State.CONNECTED) {
+            sendJson("t" to "bye", evenIfClosed = true)
+        }
+        shut(null)
+    }
+
+    private fun shut(code: String?) {
+        if (state == State.CLOSED) return
+        setState(State.CLOSED, code)
+        exchangeTimer?.cancel(false)
+        keepAlive?.cancel(false)
+        abortIncoming()
+        outgoing?.let { job ->
+            job.cancelled = true
+            job.reply.complete("cancel")
+            job.received.complete(false)
+            synchronized(job) { (job as Object).notifyAll() }
+        }
+        val s = socket
+        socket = null
+        runCatching { s?.close() }
+        thread.schedule({ thread.shutdown() }, 100, TimeUnit.MILLISECONDS)
+    }
+
+    companion object {
+        const val PROTOCOL = 1
+        const val CHUNK = 64 * 1024
+        private const val WINDOW = 4L * 1024 * 1024
+        private const val ACK_EVERY = 1024L * 1024
+        private const val MAX_FILES = 1000
+        private const val FRAME_PAKE: Byte = 0x50
+        private const val FRAME_CONFIRM: Byte = 0x43
+        private const val FRAME_SEALED: Byte = 0x45
+        private const val MSG_JSON: Byte = 0x01
+        private const val MSG_DATA: Byte = 0x02
+
+        /** What to tell the person for each way a room can end. Same wording as the website. */
+        val MESSAGES = mapOf(
+            "no-room" to "There's no room with that code. Check the number, or ask for a new code.",
+            "full" to "Someone has already joined that room. Ask the sender for a new code.",
+            "wrong-code" to "The code didn't match, so the room closed. If you typed it, check it with the other person. A new room is needed either way.",
+            "peer-left" to "The other device left the room.",
+            "expired" to "The room closed because it was open too long.",
+            "too-large" to "The room closed: a message was too large.",
+            "taken" to "Could not open a room right now. Try again.",
+            "network" to "Couldn't reach the room server. Check your internet connection and try again.",
+            "timeout" to "The other device stopped responding.",
+            "protocol" to "The other device sent something this version does not understand.",
+            "bad-request" to "The room server refused the request.",
+        )
+    }
+}

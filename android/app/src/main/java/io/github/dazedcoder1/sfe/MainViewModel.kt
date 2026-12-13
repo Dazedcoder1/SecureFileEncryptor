@@ -56,7 +56,7 @@ data class Work(val mode: Mode, val fraction: Float, val label: String)
 data class Summary(val mode: Mode, val ok: Int, val failed: Int, val folder: String)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val storage = Storage(app)
+    internal val storage = Storage(app)
     val prefs = Prefs(app)
     private val ids = AtomicLong()
 
@@ -69,6 +69,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var hideNamesDefault by mutableStateOf(prefs.hideNames); private set
     var keepHistory by mutableStateOf(prefs.keepHistory); private set
     var secureScreen by mutableStateOf(prefs.secureScreen); private set
+    var roomServer by mutableStateOf(prefs.roomServer); private set
 
     // Encrypt page.
     val encryptItems = mutableStateListOf<Item>()
@@ -118,6 +119,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setReplace(v: Boolean) { replaceExisting = v; prefs.replaceExisting = v }
     fun setHideNamesDefaultChoice(v: Boolean) { hideNamesDefault = v; prefs.hideNames = v; hideNames = v }
     fun setSecure(v: Boolean) { secureScreen = v; prefs.secureScreen = v }
+    fun setRoomServerChoice(v: String) { roomServer = v; prefs.roomServer = v.trim() }
+
+    /** Sending files to another device by room code. */
+    val rooms = Rooms(this, viewModelScope)
+
+    override fun onCleared() {
+        rooms.leave()
+    }
     fun setKeepHistoryChoice(v: Boolean) {
         keepHistory = v
         prefs.keepHistory = v
@@ -141,7 +150,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The save folder, if it is still there and writable. */
-    private fun usableOutput(): Uri? {
+    internal fun usableOutput(): Uri? {
         val tree = outputTree ?: return null
         val granted = getApplication<Application>().contentResolver.persistedUriPermissions
             .any { it.uri == tree && it.isWritePermission }

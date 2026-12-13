@@ -30,6 +30,7 @@
         <nav class="nav" aria-label="Pages">
           <button class="nav-btn" data-page="encrypt" aria-current="page"><span data-icon="lock"></span>Encrypt</button>
           <button class="nav-btn" data-page="decrypt"><span data-icon="unlock"></span>Decrypt</button>
+          <button class="nav-btn" data-page="rooms"><span data-icon="send"></span>Rooms</button>
           <button class="nav-btn" data-page="about"><span data-icon="shield"></span>About</button>
         </nav>
         <div class="sidebar-foot">
@@ -128,6 +129,120 @@
           </div>
         </section>
 
+        <section class="page" id="rooms-page" hidden>
+          <header class="page-head">
+            <h1>Rooms</h1>
+            <p class="muted">Send files to someone else's phone or computer with a short code. Only the two of you can read them.</p>
+          </header>
+
+          <div class="banner" id="room-banner" hidden>
+            <span class="banner-icon" data-icon="alert"></span>
+            <div class="banner-text" id="room-banner-text"></div>
+            <button class="icon-btn" id="room-banner-close" aria-label="Dismiss"><span data-icon="x"></span></button>
+          </div>
+
+          <div class="card" id="room-off" hidden>
+            <h2 class="card-title"><span data-icon="alert"></span>Rooms aren't set up on this site</h2>
+            <p class="muted">Rooms need a room server, and this copy of the website was built without one. Encrypting and decrypting still work as usual.</p>
+          </div>
+
+          <div class="room-start" id="room-start" hidden>
+            <div class="card">
+              <h2 class="card-title"><span data-icon="send"></span>Send or receive</h2>
+              <p class="muted">Start a room and give the code to the other person. They can open this website or the Android app and join with it.</p>
+              <button class="btn primary big" id="room-host"><span data-icon="sparkle"></span>Start a room</button>
+            </div>
+            <div class="card">
+              <h2 class="card-title"><span data-icon="link"></span>Join a room</h2>
+              <p class="muted">Type the code the other person gave you.</p>
+              <form id="room-join-form" class="room-join">
+                <input type="text" id="room-code-input" class="text-input" placeholder="7-guitar-orbit" autocomplete="off"
+                  autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-label="Room code" list="room-words" />
+                <datalist id="room-words"></datalist>
+                <button class="btn primary" id="room-join" type="submit">Join</button>
+              </form>
+              <div class="small danger" id="room-code-issue" hidden></div>
+            </div>
+            <div class="card room-how">
+              <h2 class="card-title"><span data-icon="shield"></span>How rooms keep files private</h2>
+              <ul class="plain">
+                <li>The code sets up a key that only your two devices know. The room server passes along scrambled data and can't read it.</li>
+                <li>Files go straight from one device to the other where the network allows. Otherwise they pass through the room server, still encrypted, and nothing is stored there.</li>
+                <li>A room takes one person. If someone types a wrong code, the room closes and you start a new one.</li>
+              </ul>
+              <div class="toggle-row">
+                <div>
+                  <div>Direct connection</div>
+                  <div class="small">Faster, but the other device can see your network address (IP). Turn off to always go through the room server.</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="room-direct" /><span></span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card room-wait" id="room-wait" hidden>
+            <div class="section-title">YOUR ROOM CODE</div>
+            <div class="room-code" id="room-code"></div>
+            <div class="room-code-actions">
+              <button class="btn" id="room-copy-code"><span data-icon="copy"></span>Copy code</button>
+              <button class="btn" id="room-copy-link"><span data-icon="link"></span>Copy link</button>
+            </div>
+            <p class="muted" id="room-wait-text">Waiting for the other device to join…</p>
+            <div class="item-progress indeterminate"><div></div></div>
+            <button class="link-btn" id="room-cancel-wait">Close the room</button>
+          </div>
+
+          <div id="room-live" hidden>
+            <div class="room-status card">
+              <span class="room-dot" id="room-dot"></span>
+              <div class="room-status-body">
+                <div class="room-status-title" id="room-status-title">Connected</div>
+                <div class="small" id="room-status-sub"></div>
+              </div>
+              <button class="btn small-btn" id="room-leave"><span data-icon="x"></span>Leave</button>
+            </div>
+
+            <div class="card room-offer" id="room-offer" hidden>
+              <div class="section-title">INCOMING FILES</div>
+              <p id="room-offer-text"></p>
+              <ul class="items" id="room-offer-list"></ul>
+              <div class="room-offer-actions">
+                <button class="btn primary" id="room-accept"><span data-icon="download"></span>Receive</button>
+                <button class="btn" id="room-decline">No thanks</button>
+              </div>
+            </div>
+
+            <div class="grid">
+              <div class="col-main">
+                <div class="dropzone" id="room-drop" tabindex="0">
+                  <span class="drop-icon" data-icon="send"></span>
+                  <div class="drop-title" id="room-drop-title">Drop files to send</div>
+                  <div class="muted drop-sub">The other device is asked before anything is sent.</div>
+                  <div class="drop-actions">
+                    <button class="btn" id="room-add"><span data-icon="file"></span>Add files</button>
+                  </div>
+                  <input type="file" id="room-file-input" multiple hidden />
+                </div>
+                <div class="list-head" id="room-transfers-head" hidden>
+                  <span class="section-title">FILES</span>
+                  <button class="link-btn" id="room-save-all" hidden>Save all as .zip</button>
+                </div>
+                <ul class="items" id="room-transfers"></ul>
+              </div>
+              <div class="col-side">
+                <div class="card">
+                  <div class="section-title">READY TO SEND</div>
+                  <ul class="items compact" id="room-queue"></ul>
+                  <p class="small" id="room-queue-empty">Add files on the left.</p>
+                </div>
+                <button class="btn primary big" id="room-send" disabled><span data-icon="send"></span><span id="room-send-label">Send</span></button>
+                <button class="btn big" id="room-stop" hidden><span data-icon="x"></span>Stop sending</button>
+                <p class="small center" id="room-e2e"><span data-icon="shield"></span> End-to-end encrypted</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="page" id="about-page" hidden>
           <header class="page-head">
             <h1>About</h1>
@@ -136,7 +251,7 @@
           <div class="about">
             <div class="card">
               <h2><span data-icon="shield"></span>Your files stay on your device</h2>
-              <p>Encryption and decryption run inside this page. Files are never uploaded, and the page has no server to send them to. Once it has loaded, it works offline too.</p>
+              <p>Encryption and decryption run inside this page. Files are never uploaded, and once it has loaded it works offline too. The one exception you choose yourself is Rooms, which sends files to another device through a room server, encrypted so the server can't read them.</p>
             </div>
             <div class="card">
               <h2><span data-icon="file-lock"></span>Works with the desktop app</h2>

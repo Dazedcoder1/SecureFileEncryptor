@@ -1,0 +1,298 @@
+package io.github.dazedcoder1.sfe
+
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.dazedcoder1.sfe.core.rooms.RelayConnector
+import io.github.dazedcoder1.sfe.core.rooms.RelayEvents
+import io.github.dazedcoder1.sfe.core.rooms.RelaySocket
+import io.github.dazedcoder1.sfe.core.rooms.RoomCode
+import io.github.dazedcoder1.sfe.core.rooms.RoomSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import java.io.BufferedOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Relay connections over OkHttp. */
+class OkHttpConnector : RelayConnector {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .build()
+
+    override fun open(url: String, events: RelayEvents): RelaySocket {
+        val closed = AtomicBoolean(false)
+        fun closedOnce() {
+            if (closed.compareAndSet(false, true)) events.onClosed()
+        }
+        val ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) = events.onText(text)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = events.onBinary(bytes.toByteArray())
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                closedOnce()
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = closedOnce()
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = closedOnce()
+        })
+        return object : RelaySocket {
+            override fun send(bytes: ByteArray) = ws.send(bytes.toByteString())
+            override fun sendText(text: String) = ws.send(text)
+            override fun queued() = ws.queueSize()
+            override fun close() {
+                ws.close(1000, "bye")
+            }
+        }
+    }
+}
+
+/** One line in the list of transfers on the Rooms screen. */
+data class Transfer(
+    val id: Long,
+    val incoming: Boolean,
+    val label: String,
+    val done: Long,
+    val total: Long,
+    val status: String,
+    val active: Boolean,
+)
+
+data class ReceivedItem(val uri: Uri, val name: String, val size: Long)
+
+/**
+ * The Rooms screen's state: one room at a time, files go straight into the
+ * save folder. All state changes happen on the main thread.
+ */
+class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
+    private val storage get() = vm.storage
+
+    var state by mutableStateOf(RoomSession.State.IDLE); private set
+    var code by mutableStateOf<String?>(null); private set
+    var message by mutableStateOf<String?>(null); private set
+    var offer by mutableStateOf<RoomSession.Offer?>(null); private set
+    var sending by mutableStateOf<Long?>(null); private set
+    var peerApp by mutableStateOf<String?>(null); private set
+    var joinText by mutableStateOf("")
+    var joinProblem by mutableStateOf<String?>(null)
+    val queue = mutableStateListOf<Storage.Picked>()
+    val transfers = mutableStateListOf<Transfer>()
+    val received = mutableStateListOf<ReceivedItem>()
+
+    private var session: RoomSession? = null
+
+    /** The room server: the one set in Settings, or the one this build came with. */
+    val relayUrl: String?
+        get() = vm.roomServer.trim().ifEmpty { BuildConfig.SFE_RELAY_URL }.trim().ifEmpty { null }
+
+    val active: Boolean get() = state != RoomSession.State.IDLE && state != RoomSession.State.CLOSED
+    val busy: Boolean get() = sending != null || transfers.any { it.active }
+
+    private fun main(block: () -> Unit) {
+        scope.launch(Dispatchers.Main) { block() }
+    }
+
+    private fun newSession(): RoomSession? {
+        val url = relayUrl ?: return null
+        offer = null
+        message = null
+        peerApp = null
+        transfers.clear()
+        val listener = object : RoomSession.Listener {
+            override fun onState(state: RoomSession.State, error: String?, message: String?) = main {
+                this@Rooms.state = state
+                if (state == RoomSession.State.CONNECTED) peerApp = session?.peerApp
+                if (state == RoomSession.State.CLOSED) {
+                    this@Rooms.message = message
+                    offer = null
+                    sending = null
+                    for (i in transfers.indices) {
+                        if (transfers[i].active) transfers[i] = transfers[i].copy(active = false, status = "Stopped")
+                    }
+                }
+            }
+            override fun onCode(code: String) = main { this@Rooms.code = code }
+            override fun onOffer(offer: RoomSession.Offer) = main { this@Rooms.offer = offer }
+            override fun onProgress(progress: RoomSession.Progress) = main { progress(progress) }
+            override fun onReceived(id: Long) = main { finish(id, true, "Received") }
+            override fun onSaveFailed(id: Long, message: String) = main {
+                finish(id, true, "Could not save: $message")
+            }
+            override fun onCancelled(incoming: Boolean, id: Long) = main {
+                finish(id, incoming, if (incoming) "The sender stopped" else "They stopped it")
+            }
+        }
+        val s = RoomSession(url, OkHttpConnector(), listener, app = "android") { meta -> sink(meta) }
+        session = s
+        return s
+    }
+
+    fun start() {
+        val s = newSession() ?: return
+        code = null
+        state = RoomSession.State.CONNECTING
+        scope.launch(Dispatchers.IO) { s.host() }
+    }
+
+    fun join() {
+        when (val p = RoomCode.parse(joinText)) {
+            is RoomCode.Parsed.Problem -> joinProblem = p.message
+            is RoomCode.Parsed.Ok -> {
+                joinProblem = null
+                val s = newSession() ?: return
+                code = p.code
+                state = RoomSession.State.CONNECTING
+                scope.launch(Dispatchers.IO) { s.join(p.code) }
+            }
+        }
+    }
+
+    fun leave() {
+        session?.close()
+        session = null
+        state = RoomSession.State.IDLE
+        code = null
+        offer = null
+        sending = null
+        message = null
+    }
+
+    /** Back to the start screen after the room closed, keeping the received list. */
+    fun reset() {
+        if (state == RoomSession.State.CLOSED) {
+            state = RoomSession.State.IDLE
+            message = null
+        }
+    }
+
+    fun completions(): List<String> {
+        val last = joinText.trim().substringAfterLast('-').substringAfterLast(' ')
+        if (last.isEmpty() || last.all { it.isDigit() }) return emptyList()
+        return RoomCode.completions(last).filter { it != last.lowercase() }
+    }
+
+    fun complete(word: String) {
+        val t = joinText.trim()
+        val cut = maxOf(t.lastIndexOf('-'), t.lastIndexOf(' '))
+        joinText = (if (cut >= 0) t.substring(0, cut + 1) else "") + word + if (t.count { it == '-' || it == ' ' } < 2) "-" else ""
+    }
+
+    // ------------------------------------------------------------ sending
+
+    fun add(uris: List<Uri>) {
+        scope.launch(Dispatchers.IO) {
+            val picked = uris.map { storage.describe(it).let { p -> if (p.size == null) p.copy(size = storage.sizeOf(it)) else p } }
+            withContext(Dispatchers.Main) {
+                picked.forEach { p -> if (queue.none { it.uri == p.uri }) queue += p }
+            }
+        }
+    }
+
+    fun remove(uri: Uri) = queue.removeAll { it.uri == uri }
+
+    fun send() {
+        val s = session ?: return
+        val files = queue.toList()
+        if (files.isEmpty() || sending != null) return
+        queue.clear()
+        val total = files.sumOf { it.size ?: 0 }
+        val label = if (files.size == 1) files[0].name else "${files.size} files"
+        sending = -1
+        scope.launch(Dispatchers.IO) {
+            val result = try {
+                s.send(files.map { f -> RoomSession.Outgoing(f.name, f.size ?: 0, storage.mimeFor(f.name)) { storage.open(f.uri) } })
+            } catch (e: IOException) {
+                withContext(Dispatchers.Main) { message = e.message ?: "A file could not be read." }
+                RoomSession.SendResult.CANCELLED
+            } catch (e: IllegalStateException) {
+                RoomSession.SendResult.CANCELLED
+            }
+            withContext(Dispatchers.Main) {
+                val id = sending
+                sending = null
+                val status = when (result) {
+                    RoomSession.SendResult.SENT -> "Sent"
+                    RoomSession.SendResult.DECLINED -> "They declined"
+                    RoomSession.SendResult.CANCELLED -> "Stopped"
+                }
+                val i = transfers.indexOfFirst { !it.incoming && it.id == id }
+                if (i >= 0) {
+                    if (transfers[i].active) transfers[i] = transfers[i].copy(status = status, active = false)
+                } else transfers.add(0, Transfer(0, false, label, 0, total, status, false))
+            }
+        }
+        transfers.add(0, Transfer(-1, false, label, 0, total, "Waiting for them to accept", true))
+    }
+
+    fun stop(t: Transfer) {
+        session?.cancel(t.id)
+    }
+
+    // ------------------------------------------------------------ receiving
+
+    /** Accept the offer. The caller makes sure there is a save folder first. */
+    fun accept() {
+        val o = offer ?: return
+        offer = null
+        val label = if (o.files.size == 1) o.files[0].name else "${o.files.size} files"
+        transfers.add(0, Transfer(o.id, true, label, 0, o.total, "Receiving", true))
+        session?.accept(o.id)
+    }
+
+    fun decline() {
+        val o = offer ?: return
+        offer = null
+        session?.decline(o.id)
+    }
+
+    private fun progress(p: RoomSession.Progress) {
+        if (!p.incoming && sending == -1L) {
+            // The first progress of a send tells us its id.
+            sending = p.id
+            val i = transfers.indexOfFirst { !it.incoming && it.id == -1L }
+            if (i >= 0) transfers[i] = transfers[i].copy(id = p.id)
+        }
+        val i = transfers.indexOfFirst { it.incoming == p.incoming && it.id == p.id }
+        if (i < 0) return
+        val t = transfers[i]
+        if (!t.active) return
+        transfers[i] = t.copy(done = p.done, status = if (p.incoming) "Receiving" else "Sending")
+    }
+
+    private fun finish(id: Long, incoming: Boolean, status: String) {
+        val i = transfers.indexOfFirst { it.incoming == incoming && it.id == id }
+        if (i >= 0) transfers[i] = transfers[i].copy(status = status, active = false, done = if (status == "Received") transfers[i].total else transfers[i].done)
+    }
+
+    /** Called on the session's thread for each incoming file. */
+    private fun sink(meta: RoomSession.IncomingFile): RoomSession.Sink {
+        val tree = vm.usableOutput() ?: throw IOException("No save folder")
+        val (uri, name) = storage.newOutputFile(tree, storage.rootDoc(tree), meta.name, replace = false, mime = meta.type.ifEmpty { storage.mimeFor(meta.name) })
+        val out: OutputStream = BufferedOutputStream(storage.write(uri), 256 * 1024)
+        return object : RoomSession.Sink {
+            override fun write(bytes: ByteArray, off: Int, len: Int) = out.write(bytes, off, len)
+            override fun close(): Any {
+                out.close()
+                main { received.add(0, ReceivedItem(uri, name, meta.size)) }
+                return uri
+            }
+            override fun abort() {
+                runCatching { out.close() }
+                runCatching { storage.delete(uri) }
+            }
+        }
+    }
+}

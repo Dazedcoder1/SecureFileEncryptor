@@ -5,21 +5,35 @@ package io.github.dazedcoder1.sfe.core
  * strict parser. Kept here so the core has no platform dependency.
  */
 internal object Json {
-    fun obj(vararg pairs: Pair<String, Any?>): String = buildString {
-        append('{')
-        pairs.forEachIndexed { i, (k, v) ->
-            if (i > 0) append(',')
-            string(this, k)
-            append(':')
-            when (v) {
-                null -> append("null")
-                is String -> string(this, v)
-                is Double -> append(if (v == Math.floor(v) && !v.isInfinite() && kotlin.math.abs(v) < 1e15) "${v.toLong()}.0" else v.toString())
-                is Number, is Boolean -> append(v.toString())
-                else -> throw IllegalArgumentException("unsupported value")
+    fun obj(vararg pairs: Pair<String, Any?>): String = buildString { write(this, linkedMapOf(*pairs)) }
+
+    /** Write a value: null, String, Number, Boolean, Map with String keys, or List. */
+    fun write(sb: StringBuilder, v: Any?) {
+        when (v) {
+            null -> sb.append("null")
+            is String -> string(sb, v)
+            is Double -> sb.append(if (v == Math.floor(v) && !v.isInfinite() && kotlin.math.abs(v) < 1e15) "${v.toLong()}.0" else v.toString())
+            is Number, is Boolean -> sb.append(v.toString())
+            is Map<*, *> -> {
+                sb.append('{')
+                v.entries.forEachIndexed { i, (k, x) ->
+                    if (i > 0) sb.append(',')
+                    string(sb, k as String)
+                    sb.append(':')
+                    write(sb, x)
+                }
+                sb.append('}')
             }
+            is List<*> -> {
+                sb.append('[')
+                v.forEachIndexed { i, x ->
+                    if (i > 0) sb.append(',')
+                    write(sb, x)
+                }
+                sb.append(']')
+            }
+            else -> throw IllegalArgumentException("unsupported value")
         }
-        append('}')
     }
 
     private fun string(sb: StringBuilder, s: String) {

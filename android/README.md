@@ -8,20 +8,26 @@ The Android app encrypts and decrypts files and whole folders with a password, o
 
 - **Encrypt:** add files from any app (phone storage, Drive, Downloads) or a whole folder, choose a password, and pick where to save. Options to hide file names and to pack several items into one encrypted file.
 - **Decrypt:** add `.sfep` files; folders come back as folders.
+- **Rooms:** send files to another phone, or to someone on the website, with a short code. Received files go to your save folder. See [docs/ROOMS.md](../docs/ROOMS.md).
 - **Share to the app:** share files from another app to Secure File Encryptor, or open a `.sfep` file with it.
-- **Settings:** light or dark look, security level (Standard or High), what to do when a name already exists, activity history, and blocking screenshots.
+- **Settings:** light or dark look, security level (Standard or High), what to do when a name already exists, activity history, blocking screenshots, and the room server.
 
 ## How it is built
 
 - Kotlin and Jetpack Compose (Material 3), with the desktop app's colours in light and dark.
 - `core/` is a plain Kotlin library with the file format: AES-256-GCM in the STREAM construction (`javax.crypto`), Argon2id, scrypt, HKDF and PBKDF2 from [Bouncy Castle](https://www.bouncycastle.org/). No crypto is written by hand.
-- Files are reached through Android's own file picker (Storage Access Framework), so the app asks for no storage permission and has no internet permission.
+- Files are reached through Android's own file picker (Storage Access Framework), so the app asks for no storage permission. Its one permission is internet access, used only by rooms to reach the room server ([OkHttp](https://square.github.io/okhttp/)).
 
 ## Tests
 
 - `./gradlew :core:test` runs the core tests on any JDK 17+ (set `SFE_CORE_ONLY=1` to skip the app module when there is no Android SDK).
 - Cross-checks with the Python core: CI makes files with `scripts/web_interop.py make`, the Kotlin tests decrypt them, and the files the Kotlin core writes are decrypted by `scripts/web_interop.py check`.
+- Rooms: the core tests check SPAKE2 against RFC 9382 and send files through an in-memory relay; with `SFE_ROOM_RELAY` set to a running relay they also swap files with the website's room engine. On the emulator, the phone joins a room that the website's engine opened.
 - On an emulator, CI installs the release APK and runs its built-in self-test, then the UI and on-device tests in `app/src/androidTest`.
+
+## Room server
+
+Builds use the room server in the `SFE_RELAY_URL` environment variable (the repository variable of that name in CI; see [relay/README.md](../relay/README.md)). Without one, the Rooms tab asks for a server address in Settings.
 
 ## Signing
 

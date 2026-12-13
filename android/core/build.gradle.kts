@@ -29,6 +29,11 @@ tasks.test {
     val vectors = listOfNotNull(System.getenv("SFE_PY_VECTORS"), System.getenv("SFE_ANDROID_VECTORS"))
     System.getenv("SFE_PY_VECTORS")?.let { environment("SFE_PY_VECTORS", it) }
     System.getenv("SFE_ANDROID_VECTORS")?.let { environment("SFE_ANDROID_VECTORS", it) }
+    // A running room relay for RoomInteropTest, see relay/README.md.
+    System.getenv("SFE_ROOM_RELAY")?.let {
+        environment("SFE_ROOM_RELAY", it)
+        outputs.upToDateWhen { false }
+    }
     if (vectors.isNotEmpty()) {
         outputs.upToDateWhen { false }
         outputs.cacheIf { false }
