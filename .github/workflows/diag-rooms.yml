@@ -31,3 +31,21 @@ jobs:
           CODE=$(grep '^CODE' host.log | awk '{print $2}')
           timeout 60 node scripts/room-peer.mjs $R "$CODE" "b.bin:200000:2" "a.bin:300000:1" 2>&1 | tee guest.log || true
           sleep 3; echo "--- host"; cat host.log
+  browsers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the website with the live relay
+        working-directory: web
+        run: npm ci && VITE_SFE_RELAY_URL=https://sfe-relay.securefileencryptor.workers.dev npm run build
+      - name: Get Chromium
+        working-directory: diag
+        run: npm init -y >/dev/null && npm i playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Rooms between two browsers
+        run: |
+          (cd web && npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &)
+          sleep 4
+          cd diag && timeout 1500 node browser-rooms.mjs http://localhost:4173/ 8
