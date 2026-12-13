@@ -67,6 +67,11 @@ class OkHttpConnector : RelayConnector {
             override fun close() {
                 ws.close(1000, "bye")
             }
+            // Not a 'bye': the relay keeps the room open for this device to come back.
+            override fun drop() {
+                ws.cancel()
+                closedOnce()
+            }
         }
     }
 }
@@ -97,6 +102,8 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
     var offer by mutableStateOf<RoomSession.Offer?>(null); private set
     var sending by mutableStateOf<Long?>(null); private set
     var peerApp by mutableStateOf<String?>(null); private set
+    /** A dropped connection the room is waiting for: this device's or the other one's. */
+    var away by mutableStateOf<RoomSession.Away?>(null); private set
     var joinText by mutableStateOf("")
     var joinProblem by mutableStateOf<String?>(null)
     val queue = mutableStateListOf<Storage.Picked>()
@@ -121,6 +128,7 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
         offer = null
         message = null
         peerApp = null
+        away = null
         transfers.clear()
         var me: RoomSession? = null
         // A room that was left can still report late; only the current one updates the screen.
@@ -130,6 +138,7 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                 this@Rooms.state = state
                 if (state == RoomSession.State.CONNECTED) peerApp = session?.peerApp
                 if (state == RoomSession.State.CLOSED) {
+                    away = null
                     this@Rooms.message = message
                     offer = null
                     sending = null
@@ -139,6 +148,7 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                 }
             }
             override fun onCode(code: String) = mine { this@Rooms.code = code }
+            override fun onAway(away: RoomSession.Away?) = mine { this@Rooms.away = away }
             override fun onOffer(offer: RoomSession.Offer) = mine { this@Rooms.offer = offer }
             override fun onProgress(progress: RoomSession.Progress) = mine { progress(progress) }
             override fun onReceived(id: Long) = mine { finish(id, true, "Received") }

@@ -15,7 +15,11 @@ test('a room nobody joins expires', async () => {
   const ws = new WebSocket(`${relay.url.replace(/^http/, 'ws')}/v1/rooms/42?role=host`);
   const msgs = [];
   const closed = new Promise((resolve) => (ws.onclose = resolve));
-  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.t === 'ready') delete msg.resume;
+    msgs.push(msg);
+  };
   await closed;
   assert.deepEqual(msgs, [{ t: 'ready' }, { t: 'closed', code: 'expired' }]);
 });

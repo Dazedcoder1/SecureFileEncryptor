@@ -17,3 +17,4 @@ new_sqlite_classes = ["Room"]
 WAIT_MINUTES = "15"
 MAX_HOURS = "6"
 HOST_SILENT_SECONDS = "150"
+AWAY_SECONDS = "180"

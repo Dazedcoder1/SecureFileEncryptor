@@ -237,6 +237,70 @@ describe.skipIf(!haveRelay)('sending through a room', () => {
     host.close();
   }, 30_000);
 
+  // Phones often drop the connection while a file picker is open or the app is
+  // in the background. The room waits, and the transfer carries on.
+  const dropMidway = async (which) => {
+    const { host, guest } = await pair();
+    const dropper = which === 'sender' ? host : guest;
+    const other = dropper === host ? guest : host;
+    const seen = [];
+    other.on('state', (e) => e.away !== undefined && seen.push(e.away));
+    const mine = [];
+    dropper.on('state', (e) => e.away !== undefined && mine.push(e.away));
+    guest.on('offer', (o) => guest.accept(o.id));
+    let dropped = false;
+    guest.on('progress', (p) => {
+      if (p.dir === 'in' && p.done > 1_500_000 && !dropped) {
+        dropped = true;
+        dropper.ws.close(); // not a 'bye': the connection just went
+      }
+    });
+    const got = [];
+    guest.on('file', (f) => got.push(f));
+    const data = content(6_000_000, 7);
+    expect(await host.send([new File([data], 'whole.bin')])).toBe('sent');
+    expect(dropped).toBe(true);
+    expect(hex(new Uint8Array(await got[0].result.arrayBuffer()))).toBe(hex(data));
+    expect(mine).toContain('self');
+    expect(mine.at(-1)).toBe(null);
+    expect(seen).toContain('peer');
+    // The room still works both ways afterwards.
+    host.on('offer', (o) => host.accept(o.id));
+    expect(await guest.send([new File(['after'], 'after.txt')])).toBe('sent');
+    const left = until(other, 'closed');
+    dropper.close();
+    expect((await left).code).toBe('peer-left');
+  };
+
+  it('carries on when the receiving device drops out for a moment', () => dropMidway('receiver'), 60_000);
+  it('carries on when the sending device drops out for a moment', () => dropMidway('sender'), 60_000);
+
+  it('goes on through the relay when the direct link drops', async () => {
+    const { RTCPeerConnection } = await import('node-datachannel/polyfill');
+    const opts = { relayUrl: relay.url, RTCPeerConnection, iceServers: [] };
+    const host = new RoomSession(opts);
+    const guest = new RoomSession(opts);
+    await guest.join(await host.host());
+    await Promise.all([until(host, 'connected'), until(guest, 'connected')]);
+    expect(host.transport).toBe('direct');
+    guest.on('offer', (o) => guest.accept(o.id));
+    let dropped = false;
+    guest.on('progress', (p) => {
+      if (p.dir === 'in' && p.done > 1_000_000 && !dropped) {
+        dropped = true;
+        guest.dc.close();
+      }
+    });
+    const got = [];
+    guest.on('file', (f) => got.push(f));
+    const data = content(4_000_000, 8);
+    expect(await host.send([new File([data], 'mixed.bin')])).toBe('sent');
+    expect(hex(new Uint8Array(await got[0].result.arrayBuffer()))).toBe(hex(data));
+    expect(host.transport).toBe('relay');
+    expect(guest.transport).toBe('relay');
+    host.close();
+  }, 60_000);
+
   it('says when there is no such room', async () => {
     const guest = new RoomSession({ relayUrl: relay.url });
     const closed = until(guest, 'closed');
@@ -250,7 +314,7 @@ describe.skipIf(!haveRelay)('getting into a room', () => {
   let relay;
   beforeAll(async () => {
     const { startRelay } = await import('../../relay/test/helpers.js');
-    relay = await startRelay({ HOST_SILENT_SECONDS: '2' });
+    relay = await startRelay({ HOST_SILENT_SECONDS: '2', AWAY_SECONDS: '2' });
   }, 120_000);
   afterAll(async () => relay?.stop());
 
@@ -304,6 +368,39 @@ describe.skipIf(!haveRelay)('getting into a room', () => {
     expect((await closed).message).toMatch(/Couldn't reach the room server/);
     expect(h.made.stalled).toBe(3);
   });
+
+  it('closes the room when the other device does not come back in time', async () => {
+    const host = new RoomSession({ relayUrl: relay.url });
+    const guest = new RoomSession({ relayUrl: relay.url });
+    await guest.join(await host.host());
+    await Promise.all([until(host, 'connected'), until(guest, 'connected')]);
+    guest.reconnect = async () => {}; // this guest never gets back
+    const closed = until(host, 'closed');
+    guest.ws.close();
+    expect((await closed).message).toMatch(/didn't come back in time/);
+  }, 30_000);
+
+  it('tells the device that dropped out when its room is gone', async () => {
+    const host = new RoomSession({ relayUrl: relay.url });
+    const guest = new RoomSession({ relayUrl: relay.url });
+    await guest.join(await host.host());
+    await Promise.all([until(host, 'connected'), until(guest, 'connected')]);
+    const hostClosed = until(host, 'closed');
+    const guestClosed = until(guest, 'closed');
+    // The guest can't reach the server for longer than the room waits.
+    const { WebSocket: Real } = globalThis;
+    let blocked = true;
+    guest.opts.WebSocket = class {
+      constructor(url) {
+        if (blocked) throw new Error('offline');
+        return new Real(url);
+      }
+    };
+    guest.ws.close();
+    await hostClosed;
+    blocked = false;
+    expect((await guestClosed).message).toMatch(/lost its connection to the room/);
+  }, 30_000);
 
   it('tells the guest at once when the host stopped answering', async () => {
     const host = new RoomSession({ relayUrl: relay.url });

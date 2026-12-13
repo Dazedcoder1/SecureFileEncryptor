@@ -22,7 +22,10 @@ interface RelaySocket {
     fun sendText(text: String): Boolean
     /** Bytes queued but not yet written to the network. */
     fun queued(): Long
+    /** Leave on purpose: the relay ends the room. */
     fun close()
+    /** Let go of a connection that has stopped working, without leaving the room. */
+    fun drop() = close()
 }
 
 /** Called from network threads. */
@@ -55,6 +58,8 @@ class RoomSession(
     private val sinks: (IncomingFile) -> Sink,
 ) {
     enum class State { IDLE, WAITING, CONNECTING, VERIFYING, CONNECTED, CLOSED }
+    /** While connected: this device is getting back into the room, or the other device stepped away. */
+    enum class Away { SELF, PEER }
     enum class SendResult { SENT, DECLINED, CANCELLED }
 
     interface Listener {
@@ -67,6 +72,8 @@ class RoomSession(
         fun onCancelled(incoming: Boolean, id: Long) {}
         /** A received file could not be saved; the transfer was stopped. */
         fun onSaveFailed(id: Long, message: String) {}
+        /** A connection dropped and the room is waiting for it (null: both devices are back). */
+        fun onAway(away: Away?) {}
     }
 
     /** Where a received file goes. Called on the session thread. */
@@ -98,6 +105,27 @@ class RoomSession(
         private set
 
     @Volatile private var socket: RelaySocket? = null
+    /** The relay connection in use; frames from older ones are ignored. */
+    @Volatile private var conn: Conn? = null
+    private class Conn {
+        @Volatile var stale = false
+        @Volatile var socket: RelaySocket? = null
+        @Volatile var lastPing = 0L
+        @Volatile var lastPong = 0L
+    }
+    // Coming back after a dropped connection (docs/ROOMS.md, "Resuming").
+    private var nameplate: String? = null
+    @Volatile private var token: String? = null
+    @Volatile private var peerResume = false
+    @Volatile var away: Away? = null
+        private set
+    /** Sealed frames are kept, not sent, until the other side says what reached it. Guarded by sendLock. */
+    private var held = false
+    private val ring = ArrayDeque<Pair<Long, ByteArray>>()
+    private var ringBytes = 0L
+    @Volatile private var reconnecting = false
+    /** After asking to resume: sealed frames sent before the other side heard us are dropped; they come again. */
+    private var awaitingResume = false
     private var keepAlive: ScheduledFuture<*>? = null
     private var exchangeTimer: ScheduledFuture<*>? = null
     private var w: BigInteger = BigInteger.ONE
@@ -173,6 +201,7 @@ class RoomSession(
                 post { fail(result) }
                 return null
             }
+            this.nameplate = nameplate
             val c = RoomCode.make(nameplate)
             w = Spake2.passwordScalar(c)
             code = c
@@ -205,35 +234,44 @@ class RoomSession(
             post { fail(result) }
             return
         }
+        nameplate = parsed.nameplate
         post { beginExchange() }
     }
 
-    private fun connect(nameplate: String, role: String): String {
+    private fun connect(nameplate: String, role: String, resume: String? = null): String {
         val result = CompletableFuture<String>()
-        var mine: RelaySocket? = null
+        val mine = Conn()
         val sock = try {
-            connector.open("$base/v1/rooms/$nameplate?role=$role", object : RelayEvents {
+            val back = if (resume != null) "&resume=$resume" else ""
+            connector.open("$base/v1/rooms/$nameplate?role=$role$back", object : RelayEvents {
                 override fun onText(text: String) {
-                    if (text == "pong") return
+                    if (text == "pong") {
+                        mine.lastPong = System.currentTimeMillis()
+                        return
+                    }
                     val m = runCatching { Json.parse(text) as? Map<*, *> }.getOrNull() ?: return
                     if (!result.isDone) {
+                        if (m["t"] == "ready") (m["resume"] as? String)?.let { token = it }
                         result.complete(if (m["t"] == "ready") "ready" else (reasonFor(m) ?: "bad-request"))
                         return
                     }
-                    post { onRelayNotice(m) }
+                    if (!mine.stale) post { if (!mine.stale) onRelayNotice(m) }
                 }
 
-                override fun onBinary(bytes: ByteArray) = post { handleFrame(bytes) }
+                // Frames still arriving on a connection we gave up on are not counted.
+                override fun onBinary(bytes: ByteArray) {
+                    if (!mine.stale) post { if (!mine.stale) handleFrame(bytes) }
+                }
 
                 override fun onClosed() {
                     if (!result.isDone) result.complete("network")
-                    else post { if (socket != null && socket === mine) onRelayClosed() }
+                    else post { if (conn === mine) onRelayClosed() }
                 }
             })
         } catch (e: Exception) {
             return "network"
         }
-        mine = sock
+        mine.socket = sock
         val r = try {
             result.get(connectTimeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
@@ -246,23 +284,154 @@ class RoomSession(
             return "closed"
         }
         if (r == "ready") {
+            mine.lastPong = System.currentTimeMillis()
+            conn = mine
             socket = sock
-            keepAlive = thread.scheduleAtFixedRate({ socket?.sendText("ping") }, 25, 25, TimeUnit.SECONDS)
+            keepAlive?.cancel(false)
+            keepAlive = thread.scheduleAtFixedRate({ ping(mine) }, 25, 25, TimeUnit.SECONDS)
         } else {
+            mine.stale = true
             runCatching { sock.close() }
         }
         return r
     }
 
+    private fun ping(c: Conn) {
+        if (conn !== c) return
+        val now = System.currentTimeMillis()
+        // A phone that slept can keep a connection that looks open but is gone.
+        if (c.lastPing > c.lastPong && now - c.lastPing > PONG_LATE_MS) return dropRelay(c)
+        if (c.lastPong >= c.lastPing) c.lastPing = now
+        if (c.socket?.sendText("ping") != true) dropRelay(c)
+    }
+
+    /** Both devices and the relay can pick up a dropped connection. */
+    private fun resumable() = token != null && peerResume && state == State.CONNECTED
+
+    /** Stop using a relay connection, as if it had closed. Runs on the session thread. */
+    private fun dropRelay(c: Conn) {
+        if (conn !== c) return
+        runCatching { c.socket?.drop() }
+        onRelayClosed()
+    }
+
+    private fun setAway(a: Away?) {
+        if (away == a) return
+        away = a
+        if (state != State.CLOSED) listener.onAway(a)
+    }
+
     private fun onRelayNotice(m: Map<*, *>) {
         when (m["t"]) {
             "peer" -> if (role == "host" && state == State.WAITING) beginExchange()
+            // The other device dropped out, most likely to pick a file. Keep what
+            // we send until it is back and says what it has.
+            "away" -> if (resumable()) {
+                synchronized(sendLock) { held = true }
+                setAway(Away.PEER)
+            }
+            "back" -> if (away == Away.PEER) setAway(null)
             "closed", "error" -> fail(reasonFor(m) ?: "peer-left")
         }
     }
 
     private fun onRelayClosed() {
-        if (state != State.CLOSED) fail(if (state == State.CONNECTED) "peer-left" else "network")
+        if (state == State.CLOSED) return
+        conn?.stale = true
+        conn = null
+        socket = null
+        keepAlive?.cancel(false)
+        if (resumable()) return reconnect()
+        fail(if (state == State.CONNECTED) "peer-left" else "network")
+    }
+
+    /** Our connection to the relay dropped: get back into the room and carry on. */
+    private fun reconnect() {
+        if (reconnecting) return
+        reconnecting = true
+        synchronized(sendLock) { held = true }
+        awaitingResume = true
+        setAway(Away.SELF)
+        val n = nameplate ?: return fail("lost-connection")
+        val r = role ?: return fail("lost-connection")
+        val t = token ?: return fail("lost-connection")
+        Thread({
+            val until = System.currentTimeMillis() + RESUME_MS
+            try {
+                while (state != State.CLOSED && !closing) {
+                    val result = connect(n, r, t)
+                    if (state == State.CLOSED || closing) {
+                        conn?.socket?.close()
+                        return@Thread
+                    }
+                    if (result == "ready") {
+                        post {
+                            setAway(null)
+                            askResume()
+                        }
+                        return@Thread
+                    }
+                    // The room is gone: the other device left, or this one was away too long.
+                    if (result != "network" || System.currentTimeMillis() >= until) {
+                        post { fail("lost-connection") }
+                        return@Thread
+                    }
+                    Thread.sleep(RESUME_RETRY_MS)
+                }
+            } catch (_: InterruptedException) {
+            } finally {
+                reconnecting = false
+            }
+        }, "sfe-room-reconnect").apply { isDaemon = true }.start()
+    }
+
+    /** Tell the other device how much reached us; it answers the same and sends what we missed. */
+    private fun askResume() {
+        synchronized(sendLock) { held = true }
+        awaitingResume = true
+        sendRaw(byteArrayOf(FRAME_RESUME, 0) + counterBytes(recvCount))
+    }
+
+    private fun onResumeFrame(frame: ByteArray) {
+        if (frame.size != 10 || !confirmed || !peerResume) return fail("protocol")
+        val theirs = readCounter(frame, 2)
+        if (frame[1].toInt() == 0) {
+            sendRaw(byteArrayOf(FRAME_RESUME, 1) + counterBytes(recvCount))
+            resend(theirs)
+        } else {
+            awaitingResume = false
+            if (synchronized(sendLock) { held }) resend(theirs)
+        }
+    }
+
+    /** Send again every sealed frame from number `from` on, then carry on as normal. */
+    private fun resend(from: Long) {
+        synchronized(sendLock) {
+            if (from > sendCount) return fail("protocol")
+            val first = ring.firstOrNull()?.first ?: sendCount
+            if (from < first) return fail("lost-connection")
+            val s = socket
+            for ((n, frame) in ring) {
+                if (n < from) continue
+                val again = ByteArray(frame.size + 8)
+                again[0] = FRAME_RESENT
+                counterBytes(n).copyInto(again, 1)
+                frame.copyInto(again, 9, 1)
+                if (s?.send(again) != true) {
+                    post { onSendFailed() }
+                    return
+                }
+            }
+            held = false
+        }
+        if (away == Away.PEER) setAway(null)
+        outgoing?.let { job -> synchronized(job) { (job as Object).notifyAll() } }
+    }
+
+    private fun onSendFailed() {
+        if (state == State.CLOSED) return
+        val c = conn
+        if (resumable() && c != null) dropRelay(c) else if (!resumable()) fail("peer-left")
     }
 
     private fun beginExchange() {
@@ -282,8 +451,15 @@ class RoomSession(
 
     private fun sendRaw(frame: ByteArray) {
         synchronized(sendLock) {
-            if (socket?.send(frame) != true) post { fail("network") }
+            if (socket?.send(frame) != true) post { if (resumable()) onSendFailed() else fail("network") }
         }
+    }
+
+    private fun counterBytes(n: Long) = ByteArray(8).also { b -> for (i in 0 until 8) b[7 - i] = (n ushr (8 * i)).toByte() }
+    private fun readCounter(b: ByteArray, at: Int): Long {
+        var n = 0L
+        for (i in 0 until 8) n = (n shl 8) or (b[at + i].toLong() and 0xff)
+        return n
     }
 
     private fun nonce(n: Long) = ByteArray(12).also { b -> for (i in 0 until 8) b[11 - i] = (n ushr (8 * i)).toByte() }
@@ -301,10 +477,19 @@ class RoomSession(
             var o = 1 + c.update(byteArrayOf(type), 0, 1, frame, 1)
             o += c.update(body, off, len, frame, o)
             c.doFinal(frame, o)
+            if (peerResume || (confirmed && !gotHello)) keep(n, frame)
+            if (held) return true
             val ok = socket?.send(frame) == true
-            if (!ok && !evenIfClosed) post { fail("peer-left") }
-            return ok
+            if (!ok && !evenIfClosed) post { onSendFailed() }
+            return ok || (peerResume && token != null)
         }
+    }
+
+    /** Keep a sealed frame for sending again; old ones go once the ring is full. Under sendLock. */
+    private fun keep(n: Long, frame: ByteArray) {
+        ring.addLast(n to frame)
+        ringBytes += frame.size
+        while (ringBytes > RING_BYTES && ring.size > 1) ringBytes -= ring.removeFirst().second.size
     }
 
     private fun sendJson(vararg pairs: Pair<String, Any?>, evenIfClosed: Boolean = false): Boolean =
@@ -336,14 +521,25 @@ class RoomSession(
                 confirmed = true
                 exchangeTimer?.cancel(false)
                 pake = null
-                sendJson("t" to "hello", "v" to PROTOCOL, "app" to app, "rtc" to false)
+                sendJson("t" to "hello", "v" to PROTOCOL, "app" to app, "rtc" to false, "resume" to (token != null))
             }
-            FRAME_SEALED -> {
+            FRAME_RESUME -> onResumeFrame(frame)
+            FRAME_SEALED, FRAME_RESENT -> {
                 if (!confirmed) return fail("protocol")
+                // Sent before the other side knew where we got to: it sends them again.
+                if (frame[0] == FRAME_SEALED && awaitingResume) return
+                var at = 1
+                if (frame[0] == FRAME_RESENT) {
+                    if (frame.size < 9) return fail("protocol")
+                    val n = readCounter(frame, 1)
+                    if (n < recvCount) return // already have it
+                    if (n > recvCount) return fail("protocol")
+                    at = 9
+                }
                 val c = Cipher.getInstance("AES/GCM/NoPadding")
                 c.init(Cipher.DECRYPT_MODE, recvKey, GCMParameterSpec(128, nonce(recvCount++)))
                 val plain = try {
-                    c.doFinal(frame, 1, frame.size - 1)
+                    c.doFinal(frame, at, frame.size - at)
                 } catch (e: Exception) {
                     return fail("protocol")
                 }
@@ -370,6 +566,11 @@ class RoomSession(
                 if (m.long("v") != PROTOCOL.toLong()) return fail("protocol")
                 gotHello = true
                 peerApp = m["app"] as? String
+                peerResume = m["resume"] == true
+                if (!peerResume) synchronized(sendLock) {
+                    ring.clear()
+                    ringBytes = 0
+                }
                 // A web page that can go direct still falls back to the relay with us.
                 setState(State.CONNECTED)
             }
@@ -637,8 +838,15 @@ class RoomSession(
             job.received.complete(false)
             synchronized(job) { (job as Object).notifyAll() }
         }
+        conn?.stale = true
+        conn = null
+        synchronized(sendLock) {
+            ring.clear()
+            ringBytes = 0
+        }
         val s = socket
         socket = null
+        // close() tells the relay this device left on purpose, so the room ends now.
         runCatching { s?.close() }
         thread.schedule({ thread.shutdown() }, 100, TimeUnit.MILLISECONDS)
     }
@@ -652,6 +860,8 @@ class RoomSession(
         private const val FRAME_PAKE: Byte = 0x50
         private const val FRAME_CONFIRM: Byte = 0x43
         private const val FRAME_SEALED: Byte = 0x45
+        private const val FRAME_RESUME: Byte = 0x52 // after a dropped connection: how many sealed frames arrived
+        private const val FRAME_RESENT: Byte = 0x46 // a sealed frame sent again, with its number
         private const val MSG_JSON: Byte = 0x01
         private const val MSG_DATA: Byte = 0x02
 
@@ -668,6 +878,8 @@ class RoomSession(
             "timeout" to "The other device stopped responding.",
             "protocol" to "The other device sent something this version does not understand.",
             "bad-request" to "The room server refused the request.",
+            "away-too-long" to "The other device didn't come back in time, so the room closed.",
+            "lost-connection" to "This device lost its connection to the room and couldn't get back in time, so the room closed.",
             "host-away" to "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
             "asleep" to "The room closed because this app was asleep when the other device tried to join. Start a new room, and keep the app open on screen until they join.",
         )
@@ -675,6 +887,10 @@ class RoomSession(
         /** One try at reaching the relay. */
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val CONNECT_TRIES = 3
+        private const val RESUME_MS = 3 * 60_000L
+        private const val RESUME_RETRY_MS = 2000L
+        private const val RING_BYTES = 12L * 1024 * 1024
+        private const val PONG_LATE_MS = 20_000L
 
         /** The reason for a relay notice: newer relays explain more in "why". */
         private fun reasonFor(m: Map<*, *>): String? {

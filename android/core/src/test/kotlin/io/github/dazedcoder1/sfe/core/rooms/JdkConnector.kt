@@ -67,6 +67,10 @@ class JdkConnector : RelayConnector {
             override fun close() {
                 enqueue(0) { ws.sendClose(1000, "bye") }
             }
+            override fun drop() {
+                ws.abort()
+                closedOnce()
+            }
         }
     }
 }

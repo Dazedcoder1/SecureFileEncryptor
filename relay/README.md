@@ -54,7 +54,8 @@ Opening the relay's address shows `{"service":"sfe-relay","protocol":1}`.
 Settings in `wrangler.toml`: `WAIT_MINUTES` (how long a room waits for someone
 to join, 15), `MAX_HOURS` (the longest a room stays open, 6) and
 `HOST_SILENT_SECONDS` (how long the device that made a room may go without a
-keep-alive before a guest is told it isn't answering, 150).
+keep-alive before a guest is told it isn't answering, 150) and `AWAY_SECONDS`
+(how long a room waits for a device whose connection dropped, 180).
 
 Updates to `relay/` on `main` are deployed by the *Room relay* workflow. If Cloudflare's
 daily free limits are reached, new rooms fail until the next day; see

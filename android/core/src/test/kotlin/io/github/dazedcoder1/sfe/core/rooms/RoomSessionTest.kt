@@ -21,6 +21,7 @@ class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = tr
     val errors = CopyOnWriteArrayList<String>()
     val files = CopyOnWriteArrayList<Pair<String, ByteArray>>()
     val offers = CopyOnWriteArrayList<RoomSession.Offer>()
+    val aways = CopyOnWriteArrayList<RoomSession.Away?>()
     val connected = CompletableFuture<Unit>()
     val closed = CompletableFuture<String?>()
     var received = CompletableFuture<Long>()
@@ -47,6 +48,7 @@ class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = tr
         override fun onProgress(progress: RoomSession.Progress) { this@Peer.onProgress(progress) }
         override fun onReceived(id: Long) { received.complete(id) }
         override fun onSaveFailed(id: Long, message: String) { saveFailures += message }
+        override fun onAway(away: RoomSession.Away?) { aways += away }
     }, app = "test", connectTimeoutMs = connectTimeoutMs) { meta ->
         if (failSave) throw java.io.IOException("disk full")
         val buf = ByteArrayOutputStream()
@@ -91,6 +93,53 @@ class RoomSessionTest {
         host.session.close()
         assertEquals("peer-left", guest.closed.get(10, TimeUnit.SECONDS))
         assertEquals(null, host.closed.get(10, TimeUnit.SECONDS))
+    }
+
+    // Phones often drop the connection while a file picker is open or the app is
+    // in the background. The room waits, and the transfer carries on.
+    private fun dropMidway(who: String) {
+        val relay = FakeRelay()
+        val (host, guest) = pair(relay)
+        var cut = false
+        guest.onProgress = {
+            if (it.incoming && it.done > 1_500_000 && !cut) {
+                cut = true
+                relay.cut(who)
+            }
+        }
+        val data = content(6 * 1024 * 1024 + 7, 7)
+        val res = host.session.send(listOf(outgoing("whole.bin", data)))
+        assertEquals(RoomSession.SendResult.SENT, res, "host ${host.errors} ${host.aways} guest ${guest.errors} ${guest.aways}")
+        guest.received.get(10, TimeUnit.SECONDS)
+        assertTrue(cut)
+        assertEquals(sha(data), sha(guest.files.single().second))
+        val (dropper, other) = if (who == "host") host to guest else guest to host
+        assertEquals(RoomSession.Away.SELF, dropper.aways.first())
+        assertEquals(null, dropper.aways.last())
+        assertTrue(RoomSession.Away.PEER in other.aways)
+        // Both ways still work afterwards.
+        assertEquals(RoomSession.SendResult.SENT, guest.session.send(listOf(outgoing("after.txt", "after".toByteArray()))))
+        host.received.get(10, TimeUnit.SECONDS)
+        dropper.session.close()
+        assertEquals("peer-left", other.closed.get(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun carriesOnWhenTheReceiverDropsOut() = dropMidway("guest")
+
+    @Test
+    fun carriesOnWhenTheSenderDropsOut() = dropMidway("host")
+
+    @Test
+    fun closesWhenTheOtherDeviceDoesNotComeBack() {
+        val relay = FakeRelay(awayMs = 300)
+        val (host, guest) = pair(relay)
+        relay.offline = true
+        relay.cut("guest")
+        assertEquals("away-too-long", host.closed.get(10, TimeUnit.SECONDS))
+        assertEquals(RoomSession.Away.SELF, guest.aways.first())
+        relay.offline = false
+        assertEquals("lost-connection", guest.closed.get(10, TimeUnit.SECONDS))
     }
 
     @Test

@@ -51,6 +51,11 @@ function refuse(code) {
   return new Response(null, { status: 101, webSocket: client });
 }
 
+const newToken = () => {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+};
+
 const send = (ws, msg) => {
   try {
     ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
@@ -84,8 +89,11 @@ export class Room {
   }
 
   async fetch(request) {
-    const role = new URL(request.url).searchParams.get('role');
+    const params = new URL(request.url).searchParams;
+    const role = params.get('role');
+    const resume = params.get('resume');
     const [client, server] = Object.values(new WebSocketPair());
+    if (resume) return this.rejoin(role, resume, client, server);
     const hosts = this.sockets('host');
     const guests = this.sockets('guest');
     const used = await this.ctx.storage.get('used');
@@ -119,20 +127,53 @@ export class Room {
     }
 
     this.ctx.acceptWebSocket(server, [role]);
+    // A device whose connection drops (a phone picking a file, a change of
+    // network) can come back with this token and carry on.
+    const token = newToken();
     if (role === 'host') {
       await this.ctx.storage.deleteAll();
-      await this.ctx.storage.put('created', Date.now());
+      await this.ctx.storage.put({ created: Date.now(), 'token:host': token });
       await this.ctx.storage.setAlarm(Date.now() + this.minutes('WAIT_MINUTES', 15) * 60_000);
-      send(server, { t: 'ready' });
+      send(server, { t: 'ready', resume: token });
     } else {
       // A room takes one guest only. If the code was wrong, or someone else got
       // in first, the room closes and the sender starts a new one.
-      await this.ctx.storage.put('used', true);
-      await this.ctx.storage.setAlarm(Date.now() + this.minutes('MAX_HOURS', 6) * 3_600_000);
-      send(server, { t: 'ready' });
+      const ends = Date.now() + this.minutes('MAX_HOURS', 6) * 3_600_000;
+      await this.ctx.storage.put({ used: true, ends, 'token:guest': token });
+      await this.ctx.storage.setAlarm(ends);
+      send(server, { t: 'ready', resume: token });
       for (const h of hosts) send(h, { t: 'peer' });
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** A device that dropped out of a room it was in comes back. */
+  async rejoin(role, token, client, server) {
+    const refuseWith = (code) => {
+      server.accept();
+      server.send(JSON.stringify({ t: 'error', code }));
+      server.close(4000, code);
+      return new Response(null, { status: 101, webSocket: client });
+    };
+    if (role !== 'host' && role !== 'guest') return refuseWith('bad-request');
+    const stored = await this.ctx.storage.get(['used', `token:${role}`]);
+    if (!stored.get('used') || stored.get(`token:${role}`) !== token) return refuseWith('no-room');
+    // An old connection of this device that the relay still thinks is open is replaced.
+    const old = this.sockets(role);
+    this.ctx.acceptWebSocket(server, [role]);
+    for (const o of old) closeWith(o, 4001, 'replaced');
+    await this.ctx.storage.delete(`away:${role}`);
+    await this.scheduleAlarm();
+    send(server, { t: 'ready', resume: token, resumed: true });
+    for (const o of this.sockets(role === 'host' ? 'guest' : 'host')) send(o, { t: 'back' });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** The next alarm: when the room ends, or when a device that stepped away runs out of time. */
+  async scheduleAlarm() {
+    const s = await this.ctx.storage.get(['ends', 'away:host', 'away:guest']);
+    const times = [s.get('ends'), s.get('away:host'), s.get('away:guest')].filter((t) => typeof t === 'number');
+    if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
   }
 
   /**
@@ -164,25 +205,49 @@ export class Room {
       return;
     }
     if (!other.length) {
-      send(ws, { t: 'error', code: 'no-peer' });
+      // While the other device is away, what it misses is sent again by the
+      // sender once it is back (see docs/ROOMS.md), so the relay keeps nothing.
+      if (!(await this.ctx.storage.get('used'))) send(ws, { t: 'error', code: 'no-peer' });
       return;
     }
     for (const o of other) {
       try {
         o.send(message);
       } catch {
-        await this.shutdown('peer-left');
-        return;
+        /* that connection is closing; its close handler decides what happens */
       }
     }
   }
 
-  async webSocketClose(ws) {
-    await this.leave(ws);
+  async webSocketClose(ws, code, reason) {
+    await this.dropped(ws, code === 1000 && reason === 'bye');
   }
 
   async webSocketError(ws) {
-    await this.leave(ws);
+    await this.dropped(ws, false);
+  }
+
+  /**
+   * A device's connection ended. Leaving on purpose ends the room. Otherwise,
+   * once both devices are in, the room waits AWAY_SECONDS for it to come back.
+   */
+  async dropped(ws, onPurpose) {
+    const [role] = this.ctx.getTags(ws);
+    // Replaced by a newer connection of the same device: nothing changed.
+    if (this.sockets(role).some((o) => o !== ws)) return;
+    if (onPurpose || !(await this.ctx.storage.get('used'))) {
+      await this.leave(ws);
+      return;
+    }
+    // With nobody left in the room there is no one to come back to.
+    const others = this.sockets(role === 'host' ? 'guest' : 'host');
+    if (!others.length) {
+      await this.leave(ws);
+      return;
+    }
+    await this.ctx.storage.put(`away:${role}`, Date.now() + this.minutes('AWAY_SECONDS', 180) * 1000);
+    await this.scheduleAlarm();
+    for (const o of others) send(o, { t: 'away' });
   }
 
   async leave(ws) {
@@ -195,9 +260,9 @@ export class Room {
     await this.clear();
   }
 
-  async shutdown(code) {
+  async shutdown(code, why) {
     for (const o of this.ctx.getWebSockets()) {
-      send(o, { t: 'closed', code });
+      send(o, why ? { t: 'closed', code, why } : { t: 'closed', code });
       closeWith(o, 1000, code);
     }
     await this.clear();
@@ -209,6 +274,16 @@ export class Room {
   }
 
   async alarm() {
-    await this.shutdown('expired');
+    const s = await this.ctx.storage.get(['used', 'ends', 'away:host', 'away:guest']);
+    const now = Date.now();
+    if (!s.get('used') || now >= (s.get('ends') ?? 0)) {
+      await this.shutdown('expired');
+      return;
+    }
+    if (now >= (s.get('away:host') ?? Infinity) || now >= (s.get('away:guest') ?? Infinity)) {
+      await this.shutdown('peer-left', 'away-too-long');
+      return;
+    }
+    await this.scheduleAlarm();
   }
 }

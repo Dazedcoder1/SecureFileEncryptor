@@ -54,6 +54,8 @@ Every WebSocket (or direct-link) message is one frame:
 | `0x50` `P` | the SPAKE2 message, 65 bytes |
 | `0x43` `C` | the confirmation MAC, 32 bytes |
 | `0x45` `E` | AES-256-GCM ciphertext and tag of one message |
+| `0x52` `R` | resuming: `0` (asking) or `1` (answering), then an 8-byte big-endian count of `E` frames that arrived |
+| `0x46` `F` | an `E` frame sent again: its 8-byte big-endian counter, then the ciphertext and tag |
 
 The GCM nonce is 4 zero bytes and an 8-byte big-endian counter, starting at 0
 for each direction, so frames can't be dropped, repeated or reordered without
@@ -65,7 +67,7 @@ most).
 
 | `t` | Fields | Meaning |
 |---|---|---|
-| `hello` | `v` (1), `app`, `rtc` | first message after the key check; `rtc` says whether this side can try a direct link |
+| `hello` | `v` (1), `app`, `rtc`, `resume` | first message after the key check; `rtc` says whether this side can try a direct link, `resume` whether it can pick up a dropped connection |
 | `rtc-offer`, `rtc-answer`, `rtc-ice` | `sdp` or `c` | WebRTC set-up, only when both said `rtc: true` |
 | `rtc-ready`, `rtc-off` | | switch to the direct link, or stay on the relay |
 | `offer` | `id`, `files: [{name, size, type}]` | wants to send these |
@@ -81,6 +83,29 @@ most).
 Senders keep at most 4 MiB unacknowledged; receivers acknowledge every 1 MiB
 and at the end of each file. Received names are cut to a plain file name
 (no folders, no `..`), and sizes are checked against what was offered.
+
+## Resuming
+
+Phones often drop their connection while a file picker is open or the app is in
+the background. When both `hello` messages said `resume: true`, the room waits:
+
+1. The relay gives each device a token in `ready` (`{"t":"ready","resume":…}`).
+   A device whose connection drops, or that hears nothing back from a `ping` for
+   20 seconds, connects again with `?role=…&resume=TOKEN` every 2 seconds for up
+   to 3 minutes. Meanwhile it sends nothing.
+2. The relay tells the other device `{"t":"away"}`, and `{"t":"back"}` when it
+   returns. The other device keeps what it sends instead of sending it.
+3. The device that came back sends `R 0` with the number of `E` frames that
+   reached it, and drops `E` frames until the answer. The other device answers
+   `R 1` with its own count, then sends again, as `F` frames, every frame from
+   the count it was given, and carries on. On `R 1` the first device does the
+   same. A receiver drops an `F` frame it already has.
+4. Each side keeps the last 12 MiB of frames it sent for this. Because a sender
+   has at most 4 MiB unacknowledged, that always covers what was missed.
+
+If the direct link drops while the relay connection is fine, the website goes
+on through the relay the same way, starting at step 3. Nothing about the
+encryption changes: resent frames keep their counters, so each is still checked.
 
 ## Direct link
 
@@ -117,8 +142,16 @@ A Cloudflare Worker with one Durable Object per room number
   three times.
 - Binary frames are passed to the other side unchanged; text frames other than
   `ping` (answered with `pong`) are ignored. Frames over 1 MiB end the room.
+- Once both devices are in, a connection that closes without `1000 bye` (the
+  close code apps send when they leave on purpose) doesn't end the room: the
+  other side gets `{"t":"away"}`, frames to the missing device are dropped, and
+  the device can come back with its token (see *Resuming*). After
+  `AWAY_SECONDS` (180) without it, the room closes with
+  `{"t":"closed","code":"peer-left","why":"away-too-long"}`. A token only works
+  for its own room and role; a new connection with it replaces an older one.
 - A room with nobody joined closes after 15 minutes, any room after 6 hours,
-  and a room ends when either side leaves. Nothing is stored after that.
+  and a room ends when either side leaves on purpose, or when both are gone.
+  Nothing is stored after that.
 
 The relay sees IP addresses, room numbers, when rooms open and close, and how
 many bytes pass. It never sees the code, file names or contents.
