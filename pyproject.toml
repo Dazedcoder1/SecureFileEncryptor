@@ -22,6 +22,8 @@ classifiers = [
 ]
 dependencies = [
     "cryptography>=48.0.0",  # 48 is the first release with ML-KEM in its wheels
+    "pycryptodomex>=3.20",  # rooms: P-256 point arithmetic for SPAKE2 (blinded, fixed-length scalars)
+    "websockets>=15.0",  # rooms: the connection to the relay (15 added proxy support)
 ]
 
 [project.optional-dependencies]

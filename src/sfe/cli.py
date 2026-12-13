@@ -1,4 +1,4 @@
-"""Command-line interface: ``sfe encrypt|decrypt|info|keys``.
+"""Command-line interface: ``sfe encrypt|decrypt|info|keys|room``.
 
 Examples::
 
@@ -13,6 +13,9 @@ Examples::
     sfe keys import bob.sfepub
     sfe encrypt --to bob --to me report.pdf   # no password: Bob's or your key opens it
     sfe decrypt report.pdf.sfep               # asks for your key's passphrase
+
+    sfe room send photo.jpg notes.txt         # prints a code for the other device
+    sfe room receive --code 7-guitar-orbit    # join their room and save what they send
 """
 
 from __future__ import annotations
@@ -395,6 +398,28 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("name")
     k.add_argument("--yes", action="store_true", help="confirm")
 
+    rp = sub.add_parser(
+        "room",
+        help="send files to another device with a short code (end-to-end encrypted, through the room relay)",
+        description="Send files between two devices with a room code like 7-guitar-orbit. One side starts "
+        "the room and gets the code; the other joins with --code. Files are encrypted between the two devices: "
+        "the relay in the middle can't read them.",
+    )
+    rsub = rp.add_subparsers(dest="room_command", required=True)
+
+    def room_common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--code", help="join the other device's room instead of starting one")
+        p.add_argument("--relay", metavar="URL", help="room relay to use (default: $SFE_RELAY_URL or the project's)")
+        p.add_argument("-q", "--quiet", action="store_true", help="only print the code, results and errors")
+
+    r = rsub.add_parser("send", help="send files")
+    r.add_argument("files", nargs="+", type=Path)
+    room_common(r)
+    r = rsub.add_parser("receive", help="receive files")
+    r.add_argument("-o", "--output", type=Path, help="folder for received files (default: Downloads)")
+    r.add_argument("-y", "--yes", action="store_true", help="accept the files without asking")
+    room_common(r)
+
     gui = sub.add_parser("gui", help="open the desktop app")
     gui.add_argument("paths", nargs="*")
     return parser
@@ -406,6 +431,12 @@ def main(argv: list[str] | None = None) -> int:
         return _info(args)
     if args.command == "keys":
         return _keys(args)
+    if args.command == "room":
+        from sfe.rooms import cli as room_cli
+
+        if args.room_command == "send":
+            return room_cli.send(args.files, args.code, args.relay, args.quiet)
+        return room_cli.receive(args.code, args.output, args.relay, args.yes, args.quiet)
     if args.command == "gui":
         from sfe.gui.app import main as gui_main
 

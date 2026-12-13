@@ -54,6 +54,7 @@ class Settings:
     keep_history: bool = False  # privacy first: off until the user turns it on
     history_limit: int = 200
     window_geometry: str = ""
+    rooms_folder: str = ""  # "" = the Downloads folder
 
     def validated(self) -> Settings:
         s = self
