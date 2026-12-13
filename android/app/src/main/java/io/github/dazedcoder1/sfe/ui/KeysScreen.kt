@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Save
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.dazedcoder1.sfe.BiometricAsk
 import io.github.dazedcoder1.sfe.MainViewModel
 import io.github.dazedcoder1.sfe.core.Keys
 
@@ -136,7 +140,32 @@ fun YourKeyCard(vm: MainViewModel, busy: Boolean) {
             Text("${key.name} · ${key.fingerprint}", color = p.text, fontSize = 14.sp)
         }
         Spacer(Modifier.height(10.dp))
+        val id = vm.decryptKeyId
+        if (id != null && id == vm.unlockedKeyId) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = p.success, modifier = Modifier.size(18.dp))
+                Text(" Unlocked with your fingerprint", color = p.success, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = vm::forgetUnlockedKey, enabled = !busy) { Text("Lock", color = p.muted) }
+            }
+            return@SfeCard
+        }
+        if (id != null && id in vm.biometricOn && vm.biometric == BiometricAsk.Support.READY) {
+            val ask = rememberBiometricAsk()
+            SecondaryButton("Use fingerprint or face", Icons.Outlined.Fingerprint, { vm.unlockWithBiometric(ask) }, Modifier.fillMaxWidth(), enabled = !busy)
+            Spacer(Modifier.height(8.dp))
+        }
         PasswordField(vm.keyPassphrase, { vm.keyPassphrase = it }, "Key passphrase", enabled = !busy)
+    }
+}
+
+/** Opens the system fingerprint or face prompt (Android 11 and newer). */
+@Composable
+fun rememberBiometricAsk(): MainViewModel.AskBiometric {
+    val context = LocalContext.current
+    return remember(context) {
+        MainViewModel.AskBiometric { title, subtitle, cipher, done ->
+            if (Build.VERSION.SDK_INT >= 30) BiometricAsk.ask(context, title, subtitle, cipher, done) else done(null)
+        }
     }
 }
 
@@ -163,12 +192,18 @@ private fun fieldColors() = LocalPalette.current.let { p ->
 }
 
 @Composable
-private fun KeyRow(name: String, fingerprint: String, actions: @Composable RowScope.() -> Unit) {
+private fun KeyRow(
+    name: String,
+    fingerprint: String,
+    extra: @Composable ColumnScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit,
+) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.surface2).padding(12.dp)) {
         Text(name, color = p.text, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Text("Fingerprint $fingerprint", color = p.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { actions() }
+        extra()
     }
 }
 
@@ -198,6 +233,9 @@ fun KeysScreen(vm: MainViewModel) {
     val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importKey(uri) }
     var confirmDelete by remember { mutableStateOf<Pair<String, String>?>(null) } // id, name
     var confirmRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var turnOnFor by remember { mutableStateOf<Pair<String, String>?>(null) } // id, name
+    var turnOnPass by remember { mutableStateOf("") }
+    val askBiometric = rememberBiometricAsk()
 
     var newName by rememberSaveable { mutableStateOf("") }
     var newPass by rememberSaveable { mutableStateOf("") }
@@ -238,7 +276,28 @@ fun KeysScreen(vm: MainViewModel) {
                 }
                 Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                     for (key in vm.myKeys) {
-                        KeyRow(key.name, key.fingerprint) {
+                        KeyRow(key.name, key.fingerprint, extra = {
+                            if (vm.biometric != BiometricAsk.Support.NONE) {
+                                val on = key.id in vm.biometricOn
+                                val ready = vm.biometric == BiometricAsk.Support.READY
+                                ToggleRow(
+                                    "Unlock with fingerprint or face",
+                                    when {
+                                        !ready && !on -> "Add a fingerprint or face in the phone's settings first."
+                                        else -> "Optional. The passphrase always works too."
+                                    },
+                                    checked = on,
+                                    enabled = !working && (ready || on),
+                                ) { want ->
+                                    if (want) {
+                                        turnOnPass = ""
+                                        turnOnFor = key.id to key.name
+                                    } else {
+                                        vm.turnOffBiometric(key.id)
+                                    }
+                                }
+                            }
+                        }) {
                             Action("Share", Icons.Outlined.Share, !working) {
                                 vm.publicKeyText(key.id)?.let { context.shareText("${key.name} public key", it) }
                             }
@@ -364,6 +423,35 @@ fun KeysScreen(vm: MainViewModel) {
             text = { Text("Files encrypted for this key can't be opened on this phone any more. Only a backup brings it back.") },
             confirmButton = { TextButton(onClick = { confirmDelete = null; vm.deleteMine(id) }) { Text("Delete", color = p.danger) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+    turnOnFor?.let { (id, name) ->
+        AlertDialog(
+            onDismissRequest = { turnOnFor = null; turnOnPass = "" },
+            title = { Text("Fingerprint unlock for “$name”") },
+            text = {
+                Column {
+                    Text(
+                        "Type the key's passphrase once, then touch the sensor or look at the phone. " +
+                            "The phone keeps a copy of the key that only your fingerprint or face can open. It never leaves this phone.",
+                        lineHeight = 18.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    PasswordField(turnOnPass, { turnOnPass = it }, "Key passphrase", enabled = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pass = turnOnPass
+                        turnOnFor = null
+                        turnOnPass = ""
+                        vm.turnOnBiometric(id, pass, askBiometric)
+                    },
+                    enabled = turnOnPass.isNotEmpty(),
+                ) { Text("Continue", color = p.accent) }
+            },
+            dismissButton = { TextButton(onClick = { turnOnFor = null; turnOnPass = "" }) { Text("Cancel") } },
         )
     }
     confirmRemove?.let { (id, name) ->

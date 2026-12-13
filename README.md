@@ -6,7 +6,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 
 **Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
 
-**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone, with a password or public keys. See [android/README.md](android/README.md).
+**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone, with a password or public keys, and optional fingerprint or face unlock for your keys. See [android/README.md](android/README.md).
 
 ## Features
 

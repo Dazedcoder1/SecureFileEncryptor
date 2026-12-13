@@ -116,6 +116,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var keysMessage by mutableStateOf<Pair<String, Boolean>?>(null)
     private var keysReturnPage = 0
 
+    // Optional fingerprint or face unlock (Android 11 and newer): a second, Keystore-sealed copy of a key.
+    internal val vault = BiometricVault(File(app.filesDir, "keys/biometric"))
+    var biometric by mutableStateOf(BiometricAsk.support(app)); private set
+    val biometricOn = mutableStateListOf<String>()
+    /** A key unlocked with a fingerprint for the next decrypt, and its id. Wiped after use. */
+    private var unlockedKey: PrivateKey? = null
+    var unlockedKeyId by mutableStateOf<String?>(null); private set
+
     init {
         Kdf.memoryGuard = { needed ->
             val rt = Runtime.getRuntime()
@@ -136,9 +144,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val mine = keyRing.mine()
             val people = keyRing.contacts()
+            val withBiometric = runCatching { vault.keysWithItOn() }.getOrDefault(emptySet())
             withContext(Dispatchers.Main) {
                 myKeys.clear(); myKeys.addAll(mine)
                 contacts.clear(); contacts.addAll(people)
+                biometricOn.clear(); biometricOn.addAll(withBiometric.filter { id -> mine.any { it.id == id } })
+                biometric = BiometricAsk.support(getApplication())
                 val known = (mine.map { it.id } + people.map { it.id }).toSet()
                 ticked.retainAll(known)
                 if (mine.none { it.id == decryptKeyId }) decryptKeyId = mine.firstOrNull()?.id
@@ -149,6 +160,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openKeys() {
         if (page != KEYS_PAGE) keysReturnPage = page
         keysMessage = null
+        biometric = BiometricAsk.support(getApplication())
         page = KEYS_PAGE
     }
 
@@ -158,7 +170,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleRecipient(id: String) { if (id in ticked) ticked.remove(id) else ticked.add(id) }
 
-    fun chooseDecryptKey(id: String) { decryptKeyId = id; prefs.decryptKeyId = id }
+    fun chooseDecryptKey(id: String) {
+        if (id != decryptKeyId) forgetUnlockedKey()
+        decryptKeyId = id
+        prefs.decryptKeyId = id
+    }
 
     /** The ticked people, your own keys first. */
     fun chosenRecipients(): List<PublicKey> =
@@ -171,12 +187,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching(job)
             val keys = runCatching { keyRing.mine() to keyRing.contacts() }.getOrNull()
+            val withBiometric = runCatching { vault.keysWithItOn() }.getOrDefault(emptySet())
             withContext(Dispatchers.Main) {
                 keysWorking = null
                 keysMessage = result.fold({ it to true }, { message(it) to false })
                 if (keys != null) {
                     myKeys.clear(); myKeys.addAll(keys.first)
                     contacts.clear(); contacts.addAll(keys.second)
+                    biometricOn.clear(); biometricOn.addAll(withBiometric.filter { id -> keys.first.any { it.id == id } })
                     if (keys.first.none { it.id == decryptKeyId }) decryptKeyId = keys.first.firstOrNull()?.id
                 }
             }
@@ -216,7 +234,102 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteMine(id: String) = keysJob("Deleting…") { keyRing.deleteMine(id); "Deleted the key." }
+    fun deleteMine(id: String) = keysJob("Deleting…") {
+        keyRing.deleteMine(id)
+        vault.turnOff(id)
+        if (unlockedKeyId == id) viewModelScope.launch(Dispatchers.Main) { forgetUnlockedKey() }
+        "Deleted the key."
+    }
+
+    // ------------------------------------------------------------------ fingerprint or face unlock
+
+    /** Asks for a fingerprint or face to unlock a cipher; given by the screen, which owns the prompt. */
+    fun interface AskBiometric {
+        fun ask(title: String, subtitle: String, cipher: javax.crypto.Cipher, done: (Result<javax.crypto.Cipher>?) -> Unit)
+    }
+
+    /** Turn on fingerprint unlock for one of your keys: check [passphrase], then a fingerprint, then keep the sealed copy. */
+    fun turnOnBiometric(id: String, passphrase: String, ask: AskBiometric) {
+        val key = myKeys.firstOrNull { it.id == id } ?: return
+        if (keysWorking != null) return
+        keysWorking = "Checking the passphrase…"
+        keysMessage = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val prepared = runCatching { key.unlock(passphrase) to vault.cipherToTurnOn(id) }
+            withContext(Dispatchers.Main) {
+                keysWorking = null
+                val (unlocked, cipher) = prepared.getOrElse {
+                    vault.turnOff(id)
+                    keysMessage = message(it) to false
+                    return@withContext
+                }
+                ask.ask("Turn on fingerprint unlock", "For your key “${key.name}”", cipher) { answer ->
+                    if (answer == null || answer.isFailure) {
+                        unlocked.seed.fill(0)
+                        vault.turnOff(id)
+                        answer?.exceptionOrNull()?.let { keysMessage = message(it) to false }
+                        return@ask
+                    }
+                    keysJob("Saving…") {
+                        try {
+                            vault.turnOn(id, answer.getOrThrow(), unlocked)
+                        } catch (e: Exception) {
+                            vault.turnOff(id)
+                            throw e
+                        } finally {
+                            unlocked.seed.fill(0)
+                        }
+                        "Fingerprint unlock is on for “${key.name}”. Its passphrase still works."
+                    }
+                }
+            }
+        }
+    }
+
+    fun turnOffBiometric(id: String) {
+        val name = myKeys.firstOrNull { it.id == id }?.name ?: return
+        if (unlockedKeyId == id) forgetUnlockedKey()
+        keysJob("Turning off…") { vault.turnOff(id); "Fingerprint unlock is off for “$name”. Use its passphrase." }
+    }
+
+    /** Decrypt page: unlock the chosen key with a fingerprint instead of its passphrase. */
+    fun unlockWithBiometric(ask: AskBiometric) {
+        val key = myKeys.firstOrNull { it.id == decryptKeyId } ?: return
+        if (busy) return
+        val cipher = try {
+            vault.cipherToUnlock(key.id)
+        } catch (e: Exception) {
+            notice = message(e)
+            refreshKeys()
+            return
+        }
+        ask.ask("Unlock your key", "“${key.name}”", cipher) { answer ->
+            if (answer == null) return@ask
+            answer.onFailure { notice = message(it); return@ask }
+            viewModelScope.launch(Dispatchers.IO) {
+                val result = runCatching { vault.unlock(key.id, answer.getOrThrow(), key.info) }
+                withContext(Dispatchers.Main) {
+                    result.onSuccess {
+                        forgetUnlockedKey()
+                        unlockedKey = it
+                        unlockedKeyId = key.id
+                        notice = null
+                    }.onFailure {
+                        notice = message(it)
+                        refreshKeys()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Wipe a key unlocked with a fingerprint. */
+    fun forgetUnlockedKey() {
+        unlockedKey?.seed?.fill(0)
+        unlockedKey = null
+        unlockedKeyId = null
+    }
+
 
     fun removeContact(id: String) = keysJob("Removing…") { keyRing.removeContact(id); "Removed." }
 
@@ -253,8 +366,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val rooms = Rooms(this, viewModelScope)
 
     override fun onCleared() {
+        forgetUnlockedKey()
         rooms.leave()
     }
+
     fun setKeepHistoryChoice(v: Boolean) {
         keepHistory = v
         prefs.keepHistory = v
@@ -548,8 +663,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pw = decryptPassword.ifEmpty { null }
         val key = myKeys.firstOrNull { it.id == decryptKeyId }
         val phrase = keyPassphrase
-        // Unlock the key once per run, and only if a file needs it.
-        var unlocked: Result<PrivateKey>? = null
+        // Unlock the key once per run, and only if a file needs it. A fingerprint unlock already did.
+        var unlocked: Result<PrivateKey>? = unlockedKey?.takeIf { key != null && unlockedKeyId == key.id }?.let { Result.success(it) }
         val identities: () -> List<PrivateKey> = {
             if (key == null) {
                 emptyList()
@@ -612,6 +727,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (failed == 0 && ok > 0) {
                     decryptPassword = ""
                     keyPassphrase = ""
+                    forgetUnlockedKey()
                 }
                 if (cancelFlag.get()) notice = "Cancelled. Nothing was left half-written."
             }
@@ -623,7 +739,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         todo.isEmpty() -> "Add an encrypted file first."
         todo.any { !it.publicKey } && decryptPassword.isEmpty() -> "Type the password used to encrypt it."
         todo.any { it.publicKey } && myKeys.isEmpty() -> "Add your key on the Keys page to open files encrypted for you."
-        todo.any { it.publicKey } && keyPassphrase.isEmpty() -> "Type your key's passphrase."
+        todo.any { it.publicKey } && keyPassphrase.isEmpty() && unlockedKeyId != decryptKeyId ->
+            if (biometricOn.any { it == decryptKeyId }) "Unlock your key with your fingerprint, or type its passphrase." else "Type your key's passphrase."
         else -> null
     }
 
