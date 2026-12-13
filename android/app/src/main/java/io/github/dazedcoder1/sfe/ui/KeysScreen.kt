@@ -437,7 +437,7 @@ fun KeysScreen(vm: MainViewModel) {
                         lineHeight = 18.sp,
                     )
                     Spacer(Modifier.height(10.dp))
-                    PasswordField(turnOnPass, { turnOnPass = it }, "Key passphrase")
+                    PasswordField(turnOnPass, { turnOnPass = it }, "Key passphrase", enabled = true)
                 }
             },
             confirmButton = {
