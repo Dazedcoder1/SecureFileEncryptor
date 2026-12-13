@@ -80,6 +80,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Signing key (if the repository has one)
+        id: sign
         env:
           KEYSTORE_BASE64: ${{ secrets.SFE_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.SFE_KEYSTORE_PASSWORD }}
@@ -101,6 +102,13 @@ jobs:
             alias="${alias:-sfe}"
             # keytool's own messages name no secret, so they are safe to print.
             try() { keytool -list -keystore "$ks" -storepass "$1" ${2:+-alias "$2"} 2>&1 | grep -i 'error' | head -1; }
+            names=$(keytool -list -keystore "$ks" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -i 'PrivateKeyEntry' | cut -d, -f1)
+            if [ -n "$(try "$KEYSTORE_PASSWORD" "$alias")" ] && [ -z "$(try "$KEYSTORE_PASSWORD")" ] && [ "$(printf '%s\n' "$names" | grep -c .)" = 1 ]; then
+              # The store opens and holds one key, but SFE_KEY_ALIAS names another: use the one key.
+              alias="$names"
+              echo "::warning::SFE_KEY_ALIAS doesn't name the key in this keystore, so the build uses its only key, '$alias'."
+              echo "alias=$alias" >> "$GITHUB_OUTPUT"
+            fi
             if [ -n "$(try "$KEYSTORE_PASSWORD" "$alias")" ]; then
               why=$(try "$KEYSTORE_PASSWORD")
               echo "::error::The signing key check failed. keytool says: ${why:-the store opens, but has no key named '$alias'}"
@@ -116,6 +124,11 @@ jobs:
               fi
               exit 1
             fi
+            # keytool's PKCS12 keystores use the store password for the key too, so use it for the key
+            # whatever SFE_KEY_PASSWORD holds. Older JKS keystores keep using SFE_KEY_PASSWORD.
+            if keytool -list -keystore "$ks" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -qi 'type: PKCS12'; then
+              echo "keypass_from_store=true" >> "$GITHUB_OUTPUT"
+            fi
             echo "SFE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "Using the repository's signing key."
           else
@@ -125,8 +138,8 @@ jobs:
         env:
           SFE_VERSION_CODE: ${{ github.run_number }}
           SFE_KEYSTORE_PASSWORD: ${{ secrets.SFE_KEYSTORE_PASSWORD }}
-          SFE_KEY_ALIAS: ${{ secrets.SFE_KEY_ALIAS }}
-          SFE_KEY_PASSWORD: ${{ secrets.SFE_KEY_PASSWORD }}
+          SFE_KEY_ALIAS: ${{ steps.sign.outputs.alias || secrets.SFE_KEY_ALIAS }}
+          SFE_KEY_PASSWORD: ${{ steps.sign.outputs.keypass_from_store == 'true' && secrets.SFE_KEYSTORE_PASSWORD || secrets.SFE_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease :app:lintRelease --stacktrace
       - name: Name the APK
         run: |
