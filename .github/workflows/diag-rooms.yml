@@ -1,0 +1,33 @@
+name: Diagnose rooms (temporary)
+on:
+  push:
+    branches: [diag-rooms]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd web && npm ci
+      - name: Relay answers
+        run: curl -sS -i https://sfe-relay.securefileencryptor.workers.dev/ | head -20
+      - name: WebSocket upgrade by hand
+        run: |
+          curl -sS -i --max-time 10 --http1.1 \
+            -H "Connection: Upgrade" -H "Upgrade: websocket" \
+            -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+            "https://sfe-relay.securefileencryptor.workers.dev/v1/rooms/42?role=host" | head -20 || true
+      - name: Two peers through the live relay
+        working-directory: web
+        run: |
+          R=https://sfe-relay.securefileencryptor.workers.dev
+          node scripts/room-peer.mjs $R host "a.bin:300000:1" "b.bin:200000:2" > host.log 2>&1 &
+          for i in $(seq 1 30); do grep -q '^CODE' host.log && break; sleep 1; done
+          cat host.log
+          CODE=$(grep '^CODE' host.log | awk '{print $2}')
+          timeout 60 node scripts/room-peer.mjs $R "$CODE" "b.bin:200000:2" "a.bin:300000:1" 2>&1 | tee guest.log || true
+          sleep 3; echo "--- host"; cat host.log
