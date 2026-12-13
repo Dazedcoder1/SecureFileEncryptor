@@ -1,0 +1,318 @@
+"""Room codes like ``7-guitar-orbit``.
+
+The number names the room on the relay; the two words are the secret that only
+the two devices know. The whole code is the password for the key exchange.
+Same rules as web/src/rooms/code.js and the Android app; see docs/ROOMS.md.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+
+# One word per byte value, the same list as docs/room-words.txt.
+WORDS: tuple[str, ...] = (
+    "acorn",
+    "actor",
+    "agent",
+    "alarm",
+    "album",
+    "amber",
+    "anchor",
+    "angle",
+    "apple",
+    "apron",
+    "arcade",
+    "arrow",
+    "aspen",
+    "atlas",
+    "attic",
+    "autumn",
+    "bacon",
+    "badge",
+    "bagel",
+    "baker",
+    "bamboo",
+    "banjo",
+    "barrel",
+    "basil",
+    "beach",
+    "beacon",
+    "beaver",
+    "berry",
+    "bicycle",
+    "bishop",
+    "blanket",
+    "blossom",
+    "bonsai",
+    "border",
+    "bottle",
+    "branch",
+    "bread",
+    "bridge",
+    "bronze",
+    "brush",
+    "bubble",
+    "bucket",
+    "buffalo",
+    "bugle",
+    "button",
+    "cabin",
+    "cactus",
+    "camel",
+    "camera",
+    "candle",
+    "canoe",
+    "canyon",
+    "carbon",
+    "carpet",
+    "castle",
+    "cedar",
+    "cello",
+    "chalk",
+    "cherry",
+    "chess",
+    "chimney",
+    "cider",
+    "circus",
+    "clover",
+    "cobalt",
+    "cocoa",
+    "comet",
+    "copper",
+    "coral",
+    "cotton",
+    "cowboy",
+    "crayon",
+    "cricket",
+    "crystal",
+    "cupcake",
+    "curtain",
+    "cycle",
+    "daisy",
+    "delta",
+    "denim",
+    "desert",
+    "diamond",
+    "dolphin",
+    "donkey",
+    "dragon",
+    "drum",
+    "eagle",
+    "easel",
+    "echo",
+    "eclipse",
+    "elbow",
+    "ember",
+    "engine",
+    "falcon",
+    "feather",
+    "ferry",
+    "fiddle",
+    "flute",
+    "forest",
+    "fossil",
+    "fountain",
+    "fox",
+    "galaxy",
+    "garden",
+    "garlic",
+    "gecko",
+    "ginger",
+    "glacier",
+    "globe",
+    "goblet",
+    "goose",
+    "granite",
+    "grape",
+    "guitar",
+    "hammer",
+    "harbor",
+    "harvest",
+    "hazel",
+    "helmet",
+    "heron",
+    "honey",
+    "hornet",
+    "iceberg",
+    "igloo",
+    "island",
+    "ivory",
+    "jacket",
+    "jaguar",
+    "jasmine",
+    "jelly",
+    "jigsaw",
+    "jungle",
+    "kayak",
+    "kettle",
+    "kitten",
+    "koala",
+    "ladder",
+    "lagoon",
+    "lantern",
+    "laptop",
+    "lemon",
+    "lilac",
+    "lizard",
+    "lobster",
+    "locket",
+    "lotus",
+    "magnet",
+    "mango",
+    "maple",
+    "marble",
+    "meadow",
+    "melon",
+    "meteor",
+    "mint",
+    "mirror",
+    "mitten",
+    "monkey",
+    "mosaic",
+    "muffin",
+    "nectar",
+    "needle",
+    "nickel",
+    "noodle",
+    "nugget",
+    "oasis",
+    "ocean",
+    "olive",
+    "onion",
+    "orbit",
+    "orchid",
+    "otter",
+    "oyster",
+    "paddle",
+    "palace",
+    "panda",
+    "paper",
+    "parrot",
+    "peach",
+    "pebble",
+    "pencil",
+    "pepper",
+    "piano",
+    "pickle",
+    "pigeon",
+    "pillow",
+    "planet",
+    "plum",
+    "pocket",
+    "pony",
+    "potato",
+    "prism",
+    "puffin",
+    "pumpkin",
+    "puppy",
+    "puzzle",
+    "quartz",
+    "quilt",
+    "rabbit",
+    "radar",
+    "radio",
+    "raisin",
+    "raven",
+    "ribbon",
+    "river",
+    "robin",
+    "rocket",
+    "saddle",
+    "salmon",
+    "sandal",
+    "satin",
+    "scarf",
+    "shadow",
+    "shell",
+    "silver",
+    "skate",
+    "sketch",
+    "sled",
+    "socket",
+    "spider",
+    "spoon",
+    "sprout",
+    "squash",
+    "stable",
+    "summit",
+    "sunset",
+    "swan",
+    "tablet",
+    "teapot",
+    "temple",
+    "tiger",
+    "timber",
+    "tomato",
+    "topaz",
+    "tractor",
+    "trumpet",
+    "tulip",
+    "tundra",
+    "tunnel",
+    "turtle",
+    "umbrella",
+    "valley",
+    "velvet",
+    "violin",
+    "volcano",
+    "waffle",
+    "wagon",
+    "walnut",
+    "walrus",
+    "whistle",
+    "willow",
+    "window",
+    "wizard",
+    "yacht",
+    "yogurt",
+    "zebra",
+    "zipper",
+)
+
+_INDEX = {w: i for i, w in enumerate(WORDS)}
+_NAMEPLATE = re.compile(r"^[1-9][0-9]{0,3}$")
+
+
+class CodeError(ValueError):
+    """A typed code that can't be right, with a message to show."""
+
+
+def nameplate_for(attempt: int) -> str:
+    """Room numbers to try in order: short ones first, longer when those are busy."""
+    if attempt < 4:
+        lo, hi = 1, 99
+    elif attempt < 8:
+        lo, hi = 100, 999
+    else:
+        lo, hi = 1000, 9999
+    return str(lo + secrets.randbelow(hi - lo + 1))
+
+
+def make_code(nameplate: str) -> str:
+    return f"{nameplate}-{WORDS[secrets.randbelow(256)]}-{WORDS[secrets.randbelow(256)]}"
+
+
+def normalize_code(text: str) -> str:
+    """Tidy what someone typed: case, spaces, dashes."""
+    code = re.sub(r"[\s_.,\u2013\u2014]+", "-", text.strip().lower())
+    return re.sub(r"-+", "-", code).strip("-")
+
+
+def parse_code(text: str) -> tuple[str, str]:
+    """``(code, nameplate)`` for a typed code. Raises CodeError with a message to show."""
+    code = normalize_code(text)
+    parts = code.split("-")
+    if len(parts) != 3 or not _NAMEPLATE.match(parts[0]):
+        raise CodeError("A room code is a number and two words, like 7-guitar-orbit.")
+    for word in parts[1:]:
+        if word not in _INDEX:
+            raise CodeError(f'"{word}" isn\'t one of the code words. Check the spelling.')
+    return code, parts[0]
+
+
+def completions(prefix: str, limit: int = 5) -> list[str]:
+    p = prefix.lower()
+    if not p:
+        return []
+    return [w for w in WORDS if w.startswith(p)][:limit]

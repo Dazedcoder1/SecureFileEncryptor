@@ -9,6 +9,7 @@
 
 ### New
 
+- **Rooms on the desktop.** A new *Rooms* page sends files to and from the website and the Android app with a code, and so do `sfe room send FILE...` and `sfe room receive`. The desktop app always goes through the room server. Received files go to Downloads unless you pick another folder, and `sfe room receive` asks before saving anything (or `--yes`).
 - **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers), and the *Room relay* workflow puts it online once the Cloudflare secrets are saved.
 - The Android app now asks for internet access, used only by rooms.
 
@@ -21,6 +22,7 @@
 ### Changed
 
 - Needs `cryptography` 48 or later.
+- Adds two dependencies for rooms: `pycryptodomex` (P-256 arithmetic for SPAKE2) and `websockets` (the connection to the room server).
 - Password-locked files are unchanged (format version 2), and every older file still opens. The web app opens password files only for now.
 
 ## 2.0.0
