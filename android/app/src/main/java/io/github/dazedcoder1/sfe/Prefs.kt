@@ -38,6 +38,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("secure_screen", false)
         set(v) = p.edit().putBoolean("secure_screen", v).apply()
 
+    /** Encrypt page: lock with someone's public key instead of a password. */
+    var lockWithKey: Boolean
+        get() = p.getBoolean("lock_with_key", false)
+        set(v) = p.edit().putBoolean("lock_with_key", v).apply()
+
+    /** The key last used to open files (its id, never the key itself). */
+    var decryptKeyId: String?
+        get() = p.getString("decrypt_key", null)
+        set(v) = p.edit().putString("decrypt_key", v).apply()
+
     /** A room server address to use instead of the one this build came with. */
     var roomServer: String
         get() = p.getString("room_server", "") ?: ""

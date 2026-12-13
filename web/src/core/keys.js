@@ -1,0 +1,227 @@
+/**
+ * Key pairs for public-key encryption, matching sfe/core/keys.py and docs/FORMAT.md.
+ *
+ * - A public key travels as text: a few `#` comment lines for people and one
+ *   `sfepub1<base64url(kem_id || key || checksum)>` line.
+ * - A private key is a 32-byte X-Wing seed, kept only as a `.sfekey` file: sealed with
+ *   AES-256-GCM under a key from the passphrase (Argon2id, as for password files).
+ *   Name, creation time and public key are readable without the passphrase and are
+ *   authenticated with the seed.
+ */
+import { sha256 } from '@noble/hashes/sha2.js';
+import { invalidKey, SfeError } from './errors.js';
+import { LEVELS, validateParams } from './format.js';
+import { deriveMasterKey, equalBytes, hkdf, importAesKey, passwordBytes, subtle } from './kdf.js';
+import { checkPublicKey, newSeed, PUBLIC_KEY_SIZE, publicKeyOf, SEED_SIZE } from './pq.js';
+
+export const KEM_XWING = 1;
+export const PUBLIC_PREFIX = 'sfepub1';
+export const PUBLIC_EXTENSION = '.sfepub';
+export const PRIVATE_EXTENSION = '.sfekey';
+export const MAX_NAME_LENGTH = 64;
+
+const enc = new TextEncoder();
+const PRIV_MAGIC = enc.encode('SFEK');
+const PRIV_VERSION = 1;
+const PRIV_HEAD_SIZE = 54;
+const PRIV_INFO = enc.encode('SFE private key file v1');
+const FINGERPRINT_DOMAIN = enc.encode('SFE public key fingerprint v1');
+const TAG = 16;
+
+const damagedPublic = () => invalidKey('This public key is damaged (it may have been copied incompletely).');
+const damagedPrivate = () => invalidKey('This private key file is damaged.');
+const unknownKem = () => invalidKey('This key uses a kind of encryption this version of the app does not know.');
+
+const concat = (...parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+
+/** Trim and normalise a key's display name. Names are labels only and never trusted. */
+export function cleanName(name) {
+  let s = String(name ?? '').normalize('NFC');
+  // As Python's str.isprintable(): drop control, format and unassigned characters and
+  // every kind of space except the ordinary one, then squeeze runs of spaces.
+  s = s.replace(/[\p{C}\p{Z}]/gu, (c) => (c === ' ' ? ' ' : ''));
+  s = s.split(' ').filter(Boolean).join(' ');
+  return Array.from(s).slice(0, MAX_NAME_LENGTH).join('');
+}
+
+// ---------------------------------------------------------------- public keys
+/** 20 hex digits in groups of four, for checking a key with its owner. */
+export function fingerprint(publicKey, kemId = KEM_XWING) {
+  const digest = sha256(concat(FINGERPRINT_DOMAIN, Uint8Array.of(kemId), publicKey));
+  const hex = Array.from(digest.subarray(0, 10), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return hex.match(/.{4}/g).join(' ');
+}
+
+/** Fingerprint without spaces, lower case: used as the key's id. */
+export const keyId = (publicKey) => fingerprint(publicKey).replace(/ /g, '').toLowerCase();
+
+const b64url = (bytes) => {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const fromB64url = (text) => {
+  if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) throw damagedPublic();
+  const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+
+/** The one-line form: `sfepub1…`. */
+export function encodePublicKey(publicKey) {
+  const body = concat(Uint8Array.of(KEM_XWING), publicKey);
+  return PUBLIC_PREFIX + b64url(concat(body, sha256(body).subarray(0, 4)));
+}
+
+/** The text people send each other, as the desktop app writes it. */
+export function publicKeyText(publicKey, name = '') {
+  const lines = ['# Secure File Encryptor public key'];
+  const clean = cleanName(name);
+  if (clean) lines.push(`# Name: ${clean}`);
+  lines.push(`# Fingerprint: ${fingerprint(publicKey)}`, encodePublicKey(publicKey), '');
+  return lines.join('\n');
+}
+
+/** Read one `sfepub1…` line (spaces and line breaks inside it are ignored). */
+export function decodePublicKey(line) {
+  const text = String(line).replace(/\s+/g, '');
+  if (!text.startsWith(PUBLIC_PREFIX)) throw invalidKey('This is not a Secure File Encryptor public key.');
+  const raw = fromB64url(text.slice(PUBLIC_PREFIX.length));
+  if (raw.length < 6) throw damagedPublic();
+  const body = raw.subarray(0, raw.length - 4);
+  if (!equalBytes(sha256(body).subarray(0, 4), raw.subarray(raw.length - 4))) throw damagedPublic();
+  if (body[0] !== KEM_XWING) throw unknownKem();
+  const key = body.slice(1);
+  if (key.length !== PUBLIC_KEY_SIZE) throw invalidKey('This public key has the wrong length.');
+  checkPublicKey(key);
+  return key;
+}
+
+/**
+ * Parse a `.sfepub` file or pasted text. The `# Name:` line is optional and only
+ * a suggestion. @returns {{key: Uint8Array, name: string}}
+ */
+export function parsePublicKey(text) {
+  let name = '';
+  let keyLine = null;
+  for (const rawLine of String(text).split(/\r\n|\r|\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('#')) {
+      const comment = line.slice(1).trim();
+      if (comment.toLowerCase().startsWith('name:') && !name) name = comment.slice(5).trim();
+      continue;
+    }
+    if (keyLine !== null) {
+      if (line.startsWith(PUBLIC_PREFIX)) {
+        throw invalidKey('This text holds more than one public key. Add them one at a time.');
+      }
+      keyLine += line; // a key wrapped over several lines
+    } else {
+      keyLine = line;
+    }
+  }
+  if (keyLine === null) throw invalidKey('No public key was found in this text.');
+  return { key: decodePublicKey(keyLine), name: cleanName(name) };
+}
+
+// --------------------------------------------------------------- private keys
+export const isKeyFile = (bytes) => bytes.length >= 4 && PRIV_MAGIC.every((b, i) => bytes[i] === b);
+
+async function fileKey(passphrase, salt, params) {
+  const master = await deriveMasterKey(passwordBytes(passphrase), salt, params);
+  return importAesKey(await hkdf(master, PRIV_INFO));
+}
+
+function parseKeyFile(data) {
+  if (!(data instanceof Uint8Array)) data = new Uint8Array(data);
+  if (data.length < PRIV_HEAD_SIZE || !isKeyFile(data)) {
+    throw invalidKey('This is not a Secure File Encryptor private key file.');
+  }
+  const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data[4] !== PRIV_VERSION) throw invalidKey('This private key was made by a newer version of the app.');
+  if (data[5] !== KEM_XWING) throw unknownKem();
+  const params = { kdfId: data[6], timeCost: dv.getUint32(7), memory: dv.getUint32(11), parallelism: data[15] };
+  const salt = data.slice(16, 32);
+  const nonce = data.slice(32, 44);
+  const created = Number(dv.getBigUint64(44));
+  const nameLength = dv.getUint16(52);
+  if (nameLength > 4 * MAX_NAME_LENGTH) throw damagedPrivate();
+  const pkStart = PRIV_HEAD_SIZE + nameLength;
+  const pkEnd = pkStart + PUBLIC_KEY_SIZE;
+  if (data.length !== pkEnd + SEED_SIZE + TAG) throw damagedPrivate();
+  let name;
+  try {
+    name = cleanName(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(PRIV_HEAD_SIZE, pkStart)));
+    validateParams(params);
+  } catch {
+    throw damagedPrivate();
+  }
+  const publicKey = data.slice(pkStart, pkEnd);
+  return { info: { name, created, params, publicKey }, salt, nonce, clear: data.subarray(0, pkEnd), sealed: data.subarray(pkEnd) };
+}
+
+/** Name, creation time (Unix seconds), password-hashing settings and public key, without the passphrase. */
+export function keyFileInfo(data) {
+  return parseKeyFile(data).info;
+}
+
+/**
+ * Make a new key pair and seal it with `passphrase`.
+ * @returns {Promise<{file: Uint8Array, publicKey: Uint8Array, name: string, created: number}>}
+ */
+export async function createKey(name, passphrase, { params = LEVELS.standard, seed = newSeed(), created } = {}) {
+  const clean = cleanName(name);
+  const when = created ?? Math.floor(Date.now() / 1000);
+  const file = await sealKey({ seed, name: clean, created: when }, passphrase, params);
+  return { file, publicKey: publicKeyOf(seed), name: clean, created: when };
+}
+
+/** The `.sfekey` bytes for a seed. */
+export async function sealKey({ seed, name, created }, passphrase, params = LEVELS.standard) {
+  validateParams(params);
+  const nameBytes = enc.encode(cleanName(name));
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const head = new Uint8Array(PRIV_HEAD_SIZE);
+  const dv = new DataView(head.buffer);
+  head.set(PRIV_MAGIC, 0);
+  head[4] = PRIV_VERSION;
+  head[5] = KEM_XWING;
+  head[6] = params.kdfId;
+  dv.setUint32(7, params.timeCost);
+  dv.setUint32(11, params.memory);
+  head[15] = params.parallelism;
+  head.set(salt, 16);
+  head.set(nonce, 32);
+  dv.setBigUint64(44, BigInt(created));
+  dv.setUint16(52, nameBytes.length);
+  const clear = concat(head, nameBytes, publicKeyOf(seed));
+  const key = await fileKey(passphrase, salt, params);
+  const sealed = new Uint8Array(
+    await subtle().encrypt({ name: 'AES-GCM', iv: nonce, additionalData: clear, tagLength: 128 }, key, seed),
+  );
+  return concat(clear, sealed);
+}
+
+/**
+ * Open a `.sfekey` file. @returns {Promise<{seed: Uint8Array, name: string, created: number, publicKey: Uint8Array}>}
+ */
+export async function unlockKey(data, passphrase) {
+  const { info, salt, nonce, clear, sealed } = parseKeyFile(data);
+  const key = await fileKey(passphrase, salt, info.params);
+  let seed;
+  try {
+    seed = new Uint8Array(
+      await subtle().decrypt({ name: 'AES-GCM', iv: nonce, additionalData: clear, tagLength: 128 }, key, sealed),
+    );
+  } catch {
+    throw new SfeError('wrong-password', `The passphrase for the key “${info.name || 'unnamed'}” is incorrect.`);
+  }
+  if (!equalBytes(publicKeyOf(seed), info.publicKey)) throw damagedPrivate();
+  return { seed, name: info.name, created: info.created, publicKey: info.publicKey };
+}
