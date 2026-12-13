@@ -7,6 +7,11 @@
 - The website can now handle very large files in Chrome and Edge on a computer: *Save straight to a folder* writes each result to disk as it is made instead of holding it in memory, and never replaces a file that is already there. It comes on by itself for files over 1 GB. Other browsers keep downloading as before and show a note when a file may be too large for them.
 - Rooms no longer close with "The other device left the room" when someone opens their file picker or switches apps for a moment. The room waits up to 3 minutes for a device whose connection dropped, it reconnects by itself, and anything that was being sent carries on from where it stopped. The other device shows "Waiting for the other device…" meanwhile. If a direct device-to-device link drops, the website carries on through the room server.
 
+### New
+
+- **Public keys on the website.** A new *Keys* page creates keys, imports key backups (`.sfekey`) from the desktop app and keeps people's public keys. *Encrypt* can lock files for people's public keys, and *Decrypt* opens version 3 files with your key and its passphrase. Keys are kept only in that browser, encrypted with their passphrase, so save a backup of each key you create there.
+- **Public keys on Android.** The Android app has a *Keys* page too (from *Manage keys* or Settings): create a key, share your public key, back it up as a `.sfekey` file or import one from the desktop app or the website, and keep people's public keys. *Encrypt* can lock files for people, and *Decrypt* opens version 3 files with your key and its passphrase.
+
 ### Changed
 
 - The desktop app, the website and the Android app now share one version number, taken from the release tag (like `v2.1.0`). Each app shows it in Settings or About. The Android app said 2.0.0 before.
@@ -31,8 +36,6 @@ Shipped in the releases named 2.0.1 and 2.0.2.
 - Private keys are stored encrypted with a passphrase (Argon2id) and can be backed up as `.sfekey` files. Public keys are short text you can paste into an email, with a fingerprint to check over the phone.
 - `sfe keys list | new | export | backup | import | delete`, `sfe encrypt --to`, `sfe decrypt --key`.
 - Android app: encrypt and decrypt files and folders on the phone, with the same `.sfep` files. Download `SecureFileEncryptor-Android.apk` from the release.
-- **Public keys on the website.** A new *Keys* page creates keys, imports key backups (`.sfekey`) from the desktop app and keeps people's public keys. *Encrypt* can lock files for people's public keys, and *Decrypt* opens version 3 files with your key and its passphrase. Keys are kept only in that browser, encrypted with their passphrase, so save a backup of each key you create there.
-- **Public keys on Android.** The Android app has a *Keys* page too (from *Manage keys* or Settings): create a key, share your public key, back it up as a `.sfekey` file or import one from the desktop app or the website, and keep people's public keys. *Encrypt* can lock files for people, and *Decrypt* opens version 3 files with your key and its passphrase.
 - Web version at https://dazedcoder1.github.io/SecureFileEncryptor/: encrypt and decrypt files and folders in the browser, on computers and phones, with nothing uploaded. It reads and writes the same `.sfep` files as the desktop app, including version 1 files.
 
 ### Changed
