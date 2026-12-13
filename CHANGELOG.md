@@ -9,6 +9,7 @@
 ### Changed
 
 - The desktop app, the website and the Android app now share one version number, taken from the release tag (like `v2.1.0`). Each app shows it in Settings or About. The Android app said 2.0.0 before.
+- The Android app's version code now follows the version (20100 for 2.1.0) instead of the build number, so an update always counts as newer.
 
 ## 2.1.0
 
