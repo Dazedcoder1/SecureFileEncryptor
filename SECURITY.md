@@ -32,6 +32,7 @@ These are outside what any file-encryption app can promise:
 - **Files do not say who sent them.** Anyone who has your public key can encrypt a file for you, and the app does not sign files, so a file you can open is not proof of who made it. Everyone a file was encrypted for gets exactly the same contents.
 - **A lost private key cannot be recovered.** Back it up; files encrypted only for that key are gone without it.
 - **Rooms show who is talking to whom.** The room server sees both devices' IP addresses, when the room was open and roughly how much was sent. A direct link also shows each device's IP address to the other and to Cloudflare's STUN server; turn off *Direct connection* on the Rooms page to always use the server. Read the code to the other person in a way you trust, and don't post it publicly.
+- **Unfinished room transfers stay on disk for a day.** When a room closes part way, the desktop and Android apps keep what arrived, unencrypted like any received file, in the save folder: finished files where they belong, the file that was arriving under a hidden name (`.sfe-….partial`), and a small record in the hidden `.sfe-unfinished` folder listing the files' names, sizes and dates. All of it is deleted after 24 hours, when the transfer finishes, or when you press *Discard*. Cancelling a transfer keeps nothing.
 - **What is visible:** that a file is a `.sfep` file, its approximate size (to the nearest segment), and either the password-hashing settings or how many people it was encrypted for (never who).
 
 ## Cryptography used

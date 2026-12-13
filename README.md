@@ -88,9 +88,11 @@ Before you rely on someone's public key, check its fingerprint with them by phon
 
 1. Open **Rooms** and press **Start a room**. You get a code like `7-guitar-orbit`.
 2. Read the code to the other person. They type it under **Join a room** on their computer, phone (Android app) or the website.
-3. Once it says **Connected**, either side can press **Send files**. The other side sees what's coming and presses **Accept** or **Decline**.
+3. Once it says **Connected**, either side can press **Send files** or **Send folder**. The other side sees what's coming and presses **Accept** or **Decline**.
 
-Received files go to your Downloads folder; **Change folder** picks another. Files are encrypted between the two devices, so the room server passes on data it can't read.
+Received files go to your Downloads folder; **Change folder** picks another. A folder arrives with the same folders inside. Files are encrypted between the two devices, so the room server passes on data it can't read, and each file is checked when it arrives.
+
+If the room closes before everything arrived, what did arrive is kept for 24 hours. Send the same files again in a new room and only the rest is sent. **Discard** deletes what was kept.
 
 ## Command line
 
@@ -113,6 +115,7 @@ sfe keys list                                   # your keys, contacts and finger
 
 # send files to another device with a code
 sfe room send report.pdf photo.jpg              # prints a code like 7-guitar-orbit
+sfe room send Trip/                             # a whole folder
 sfe room receive                                # asks for the code, then asks before saving
 sfe room receive --code 7-guitar-orbit -o ~/in  # ...into ~/in
 ```
@@ -130,6 +133,7 @@ sfe room receive --code 7-guitar-orbit -o ~/in  # ...into ~/in
 | `-q, --quiet` | print errors only |
 | `--code CODE` | `sfe room`: use this room code instead of asking (receive) or making one (send) |
 | `-y, --yes` | `sfe room receive`: accept files without asking |
+| `--discard-unfinished` | `sfe room receive`: delete what was kept from a transfer that stopped part way |
 | `--relay URL` | `sfe room`: use another room server (also `SFE_ROOM_RELAY`) |
 
 Exit codes: `0` all done, `1` some items failed, `2` usage error, `130` cancelled.

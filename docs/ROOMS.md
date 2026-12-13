@@ -215,7 +215,20 @@ the `SFE_ROOM_RELAY` environment variable names another one.
   cleaned the same way as on the other platforms, and an existing file is
   never replaced (`name (2).ext`).
 - `sfe room receive` asks before saving anything. Without a terminal to ask
-  on, it declines unless `--yes` is given.
+  on, it declines unless `--yes` is given. It says when a transfer that
+  stopped part way is waiting in the folder; `--discard-unfinished` deletes it.
+
+## Where each app saves
+
+- **Desktop and `sfe room`:** into the chosen folder, with folders made as
+  needed. Unfinished transfers continue as described above.
+- **Android:** into the save folder picked in the app (Storage Access
+  Framework). It continues unfinished transfers when that folder is on the
+  phone's own storage; other storage providers can't reopen a file to add to
+  it, so there the transfer starts over.
+- **Website:** keeps received files in the page until they are saved. A
+  received folder is saved as a `.zip` with the same folders inside. It never
+  continues as a receiver (it sends no `from`).
 
 ## The relay
 
