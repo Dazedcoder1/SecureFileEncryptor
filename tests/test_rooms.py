@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import os
 import queue
 import re
@@ -731,11 +732,12 @@ def _website_engine(request):
 class WebPeer:
     """web/scripts/room-peer.mjs in a node process; its lines go to a queue."""
 
-    def __init__(self, mode: str, files: str, expect: str = "") -> None:
+    def __init__(self, mode: str, files: str, expect: str = "", old: bool = False) -> None:
         self.lines: queue.Queue[str] = queue.Queue()
         args = ["node", "scripts/room-peer.mjs", REAL_RELAY, mode, files] + ([expect] if expect else [])
+        env = {**os.environ, "SFE_PEER_MAX": "1"} if old else None
         self.process = subprocess.Popen(
-            args, cwd=REPO / "web", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            args, cwd=REPO / "web", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
         )
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -818,5 +820,108 @@ def test_cli_with_the_website(tmp_path, monkeypatch):
         assert result == [0]
         assert (out / "web.bin").read_bytes() == content(250000, 4)
         web.next("CLOSED")
+    finally:
+        web.process.kill()
+
+
+# Folders and continuing (protocol 2) between the desktop and the website.
+WEB_TRIP = "Trip/big.bin:3145735:22,Trip/day 1/beach.jpg:700001:21,Trip/notes.txt:12:23"
+
+
+def web_trip(seed: int = 22) -> dict[str, bytes]:
+    return {
+        "Trip/big.bin": content(3145735, seed),
+        "Trip/day 1/beach.jpg": content(700001, 21),
+        "Trip/notes.txt": content(12, 23),
+    }
+
+
+@needs_relay
+def test_desktop_sends_a_folder_to_the_website(tmp_path):
+    trip = make_trip(tmp_path)
+    files = collect([trip]).files
+    web = WebPeer("host", "")
+    try:
+        me = Peer(None, url=REAL_RELAY, app="desktop")
+        me.session.join(web.next("CODE").split(" ")[1])
+        assert me.connected.wait(30) and me.session.protocol == 2
+        assert me.session.send(files) == SendResult.SENT
+        got = {}
+        for _ in files:
+            head, size, digest = web.next("FILE").rsplit(" ", 2)
+            got[head.removeprefix("FILE ")] = (int(size), digest)
+        assert got == {f"Trip/{k}": (len(v), sha(v)) for k, v in tree(trip).items()}
+        me.session.close()
+    finally:
+        web.process.kill()
+
+
+@needs_relay
+def test_website_sends_a_folder_and_the_desktop_continues_it(tmp_path):
+    inbox = tmp_path / "in"
+    saver = Saver(inbox)
+    me = Peer(None, url=REAL_RELAY, app="desktop", saver=saver)
+    interrupt_after(me, me, 2 * 1024 * 1024)
+    web = WebPeer(me.session.host(), WEB_TRIP)
+    try:
+        web.next("CLOSED")
+        assert me.closed.wait(30) and me.error == "lost-connection"
+    finally:
+        web.process.kill()
+    left = unfinished(inbox)
+    assert left.files == 3 and 2 * 1024 * 1024 <= left.saved < 3 * 1024 * 1024
+
+    # The website sends the same folder in a new room: the desktop asks for the rest only.
+    me = Peer(None, url=REAL_RELAY, app="desktop", saver=saver)
+    web = WebPeer(me.session.host(), WEB_TRIP)
+    try:
+        assert me.received.wait(60)
+        assert tree(inbox) == web_trip()
+        # Data arrives 64 KiB at a time; one step of megabytes is the part that was already here.
+        done = [p.done for p in me.progress if p.incoming]
+        assert max(b - a for a, b in itertools.pairwise(done)) >= 2 * 1024 * 1024 - 64 * 1024
+        assert me.changed == []
+        me.session.close()
+    finally:
+        web.process.kill()
+
+
+@needs_relay
+def test_website_says_when_a_file_changed_since_last_time(tmp_path):
+    inbox = tmp_path / "in"
+    saver = Saver(inbox)
+    me = Peer(None, url=REAL_RELAY, app="desktop", saver=saver)
+    interrupt_after(me, me, 1024 * 1024)
+    web = WebPeer(me.session.host(), WEB_TRIP)
+    try:
+        assert me.closed.wait(30)
+    finally:
+        web.process.kill()
+    # Same name, size and date, other bytes: only the SHA-256 at the end can tell.
+    me = Peer(None, url=REAL_RELAY, app="desktop", saver=saver)
+    web = WebPeer(me.session.host(), WEB_TRIP.replace(":22,", ":99,"))
+    try:
+        assert web.next("CHANGED") == "CHANGED big.bin"
+        assert me.received.wait(60)
+        assert me.changed == [(True, ["big.bin"])]
+        assert tree(inbox) == {k: v for k, v in web_trip().items() if k != "Trip/big.bin"}
+        me.session.close()
+    finally:
+        web.process.kill()
+
+
+@needs_relay
+def test_folders_and_an_older_website(tmp_path):
+    trip = make_trip(tmp_path)
+    web = WebPeer("host", "", old=True)
+    try:
+        me = Peer(None, url=REAL_RELAY, app="desktop")
+        me.session.join(web.next("CODE").split(" ")[1])
+        assert me.connected.wait(30) and me.session.protocol == 1
+        with pytest.raises(ValueError, match="needs an update"):
+            me.session.send(collect([trip]).files)
+        assert me.session.send([outgoing(trip / "notes.txt")]) == SendResult.SENT
+        assert web.next("FILE") == f"FILE notes.txt 12 {sha(b'packing list')}"
+        me.session.close()
     finally:
         web.process.kill()

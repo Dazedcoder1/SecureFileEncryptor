@@ -9,7 +9,8 @@
 // folders (protocol 2), and every file has the same date, so a transfer that
 // stopped can continue. Prints one line per event:
 // CODE c, CONNECTED app, FILE name size sha256, RECEIVED, CHECK ok|bad, SENT result,
-// CLOSED why. CHECK compares what arrived with [expect], when given.
+// CHANGED names, CLOSED why. CHECK compares what arrived with [expect], when given.
+// SFE_PEER_MAX=1 in the environment makes it act like an app from before protocol 2.
 import { createHash } from 'node:crypto';
 import { RoomSession } from '../src/rooms/session.js';
 
@@ -50,7 +51,8 @@ const sink = (meta) => {
   };
 };
 
-const room = new RoomSession({ relayUrl, sink, app: 'interop' });
+const max = Number(process.env.SFE_PEER_MAX) || undefined;
+const room = new RoomSession({ relayUrl, sink, app: 'interop', max });
 let connected;
 const ready = new Promise((r) => (connected = r));
 let gotFiles;
