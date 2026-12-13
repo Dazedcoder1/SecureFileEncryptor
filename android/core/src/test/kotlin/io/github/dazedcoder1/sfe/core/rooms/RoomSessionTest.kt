@@ -279,4 +279,33 @@ class RoomSessionTest {
         q.session.join("42-guitar-orbit")
         assertEquals("no-room", q.closed.get(10, TimeUnit.SECONDS))
     }
+
+    /** A relay that refuses every attempt with this JSON. */
+    private fun refusing(json: String) = RelayConnector { _, events ->
+        Thread {
+            events.onText(json)
+            events.onClosed()
+        }.start()
+        object : RelaySocket {
+            override fun send(bytes: ByteArray) = false
+            override fun sendText(text: String) = false
+            override fun queued() = 0L
+            override fun close() {}
+        }
+    }
+
+    @Test
+    fun saysWhenThereWereTooManyAttempts() {
+        val tooMany = """{"t":"error","code":"bad-request","why":"too-many","retry":120}"""
+        val guest = Peer(url, refusing(tooMany))
+        guest.session.join("42-guitar-orbit")
+        assertEquals("too-many", guest.closed.get(10, TimeUnit.SECONDS))
+        assertEquals("Too many attempts from this network. Try again later.", RoomSession.MESSAGES["too-many"])
+        // Opening a room stops at once too, without trying other room numbers.
+        var tries = 0
+        val host = Peer(url, RelayConnector { u, e -> tries++; refusing(tooMany).open(u, e) })
+        assertEquals(null, host.session.host())
+        assertEquals("too-many", host.closed.get(10, TimeUnit.SECONDS))
+        assertEquals(1, tries)
+    }
 }

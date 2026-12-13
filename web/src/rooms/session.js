@@ -47,6 +47,7 @@ export const MESSAGES = {
   'away-too-long': "The other device didn't come back in time, so the room closed.",
   'lost-connection': "This device lost its connection to the room and couldn't get back in time, so the room closed.",
   'bad-request': 'The room server refused the request.',
+  'too-many': 'Too many attempts from this network. Try again later.',
   'host-away':
     "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
   asleep:

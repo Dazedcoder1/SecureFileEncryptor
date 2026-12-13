@@ -7,10 +7,18 @@ compatibility_date = "2026-11-01"
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "LIMITS"
+class_name = "Limits"
+
 # SQLite-backed Durable Objects work on the Workers Free plan.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Limits"]
 
 [vars]
 # How long a new room waits for the other device, and how long a room can stay open.
@@ -18,3 +26,8 @@ WAIT_MINUTES = "15"
 MAX_HOURS = "6"
 HOST_SILENT_SECONDS = "150"
 AWAY_SECONDS = "180"
+# Per network address (IPv4 address or IPv6 /64): how many rooms it may open and
+# join within ATTEMPT_MINUTES. 0 turns a limit off.
+HOST_ATTEMPTS = "30"
+JOIN_ATTEMPTS = "20"
+ATTEMPT_MINUTES = "10"

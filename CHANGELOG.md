@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The room server now limits how often one network can open (30) and join (20) rooms in 10 minutes, so a script can no longer close everyone's waiting rooms by joining them all. Past the limit the website and the Android app say "Too many attempts from this network. Try again later."
+
 - Rooms no longer close with "The other device left the room" when someone opens their file picker or switches apps for a moment. The room waits up to 3 minutes for a device whose connection dropped, it reconnects by itself, and anything that was being sent carries on from where it stopped. The other device shows "Waiting for the other device…" meanwhile. If a direct device-to-device link drops, the website carries on through the room server.
 - Rooms no longer sit on "Connecting…". Reaching the room server now gives up after 15 seconds and tries again (three tries), the Android app tries IPv4 first so a network with broken IPv6 doesn't stall it, and the website shows "Opening a room…" while it gets a code. If the device that made a room has gone quiet (a phone whose page went to sleep), the room server tells the person joining straight away instead of leaving them waiting, and both apps say to keep the room open on screen until the other person joins.
 

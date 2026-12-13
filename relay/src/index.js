@@ -9,7 +9,12 @@
 // arrives, and the room is gone as soon as either device leaves.
 //
 // Each room is one Durable Object, keyed by its number. It uses the WebSocket
-// hibernation API, so a room that is waiting costs nothing.
+// hibernation API, so a room that is waiting costs nothing. A second kind of
+// Durable Object counts how often each network address opens and joins rooms.
+
+import { attemptsLeft, Limits } from './limits.js';
+
+export { Limits };
 
 const ROOM_RE = /^[1-9][0-9]{0,3}$/;
 const MAX_FRAME = 1024 * 1024;
@@ -36,6 +41,13 @@ export default {
     if (!ROOM_RE.test(room) || (role !== 'host' && role !== 'guest')) {
       return refuse('bad-request');
     }
+    // Opening and joining rooms is limited per network address, so a script
+    // can't walk through every room number. Coming back to a room needs its
+    // secret token, so that isn't counted.
+    if (!url.searchParams.get('resume')) {
+      const wait = await attemptsLeft(request, env, role);
+      if (wait > 0) return refuse('bad-request', { why: 'too-many', retry: wait });
+    }
     const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
     return stub.fetch(request);
   },
@@ -43,10 +55,10 @@ export default {
 
 // Browsers can't read the HTTP status of a refused WebSocket, so refusals are
 // sent as a message on an accepted socket that is then closed.
-function refuse(code) {
+function refuse(code, extra = {}) {
   const [client, server] = Object.values(new WebSocketPair());
   server.accept();
-  server.send(JSON.stringify({ t: 'error', code }));
+  server.send(JSON.stringify({ t: 'error', code, ...extra }));
   server.close(4000, code);
   return new Response(null, { status: 101, webSocket: client });
 }
