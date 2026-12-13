@@ -26,6 +26,7 @@ import java.io.BufferedOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -38,7 +39,10 @@ class OkHttpConnector : RelayConnector {
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
-        .dns { host -> Dns.SYSTEM.lookup(host).sortedBy { if (it is Inet4Address) 0 else 1 } }
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+        })
         .build()
 
     override fun open(url: String, events: RelayEvents): RelaySocket {

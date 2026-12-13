@@ -141,7 +141,9 @@ class RoomSessionTest {
         assertTrue(hostEnd == "wrong-code" || hostEnd == "peer-left", "host ended with $hostEnd")
         val third = Peer(url, relay)
         third.session.join(code)
-        assertEquals("no-room", third.closed.get(10, TimeUnit.SECONDS))
+        // "full" if the relay hasn't yet seen the host leave, "no-room" once it has.
+        val thirdEnd = third.closed.get(10, TimeUnit.SECONDS)
+        assertTrue(thirdEnd == "no-room" || thirdEnd == "full", "third ended with $thirdEnd")
     }
 
     @Test
