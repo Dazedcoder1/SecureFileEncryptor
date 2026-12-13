@@ -33,11 +33,15 @@ object Passwords {
 
     private val LOWER = Regex("[a-z]")
     private val UPPER = Regex("[A-Z]")
-    private val DIGIT = Regex("(?U)\\d")
-    private val SYMBOL = Regex("(?U)[^a-zA-Z0-9\\s]")
-    private val SPACE = Regex("(?U)\\s")
-    private val TRAILING = Regex("(?U)[\\d\\W_]+$")
-    private val CAP_WORD_SUFFIX = Regex("(?U)[A-Z][a-z]+[\\d\\W_]{1,4}")
+    // Python's Unicode classes spelled out, because Android's regex engine (ICU) has no (?U) flag.
+    // \d = decimal digits; \s = str.isspace(); [\d\W_] = anything but letters and non-decimal numbers.
+    private const val WS = "\\t\\n\\x{0B}\\f\\r\\x{1C}-\\x{1F}\\x{85}\\p{Z}"
+    private const val NOT_WORDY = "[^\\p{L}\\p{Nl}\\p{No}]"
+    private val DIGIT = Regex("\\p{Nd}")
+    private val SYMBOL = Regex("[^a-zA-Z0-9$WS]")
+    private val SPACE = Regex("[$WS]")
+    private val TRAILING = Regex("$NOT_WORDY+$")
+    private val CAP_WORD_SUFFIX = Regex("[A-Z][a-z]+$NOT_WORDY{1,4}")
 
     private fun codePoints(s: String): IntArray = s.codePoints().toArray()
 

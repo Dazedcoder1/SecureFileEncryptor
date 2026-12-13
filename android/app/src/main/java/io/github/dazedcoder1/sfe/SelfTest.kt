@@ -4,6 +4,7 @@ import io.github.dazedcoder1.sfe.core.DecryptSink
 import io.github.dazedcoder1.sfe.core.Engine
 import io.github.dazedcoder1.sfe.core.FolderItem
 import io.github.dazedcoder1.sfe.core.KdfParams
+import io.github.dazedcoder1.sfe.core.Passwords
 import io.github.dazedcoder1.sfe.core.Kdf
 import io.github.dazedcoder1.sfe.core.SecurityLevel
 import io.github.dazedcoder1.sfe.core.WrongPasswordException
@@ -57,6 +58,10 @@ object SelfTest {
         val b2 = enc2.toByteArray()
         Engine.decrypt(ByteArrayInputStream(b2), b2.size.toLong(), "d.sfep", "pw-for-folder-1", folderSink)
         check(files["a/b.txt"]?.toString() == "hello") { "folder round trip failed: ${files.keys}" }
+        // The password checks use regular expressions, which run on Android's own regex engine.
+        check(Passwords.policyIssues("Tr0ub4dor & 3 horses", "Tr0ub4dor & 3 horses").isEmpty()) { "strong password refused" }
+        check(Passwords.estimate("Password1!").strength.ordinal <= 1) { "weak password not flagged" }
+        check(Passwords.generate().length == 20)
         return "SFE_SELFTEST OK"
     }
 }
