@@ -40,6 +40,11 @@
       </aside>
 
       <main class="content">
+        <div class="update-note" id="update-note" role="status" hidden>
+          <span data-icon="sparkle"></span>
+          <div class="banner-text" id="update-text">A new version of this site is ready.</div>
+          <button class="btn small-btn" id="update-reload">Reload</button>
+        </div>
         <!-- Encrypt and Decrypt share one layout; main.js fills it per page. -->
         <section class="page" id="crypto-page">
           <header class="page-head">
@@ -251,7 +256,7 @@
           <div class="about">
             <div class="card">
               <h2><span data-icon="shield"></span>Your files stay on your device</h2>
-              <p>Encryption and decryption run inside this page. Files are never uploaded, and once it has loaded it works offline too. The one exception you choose yourself is Rooms, which sends files to another device through a room server, encrypted so the server can't read them.</p>
+              <p>Encryption and decryption run inside this page. Files are never uploaded. After your first visit the site is kept on this device, so it opens and works without an internet connection too. The one exception you choose yourself is Rooms, which sends files to another device through a room server, encrypted so the server can't read them.</p>
             </div>
             <div class="card">
               <h2><span data-icon="file-lock"></span>Works with the desktop app</h2>

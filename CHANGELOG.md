@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- The website now really works offline. After the first visit it keeps a copy of itself (a service worker), so it opens and encrypts or decrypts with no connection. A new version downloads in the background, and the site shows "A new version of this site is ready" with a *Reload* button instead of changing in the middle of your work. Room traffic is never stored.
 - Rooms no longer close with "The other device left the room" when someone opens their file picker or switches apps for a moment. The room waits up to 3 minutes for a device whose connection dropped, it reconnects by itself, and anything that was being sent carries on from where it stopped. The other device shows "Waiting for the other device…" meanwhile. If a direct device-to-device link drops, the website carries on through the room server.
 - Rooms no longer sit on "Connecting…". Reaching the room server now gives up after 15 seconds and tries again (three tries), the Android app tries IPv4 first so a network with broken IPv6 doesn't stall it, and the website shows "Opening a room…" while it gets a code. If the device that made a room has gone quiet (a phone whose page went to sleep), the room server tells the person joining straight away instead of leaving them waiting, and both apps say to keep the room open on screen until the other person joins.
 

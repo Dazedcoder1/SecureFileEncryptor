@@ -37,6 +37,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; nothing you encrypt is uploaded.
 
 - Folders you decrypt in the browser download as a `.zip`.
+- **Works offline.** After your first visit the site keeps a copy of itself, so it opens and encrypts or decrypts without a connection (Rooms still need one). When a new version is out, the site says so and switches when you press *Reload*.
 - **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
 - The desktop app is faster for very large files (several GB), because the browser keeps the result in memory until it is saved.
 

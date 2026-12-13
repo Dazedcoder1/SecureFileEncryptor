@@ -3,6 +3,7 @@ import { hydrateIcons, icon, setIcon } from './icons.js';
 import { estimate, generate, policyIssues } from './core/passwords.js';
 import { safeFilename } from './core/names.js';
 import { initRooms, roomsActive, showRooms } from './rooms/ui.js';
+import { keepOfflineCopy } from './offline/register.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -565,6 +566,20 @@ async function run() {
   }
 }
 
+// ------------------------------------------------------------------ offline copy
+// The site keeps a copy of itself so it works without a connection. When a newer
+// version has been downloaded, offer to switch, but never in the middle of work.
+function offerUpdate(apply) {
+  $('update-note').hidden = false;
+  $('update-reload').onclick = () => {
+    if (running || roomsActive()) {
+      $('update-text').textContent = 'A new version is ready. Finish what you are doing, then press Reload.';
+      return;
+    }
+    apply();
+  };
+}
+
 function cancel() {
   if (!running) return;
   running.cancelled = true;
@@ -638,6 +653,7 @@ function init() {
   $('cancel').addEventListener('click', cancel);
   window.addEventListener('beforeunload', (e) => { if (running || roomsActive()) { e.preventDefault(); e.returnValue = ''; } });
   initRooms({ human, plural, saveBlob, el });
+  if (import.meta.env.PROD) keepOfflineCopy({ onUpdate: offerUpdate });
 
   showPage(location.hash.slice(1) || 'encrypt');
 }

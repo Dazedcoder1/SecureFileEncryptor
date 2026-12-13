@@ -17,6 +17,7 @@ Please report security issues privately through GitHub's **Report a vulnerabilit
 | A crafted `.sfep` file attacks the app | Header values (password-hashing cost, segment size, metadata size) are range-checked before any work is done; folder archives are extracted with Python's `data` filter, so no absolute paths, `..`, links or device files can escape the target folder; decrypted names are sanitised |
 | A crash or cancel leaves half-written output | Output goes to a temporary file beside the target and is renamed into place only after the last segment is authenticated |
 | Someone on the network, or the room server, reads files sent in a room | Rooms agree a key from the room code with SPAKE2 (RFC 9382) and encrypt every message with AES-256-GCM, so the server only passes on ciphertext. The server gets at most one guess at a code per room (1 in 65,536), and a wrong guess closes the room for both people with a message saying so. Details in [docs/ROOMS.md](docs/ROOMS.md) |
+| The website changes under you while you work | The site keeps a copy of itself in the browser and runs from that copy, also offline. A new version is downloaded in the background and used only after you press *Reload*. The copy holds the site's own files only; nothing you encrypt or decrypt and no room traffic is ever stored in it |
 | The app itself leaks what you encrypted | Passwords are never written to disk or logs. The activity list is off by default and, when on, stores only time, action, file name, size and result |
 
 ## Limits
