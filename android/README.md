@@ -29,6 +29,10 @@ The Android app encrypts and decrypts files and whole folders with a password, o
 
 Builds use the room server in the `SFE_RELAY_URL` environment variable. In CI that comes from the `SFE_RELAY_URL` repository variable, or else from the relay the *Room relay* workflow put on Cloudflare (see [relay/README.md](../relay/README.md)). Without one, the Rooms tab asks for a server address in Settings.
 
+## Version
+
+`versionName` is the repo's `VERSION` file, or the release tag on release builds (see the main README). `versionCode` follows it: MAJOR×10000 + MINOR×100 + PATCH, so 2.1.0 is 20100. Earlier APKs used the CI run number (26 at most), so every new version counts as newer.
+
 ## Signing
 
 Release APKs are signed with a key from these repository secrets, when present:

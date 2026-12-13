@@ -172,7 +172,6 @@ jobs:
         run: echo "url=$(bash ../relay/scripts/address.sh)" >> "$GITHUB_OUTPUT"
       - name: Build
         env:
-          SFE_VERSION_CODE: ${{ github.run_number }}
           SFE_KEYSTORE_PASSWORD: ${{ secrets.SFE_KEYSTORE_PASSWORD }}
           SFE_KEY_ALIAS: ${{ steps.sign.outputs.alias || secrets.SFE_KEY_ALIAS }}
           SFE_KEY_PASSWORD: ${{ steps.sign.outputs.keypass_from_store == 'true' && secrets.SFE_KEYSTORE_PASSWORD || secrets.SFE_KEY_PASSWORD }}
@@ -183,6 +182,16 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/SecureFileEncryptor-Android.apk"
           "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$RUNNER_TEMP/SecureFileEncryptor-Android.apk" | head -3 || true
           ls -l "$RUNNER_TEMP/SecureFileEncryptor-Android.apk"
+      - name: Check the APK's version
+        working-directory: .
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          badge=$("$aapt2" dump badging "$RUNNER_TEMP/SecureFileEncryptor-Android.apk" | sed -n 1p)
+          echo "$badge"
+          want_name=$(cat VERSION)
+          want_code=$(python3 scripts/version.py code)
+          echo "$badge" | grep -q "versionCode='$want_code' versionName='$want_name'" || {
+            echo "::error::The APK should be version $want_name (code $want_code)."; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: SecureFileEncryptor-Android
