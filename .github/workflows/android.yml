@@ -86,11 +86,15 @@ jobs:
           KEY_ALIAS: ${{ secrets.SFE_KEY_ALIAS }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            # Tolerate line breaks, spaces and Windows line endings from copying.
-            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks" || {
-              echo "::error::The SFE_KEYSTORE_BASE64 secret isn't valid base64. Copy release.jks as text again and replace the secret."
+            # Tolerate line breaks, spaces, Windows line endings and certutil-style
+            # "-----BEGIN/END-----" lines from copying.
+            clean=$(printf '%s' "$KEYSTORE_BASE64" | tr -d '\r' | grep -v '^-----' | tr -d ' \n\t')
+            if ! printf '%s' "$clean" | base64 -d > "$RUNNER_TEMP/release.jks" 2>/dev/null; then
+              # Say what's wrong without printing any of the secret itself.
+              odd=$(printf '%s' "$clean" | tr -d 'A-Za-z0-9+/=' | fold -w1 | sort -u | tr -d '\n' | head -c 20)
+              echo "::error::The SFE_KEYSTORE_BASE64 secret isn't valid base64 (${#clean} characters; unexpected characters: '${odd:-none, so it may be cut short}'). Copy release.jks as text again and replace the secret."
               exit 1
-            }
+            fi
             if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "${KEY_ALIAS:-sfe}" > /dev/null 2>&1; then
               echo "::error::The keystore doesn't open with SFE_KEYSTORE_PASSWORD, or has no key named by SFE_KEY_ALIAS. Check those two secrets."
               exit 1
