@@ -25,13 +25,16 @@ from sfe.gui import icons, theme
 from sfe.gui import widgets as w
 from sfe.gui.pages.activity_page import ActivityPage
 from sfe.gui.pages.crypto_page import CryptoPage, is_encrypted
+from sfe.gui.pages.keys_page import KeysPage
 from sfe.gui.pages.settings_page import SettingsPage
 from sfe.storage.history import History, HistoryError
+from sfe.storage.keyring import Keyring
 from sfe.storage.settings import SettingsStore
 
 logger = logging.getLogger(__name__)
 
-PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_ACTIVITY, PAGE_SETTINGS = range(4)
+PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_KEYS, PAGE_ACTIVITY, PAGE_SETTINGS = range(5)
+_NAV = (("Encrypt", "lock"), ("Decrypt", "unlock"), ("Keys", "key"), ("Activity", "clock"), ("Settings", "settings"))
 
 
 class MainWindow(QMainWindow):
@@ -59,17 +62,21 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
 
-        self.encrypt_page = CryptoPage(jobs.ENCRYPT, settings)
-        self.decrypt_page = CryptoPage(jobs.DECRYPT, settings)
+        self.keyring = Keyring(data_dir)
+        self.encrypt_page = CryptoPage(jobs.ENCRYPT, settings, self.keyring)
+        self.decrypt_page = CryptoPage(jobs.DECRYPT, settings, self.keyring)
+        self.keys_page = KeysPage(settings, self.keyring)
         self.activity_page = ActivityPage(settings, self.history)
         self.settings_page = SettingsPage(settings)
-        for page in (self.encrypt_page, self.decrypt_page, self.activity_page, self.settings_page):
+        for page in (self.encrypt_page, self.decrypt_page, self.keys_page, self.activity_page, self.settings_page):
             self.stack.addWidget(page)
 
         for page in (self.encrypt_page, self.decrypt_page):
             page.drop.paths_dropped.connect(self.route_paths)
             page.busy_changed.connect(self._busy_changed)
             page.batch_finished.connect(self._record)
+            page.manage_keys.connect(lambda: self.go(PAGE_KEYS))
+            self.keys_page.keys_changed.connect(page.reload_keys)
         self.activity_page.open_settings.connect(lambda: self.go(PAGE_SETTINGS))
         self.settings_page.theme_changed.connect(self.apply_theme)
         self.settings_page.settings_changed.connect(self._settings_changed)
@@ -103,9 +110,7 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
         self._nav_buttons: list[QPushButton] = []
-        for index, (text, _icon_name) in enumerate(
-            (("Encrypt", "lock"), ("Decrypt", "unlock"), ("Activity", "clock"), ("Settings", "settings"))
-        ):
+        for index, (text, _icon_name) in enumerate(_NAV):
             btn = QPushButton(f"  {text}")
             btn.setObjectName("NavButton")
             btn.setCheckable(True)
@@ -129,8 +134,7 @@ class MainWindow(QMainWindow):
         return side
 
     def _retint_nav(self, p: theme.Palette) -> None:
-        names = ("lock", "unlock", "clock", "settings")
-        for btn, name in zip(self._nav_buttons, names, strict=False):
+        for btn, (_text, name) in zip(self._nav_buttons, _NAV, strict=False):
             btn.setIcon(icons.icon(name, p.accent if btn.isChecked() else p.muted, 20))
 
     def _retint_theme_btn(self, p: theme.Palette) -> None:
@@ -221,6 +225,7 @@ class MainWindow(QMainWindow):
     def _busy_changed(self, _busy: bool) -> None:
         busy = self.encrypt_page.is_busy() or self.decrypt_page.is_busy()
         self.settings_page.setEnabled(not busy)
+        self.keys_page.setEnabled(not busy)
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if self.encrypt_page.is_busy() or self.decrypt_page.is_busy():

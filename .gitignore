@@ -33,3 +33,4 @@ settings.json
 # OS
 Thumbs.db
 .DS_Store
+!tests/data/*.sfep

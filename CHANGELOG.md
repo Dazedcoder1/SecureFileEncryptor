@@ -4,7 +4,16 @@
 
 ### New
 
+- **Share files without sharing a password.** Create a key pair on the new *Keys* page (or `sfe keys new`), send people your public key, and encrypt files and folders for one or more of them with *Lock with: Public key* (or `sfe encrypt --to NAME`). Each person opens the file with their own private key and passphrase.
+- Keys are post-quantum: ML-KEM-768 (FIPS 203, the standard form of CRYSTALS-Kyber) combined with X25519 as X-Wing, so a file stays safe unless both are broken. These files use the new format version 3; see `docs/FORMAT.md`.
+- Private keys are stored encrypted with a passphrase (Argon2id) and can be backed up as `.sfekey` files. Public keys are short text you can paste into an email, with a fingerprint to check over the phone.
+- `sfe keys list | new | export | backup | import | delete`, `sfe encrypt --to`, `sfe decrypt --key`.
 - Web version at https://dazedcoder1.github.io/SecureFileEncryptor/: encrypt and decrypt files and folders in the browser, on computers and phones, with nothing uploaded. It reads and writes the same `.sfep` files as the desktop app, including version 1 files.
+
+### Changed
+
+- Needs `cryptography` 48 or later.
+- Password-locked files are unchanged (format version 2), and every older file still opens. The web app opens password files only for now.
 
 ## 2.0.0
 

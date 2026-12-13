@@ -126,7 +126,7 @@ class SettingsPage(QScrollArea):
         # About
         card = self._card(root, "ABOUT")
         card.body.addWidget(w.label(f"{APP_NAME} {__version__}"))
-        card.body.addWidget(w.label("AES-256-GCM · Argon2id · file format v2", "Small"))
+        card.body.addWidget(w.label("AES-256-GCM · Argon2id · ML-KEM-768 + X25519 · file format v2 and v3", "Small"))
         link = w.icon_button("Project page", "open", "Ghost", role="accent")
         link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(HOMEPAGE)))
         card.body.addWidget(link, 0, Qt.AlignLeft)

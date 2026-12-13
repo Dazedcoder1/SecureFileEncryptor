@@ -12,6 +12,8 @@ Please report security issues privately through GitHub's **Report a vulnerabilit
 | Someone reads the encrypted file to learn about its contents | The original name, size, timestamps and folder structure are inside the encryption. Nothing derived from the plaintext (no hash, no name) is stored in the clear. With *Hide file names* the output file name is random too |
 | The file is changed, cut short, or its pieces reordered | AES-256-GCM authenticates every 1 MiB segment; segment numbers and a "last segment" flag are bound into each nonce, and the whole header is authenticated with every segment (STREAM construction) |
 | A wrong password silently produces garbage | A key commitment stored in the header tells a wrong password apart from a damaged file, before any data is decrypted |
+| Someone records encrypted files today and decrypts them later with a quantum computer | Files shared with public keys use ML-KEM-768 (FIPS 203) together with X25519 (the X-Wing hybrid), so breaking them needs both an attack on ML-KEM and an attack on X25519. Password files use only symmetric cryptography, which quantum computers are not known to break |
+| Someone steals a private key file | The key file is encrypted with its passphrase using Argon2id and AES-256-GCM, so it is only as useful to a thief as the passphrase is weak |
 | A crafted `.sfep` file attacks the app | Header values (password-hashing cost, segment size, metadata size) are range-checked before any work is done; folder archives are extracted with Python's `data` filter, so no absolute paths, `..`, links or device files can escape the target folder; decrypted names are sanitised |
 | A crash or cancel leaves half-written output | Output goes to a temporary file beside the target and is renamed into place only after the last segment is authenticated |
 | The app itself leaks what you encrypted | Passwords are never written to disk or logs. The activity list is off by default and, when on, stores only time, action, file name, size and result |
@@ -25,7 +27,10 @@ These are outside what any file-encryption app can promise:
 - **The original stays where it was.** Encrypting makes a copy; the app does not delete the original. Secure deletion is unreliable on SSDs and journaling file systems, so use full-disk encryption if originals must not be recoverable.
 - **A compromised computer is game over.** Malware or someone with access to your unlocked machine can capture the password as you type it or read files after decryption.
 - **Memory.** Python cannot reliably wipe secrets from memory; a password and keys may stay in RAM until the process exits.
-- **What is visible:** that a file is a `.sfep` file, its approximate size (to the nearest segment), and the password-hashing settings.
+- **Public keys must be checked.** The app cannot know that a public key really belongs to the person it is named after. Compare fingerprints with them by phone or in person before you encrypt anything sensitive for them.
+- **Files do not say who sent them.** Anyone who has your public key can encrypt a file for you, and the app does not sign files, so a file you can open is not proof of who made it. Everyone a file was encrypted for gets exactly the same contents.
+- **A lost private key cannot be recovered.** Back it up; files encrypted only for that key are gone without it.
+- **What is visible:** that a file is a `.sfep` file, its approximate size (to the nearest segment), and either the password-hashing settings or how many people it was encrypted for (never who).
 
 ## Cryptography used
 
@@ -33,6 +38,7 @@ All primitives come from the [`cryptography`](https://cryptography.io) library (
 
 - AES-256-GCM, 96-bit nonces, 128-bit tags
 - Argon2id (RFC 9106), or scrypt when the installed OpenSSL lacks Argon2id
+- ML-KEM-768 (FIPS 203) and X25519 (RFC 7748), combined as X-Wing (draft-connolly-cfrg-xwing-kem); only the short X-Wing combiner is written in the app, and it is tested against the draft's published test vectors
 - HKDF-SHA256 for key separation and key commitment
 - STREAM online authenticated encryption (Hoang, Reyhanitabar, Rogaway, Vizár, 2015)
 

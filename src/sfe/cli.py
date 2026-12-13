@@ -1,4 +1,4 @@
-"""Command-line interface: ``sfe encrypt|decrypt|info``.
+"""Command-line interface: ``sfe encrypt|decrypt|info|keys``.
 
 Examples::
 
@@ -7,6 +7,12 @@ Examples::
     sfe decrypt report.pdf.sfep -o ~/Downloads
     echo "$PW" | sfe decrypt --password-stdin backup.sfep
     sfe info backup.sfep
+
+    sfe keys new "Alice laptop"               # post-quantum key pair
+    sfe keys export "Alice laptop" > alice.sfepub
+    sfe keys import bob.sfepub
+    sfe encrypt --to bob --to me report.pdf   # no password: Bob's or your key opens it
+    sfe decrypt report.pdf.sfep               # asks for your key's passphrase
 """
 
 from __future__ import annotations
@@ -17,9 +23,10 @@ import sys
 from pathlib import Path
 
 from sfe import APP_NAME, __version__
-from sfe.core import engine, jobs, passwords
-from sfe.core.errors import CryptoError
+from sfe.core import engine, jobs, keys, passwords
+from sfe.core.errors import CryptoError, InvalidKeyError
 from sfe.core.kdf import SecurityLevel, default_params
+from sfe.storage.keyring import Keyring
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
 
@@ -32,18 +39,79 @@ def _human(n: float) -> str:
     return f"{n:.1f} TB"
 
 
-def _read_password(args, confirm: bool) -> str:
-    if args.password_stdin:
+def _read_password(args, confirm: bool, prompt: str = "Password: ", what: str = "password") -> str:
+    if getattr(args, "password_stdin", False):
         pw = sys.stdin.readline().rstrip("\r\n")
     else:
-        pw = getpass.getpass("Password: ")
+        pw = getpass.getpass(prompt)
         if confirm:
-            again = getpass.getpass("Repeat password: ")
+            again = getpass.getpass(f"Repeat {what}: ")
             if again != pw:
-                raise SystemExit(_fail("The passwords don't match.", EXIT_USAGE))
+                raise SystemExit(_fail(f"The {what}s don't match.", EXIT_USAGE))
     if not pw:
-        raise SystemExit(_fail("The password is empty.", EXIT_USAGE))
+        raise SystemExit(_fail(f"The {what} is empty.", EXIT_USAGE))
     return pw
+
+
+def _resolve_recipient(ring: Keyring, value: str) -> keys.PublicKey:
+    """A recipient is a public key file, or the name or fingerprint of a saved key ("me" = your keys)."""
+    path = Path(value)
+    if path.is_file():
+        data = path.read_bytes()
+        if keys.is_private_key_file(data):
+            return keys.read_key_file_info(data).public
+        return keys.PublicKey.from_text(data.decode("utf-8", errors="replace"))
+    found = ring.find_contact(value) or ring.find_mine(value)
+    if found is None:
+        raise InvalidKeyError(f"No saved key or key file called \u201c{value}\u201d. See 'sfe keys list'.")
+    return found.public
+
+
+def _recipients(args) -> tuple[keys.PublicKey, ...]:
+    ring = Keyring()
+    out: list[keys.PublicKey] = []
+    for value in args.to:
+        if value.lower() == "me":
+            mine = ring.my_keys()
+            if not mine:
+                raise InvalidKeyError("You have no key yet. Create one with 'sfe keys new NAME'.")
+            out += [k.public for k in mine]
+        else:
+            out.append(_resolve_recipient(ring, value))
+    return tuple(out)
+
+
+def _identity_loader(args):
+    """Unlock your key(s) the first time a public-key file needs them."""
+    ring = Keyring()
+
+    def load() -> list[keys.PrivateKey]:
+        if args.key:
+            path = Path(args.key)
+            if path.is_file():
+                candidates = [(path.name, path.read_bytes())]
+            else:
+                found = ring.find_mine(args.key)
+                if found is None:
+                    raise InvalidKeyError(f"You have no key called \u201c{args.key}\u201d. See 'sfe keys list'.")
+                candidates = [(found.name, found.path.read_bytes())]
+        else:
+            candidates = [(k.name, k.path.read_bytes()) for k in ring.my_keys()]
+            if not candidates:
+                raise InvalidKeyError(
+                    "This file was encrypted for a public key, and you have no key here. "
+                    "Import your key with 'sfe keys import FILE'."
+                )
+        unlocked = []
+        for name, data in candidates:
+            fingerprint = keys.read_key_file_info(data).public.fingerprint
+            phrase = _read_password(
+                args, False, f"Passphrase for key \u201c{name}\u201d ({fingerprint}): ", "passphrase"
+            )
+            unlocked.append(keys.unlock(data, passwords.to_bytes(phrase)))
+        return unlocked
+
+    return jobs.unlock_once(load)
 
 
 def _fail(message: str, code: int = EXIT_FAILED) -> int:
@@ -80,17 +148,34 @@ def _run(mode: str, args) -> int:
     if args.output:
         args.output.mkdir(parents=True, exist_ok=True)
 
-    pw = _read_password(args, confirm=(mode == jobs.ENCRYPT and not args.password_stdin))
-    if mode == jobs.ENCRYPT and not args.allow_weak:
-        issues = passwords.policy_issues(pw)
-        if issues:
-            return _fail(" ".join(issues) + " Use --allow-weak to override.", EXIT_USAGE)
+    recipients: tuple[keys.PublicKey, ...] = ()
+    identities = None
+    pw = ""
+    try:
+        if mode == jobs.ENCRYPT and args.to:
+            recipients = _recipients(args)
+        elif mode == jobs.DECRYPT:
+            modes = {engine.file_mode(p) for p in paths}
+            if engine.MODE_PUBLIC_KEY in modes:
+                identities = _identity_loader(args)
+            if modes - {engine.MODE_PUBLIC_KEY}:
+                pw = _read_password(args, confirm=False)
+        else:
+            pw = _read_password(args, confirm=not args.password_stdin)
+            if not args.allow_weak:
+                issues = passwords.policy_issues(pw)
+                if issues:
+                    return _fail(" ".join(issues) + " Use --allow-weak to override.", EXIT_USAGE)
+    except (CryptoError, OSError) as exc:
+        return _fail(jobs.friendly_error(exc), EXIT_USAGE)
 
     options = jobs.BatchOptions(
         output_dir=args.output,
         overwrite=args.force,
         hide_names=getattr(args, "hide_names", False),
         params=default_params(SecurityLevel.HIGH if getattr(args, "strong", False) else SecurityLevel.STANDARD),
+        recipients=recipients,
+        identities=identities,
     )
     bar = _Bar(not args.quiet)
 
@@ -123,12 +208,136 @@ def _info(args) -> int:
             code = EXIT_FAILED
             continue
         print(f"{p}\n  format   v{info.format_version}{' (legacy)' if info.format_version == 1 else ''}")
-        print(f"  cipher   AES-256-GCM\n  kdf      {info.kdf}\n  size     {_human(info.size_bytes)}")
+        if info.mode == engine.MODE_PUBLIC_KEY:
+            n = info.recipients
+            print(f"  lock     public key, {n} recipient{'s' if n != 1 else ''}\n  kem      {info.kdf}")
+            print(f"  cipher   AES-256-GCM\n  size     {_human(info.size_bytes)}")
+        else:
+            print(
+                f"  lock     password\n  cipher   AES-256-GCM\n  kdf      {info.kdf}\n  size     {_human(info.size_bytes)}"
+            )
     return code
 
 
+# ----------------------------------------------------------------------- keys
+def _keys(args) -> int:
+    ring = Keyring()
+    try:
+        return _KEY_COMMANDS[args.keys_command](ring, args)
+    except (CryptoError, OSError, UnicodeDecodeError) as exc:
+        return _fail(jobs.friendly_error(exc) if not isinstance(exc, UnicodeDecodeError) else "This file is not a key.")
+
+
+def _keys_list(ring: Keyring, _args) -> int:
+    mine, contacts = ring.my_keys(), ring.contacts()
+    print("Your keys" + ("" if mine else ": none yet. Create one with 'sfe keys new NAME'."))
+    for k in mine:
+        print(f"  {k.name:<28} {k.fingerprint}")
+    print("Contacts" + ("" if contacts else ": none yet. Add one with 'sfe keys import FILE'."))
+    for c in contacts:
+        print(f"  {c.name:<28} {c.fingerprint}")
+    return EXIT_OK
+
+
+def _keys_new(ring: Keyring, args) -> int:
+    name = keys.clean_name(args.name)
+    if not name:
+        return _fail("Give the key a name, for example your name and device.", EXIT_USAGE)
+    phrase = _read_password(args, not args.password_stdin, "Passphrase for the new key: ", "passphrase")
+    if not args.allow_weak:
+        issues = passwords.policy_issues(phrase)
+        if issues:
+            return _fail(" ".join(issues) + " Use --allow-weak to override.", EXIT_USAGE)
+    level = SecurityLevel.HIGH if args.strong else SecurityLevel.STANDARD
+    key = ring.create(name, passwords.to_bytes(phrase), default_params(level))
+    print(f"Created \u201c{key.name}\u201d  {key.fingerprint}")
+    print("Share it with: sfe keys export " + (f'"{key.name}"' if " " in key.name else key.name))
+    print("There is no way to recover a forgotten passphrase. Back up the key with 'sfe keys backup'.")
+    return EXIT_OK
+
+
+def _find_any(ring: Keyring, query: str):
+    found = ring.find_mine(query) or ring.find_contact(query)
+    if found is None:
+        raise InvalidKeyError(f"No saved key called \u201c{query}\u201d. See 'sfe keys list'.")
+    return found
+
+
+def _keys_export(ring: Keyring, args) -> int:
+    text = _find_any(ring, args.name).public.to_text()
+    if args.output:
+        args.output.write_text(text, encoding="utf-8")
+        print(f"Saved the public key to {args.output}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    return EXIT_OK
+
+
+def _keys_backup(ring: Keyring, args) -> int:
+    key = ring.find_mine(args.name)
+    if key is None:
+        return _fail(f"You have no key called \u201c{args.name}\u201d.")
+    if args.output.exists() and not args.force:
+        return _fail(f"{args.output} already exists. Use --force to replace it.", EXIT_USAGE)
+    args.output.write_bytes(key.path.read_bytes())
+    print(f"Saved an encrypted copy of \u201c{key.name}\u201d to {args.output}. It opens only with its passphrase.")
+    return EXIT_OK
+
+
+def _keys_import(ring: Keyring, args) -> int:
+    code = EXIT_OK
+    for p in args.files:
+        try:
+            if str(p) == "-":
+                item = ring.add_contact(sys.stdin.read(), args.name)
+            else:
+                data = Path(p).read_bytes()
+                item = (
+                    ring.import_private(data)
+                    if keys.is_private_key_file(data)
+                    else ring.add_contact(data.decode("utf-8"), args.name)
+                )
+        except (CryptoError, OSError, UnicodeDecodeError) as exc:
+            print(
+                f"{p}: {jobs.friendly_error(exc) if not isinstance(exc, UnicodeDecodeError) else 'not a key'}",
+                file=sys.stderr,
+            )
+            code = EXIT_FAILED
+            continue
+        kind = "your key" if hasattr(item, "info") else "contact"
+        print(f"Added {kind} \u201c{item.name}\u201d  {item.fingerprint}")
+    return code
+
+
+def _keys_delete(ring: Keyring, args) -> int:
+    item = _find_any(ring, args.name)
+    mine = hasattr(item, "info")
+    if not args.yes:
+        what = "your private key" if mine else "the contact"
+        return _fail(
+            f"This deletes {what} \u201c{item.name}\u201d ({item.fingerprint}). Add --yes to confirm."
+            + (" Files encrypted for it can never be opened again without a backup." if mine else ""),
+            EXIT_USAGE,
+        )
+    (ring.delete_mine if mine else ring.remove_contact)(item.id)
+    print(f"Deleted \u201c{item.name}\u201d.")
+    return EXIT_OK
+
+
+_KEY_COMMANDS = {
+    "list": _keys_list,
+    "new": _keys_new,
+    "export": _keys_export,
+    "backup": _keys_backup,
+    "import": _keys_import,
+    "delete": _keys_delete,
+}
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sfe", description=f"{APP_NAME}: encrypt files and folders with a password.")
+    parser = argparse.ArgumentParser(
+        prog="sfe", description=f"{APP_NAME}: encrypt files and folders with a password or a post-quantum public key."
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -137,19 +346,54 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("-o", "--output", type=Path, help="output folder (default: next to each input)")
         p.add_argument("-f", "--force", action="store_true", help="replace existing files instead of renaming")
         p.add_argument("-q", "--quiet", action="store_true", help="only print errors")
-        p.add_argument("--password-stdin", action="store_true", help="read the password from the first line of stdin")
+        p.add_argument(
+            "--password-stdin",
+            action="store_true",
+            help="read the password from stdin (and key passphrases, one per line, after it)",
+        )
 
     enc = sub.add_parser("encrypt", help="encrypt files or folders (folders become one .sfep file)")
     common(enc)
+    enc.add_argument(
+        "--to",
+        action="append",
+        default=[],
+        metavar="KEY",
+        help="encrypt for a public key instead of a password: a saved key's name or fingerprint, "
+        "a .sfepub file, or 'me' for your own keys (repeat for several people)",
+    )
     enc.add_argument("--hide-names", action="store_true", help="give output files random names")
     enc.add_argument("--strong", action="store_true", help="slower, more memory-hard key derivation (256 MiB)")
     enc.add_argument("--allow-weak", action="store_true", help="accept a password the strength check rejects")
 
     dec = sub.add_parser("decrypt", help="decrypt .sfep files")
     common(dec)
+    dec.add_argument("--key", help="for public-key files: which of your keys to use (default: try them all)")
 
     info = sub.add_parser("info", help="show how a .sfep file was encrypted (no password needed)")
     info.add_argument("paths", nargs="+")
+
+    kp = sub.add_parser("keys", help="post-quantum key pairs for sharing files without a password")
+    ksub = kp.add_subparsers(dest="keys_command", required=True)
+    ksub.add_parser("list", help="show your keys and contacts")
+    k = ksub.add_parser("new", help="create a key pair (ML-KEM-768 + X25519)")
+    k.add_argument("name", help="a name people will recognise, e.g. 'Alice laptop'")
+    k.add_argument("--strong", action="store_true", help="slower, more memory-hard passphrase protection")
+    k.add_argument("--allow-weak", action="store_true", help="accept a passphrase the strength check rejects")
+    k.add_argument("--password-stdin", action="store_true", help="read the passphrase from stdin")
+    k = ksub.add_parser("export", help="print a public key to share (yours or a contact's)")
+    k.add_argument("name")
+    k.add_argument("-o", "--output", type=Path, help="save to a file instead of printing")
+    k = ksub.add_parser("backup", help="save an encrypted copy of one of your private keys")
+    k.add_argument("name")
+    k.add_argument("-o", "--output", type=Path, required=True)
+    k.add_argument("-f", "--force", action="store_true", help="replace an existing file")
+    k = ksub.add_parser("import", help="add public keys (contacts) or .sfekey backups ('-' reads stdin)")
+    k.add_argument("files", nargs="+")
+    k.add_argument("--name", help="name for an imported public key (overrides the one in the file)")
+    k = ksub.add_parser("delete", help="delete one of your keys or a contact")
+    k.add_argument("name")
+    k.add_argument("--yes", action="store_true", help="confirm")
 
     gui = sub.add_parser("gui", help="open the desktop app")
     gui.add_argument("paths", nargs="*")
@@ -160,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "info":
         return _info(args)
+    if args.command == "keys":
+        return _keys(args)
     if args.command == "gui":
         from sfe.gui.app import main as gui_main
 

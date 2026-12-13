@@ -11,6 +11,7 @@ from pathlib import Path
 from sfe.core import engine
 from sfe.core.errors import CryptoError, OperationCancelledError
 from sfe.core.kdf import KdfParams
+from sfe.core.keys import PrivateKey, PublicKey
 from sfe.core.paths import encrypted_name, resolve_target
 
 ENCRYPT = "encrypt"
@@ -23,6 +24,26 @@ class BatchOptions:
     overwrite: bool = False  # False: "name (1).ext" instead of replacing
     hide_names: bool = False  # encrypt only: random output names
     params: KdfParams | None = None  # encrypt only: KDF cost
+    recipients: tuple[PublicKey, ...] = ()  # encrypt only: public keys instead of a password
+    identities: engine.Identities | None = None  # decrypt only: private keys for public-key files
+
+
+def unlock_once(load: Callable[[], list[PrivateKey]]) -> Callable[[], list[PrivateKey]]:
+    """Wrap a key loader so it runs at most once (a wrong passphrase is reported for every file, asked once)."""
+    state: dict[str, object] = {}
+
+    def run() -> list[PrivateKey]:
+        if "error" in state:
+            raise state["error"]  # type: ignore[misc]
+        if "keys" not in state:
+            try:
+                state["keys"] = load()
+            except CryptoError as exc:
+                state["error"] = exc
+                raise
+        return state["keys"]  # type: ignore[return-value]
+
+    return run
 
 
 @dataclass(frozen=True)
@@ -109,7 +130,11 @@ def run_batch(
     on_item: Callable[[ItemOutcome], None] | None = None,
     is_cancelled: Callable[[], bool] = lambda: False,
 ) -> BatchSummary:
-    """Encrypt or decrypt every path. One failure never stops the batch."""
+    """Encrypt or decrypt every path. One failure never stops the batch.
+
+    ``password`` may be empty when encrypting to ``options.recipients`` or
+    when every file to decrypt is a public-key file.
+    """
     if mode not in (ENCRYPT, DECRYPT):
         raise ValueError(mode)
     items = dedupe(paths)
@@ -159,13 +184,24 @@ def _run_one(mode, source: Path, password: bytes, options: BatchOptions, progres
     if mode == ENCRYPT:
         target = resolve_target(out_dir / encrypted_name(source, options.hide_names), options.overwrite)
         fn = engine.encrypt_folder if source.is_dir() else engine.encrypt_file
-        result = fn(source, target, password, params=options.params, progress=progress, cancel=cancel)
+        if options.recipients:
+            result = fn(source, target, recipients=options.recipients, progress=progress, cancel=cancel)
+        else:
+            result = fn(source, target, password, params=options.params, progress=progress, cancel=cancel)
         return ItemOutcome(source, True, result.destination, result.kind, result.size_bytes)
     if source.is_dir():
         raise CryptoError("Pick the encrypted .sfep file, not a folder.")
     if not engine.is_encrypted_file(source):
         raise CryptoError("This is not a file encrypted by Secure File Encryptor.")
-    result = engine.decrypt(source, out_dir, password, overwrite=options.overwrite, progress=progress, cancel=cancel)
+    result = engine.decrypt(
+        source,
+        out_dir,
+        password or None,
+        identities=options.identities,
+        overwrite=options.overwrite,
+        progress=progress,
+        cancel=cancel,
+    )
     return ItemOutcome(
         source, True, result.destination, result.kind, result.size_bytes, legacy_format=result.format_version == 1
     )

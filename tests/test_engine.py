@@ -291,7 +291,7 @@ def craft(tmp_path, fast_params, password, meta: dict, payload: bytes = b"data")
     def body(writer):
         writer.write(payload)
 
-    engine._encrypt(enc, password, fast_params, CHUNK, meta, body, len(payload), None, None)
+    engine._encrypt(enc, password, None, fast_params, CHUNK, meta, body, len(payload), None, None)
     return enc
 
 

@@ -31,3 +31,15 @@ class OperationCancelledError(CryptoError):
 
 class KdfUnavailableError(CryptoError):
     """The key-derivation function a file needs is not available here."""
+
+
+class InvalidKeyError(CryptoError):
+    """A public or private key is malformed, damaged or of an unknown kind."""
+
+
+class NotARecipientError(CryptoError):
+    """The file was encrypted to public keys, and none of them is yours."""
+
+
+class WrongModeError(CryptoError):
+    """A password was given for a public-key file, or a key for a password file."""

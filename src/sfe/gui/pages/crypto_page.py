@@ -7,6 +7,8 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -17,16 +19,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sfe.core import engine, jobs, passwords
+from sfe.core import engine, jobs, passwords, pq
 from sfe.core.kdf import SecurityLevel, default_params
 from sfe.gui import widgets as w
 from sfe.gui import worker as bg
-from sfe.storage.settings import SettingsStore
+from sfe.storage.keyring import Keyring
+from sfe.storage.settings import LOCK_PASSWORD, LOCK_PUBLIC_KEY, SettingsStore
 
 _TEXT = {
     jobs.ENCRYPT: dict(
         title="Encrypt",
-        subtitle="Lock files and folders with a password. Only someone with the password can open them.",
+        subtitle="Lock files and folders with a password, or for someone's public key. "
+        "Only the password, or the matching private key, opens them.",
         drop_title="Drop files or folders to encrypt",
         drop_sub="Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included.",
         drop_icon="lock",
@@ -36,7 +40,7 @@ _TEXT = {
     ),
     jobs.DECRYPT: dict(
         title="Decrypt",
-        subtitle="Open .sfep files with the password they were encrypted with.",
+        subtitle="Open .sfep files with their password, or with your key if they were encrypted for you.",
         drop_title="Drop .sfep files to decrypt",
         drop_sub="Original names and folders are restored. Files made by version 1 open too.",
         drop_icon="unlock",
@@ -50,11 +54,14 @@ _TEXT = {
 class CryptoPage(QWidget):
     busy_changed = Signal(bool)
     batch_finished = Signal(str, object)  # mode, BatchSummary
+    manage_keys = Signal()
 
-    def __init__(self, mode: str, settings: SettingsStore) -> None:
+    def __init__(self, mode: str, settings: SettingsStore, keyring: Keyring | None = None) -> None:
         super().__init__()
         self.mode = mode
         self.settings = settings
+        self.keyring = keyring or Keyring()
+        self._recipient_boxes: list[tuple[QCheckBox, object]] = []
         self.text = _TEXT[mode]
         self._rows: dict[Path, w.QueueRow] = {}
         self._worker: bg.BatchWorker | None = None
@@ -107,10 +114,41 @@ class CryptoPage(QWidget):
         left.addWidget(self.progress)
         body.addLayout(left, 3)
 
-        # Right: password + options
+        # Right: lock choice, password or keys, options
         side = QVBoxLayout()
         side.setSpacing(14)
+        self.lock_group: QButtonGroup | None = None
+        if mode == jobs.ENCRYPT:
+            lock_card = w.Card(spacing=10)
+            lock_card.body.addWidget(w.label("LOCK WITH", "SectionTitle"))
+            seg = QHBoxLayout()
+            seg.setSpacing(8)
+            self.lock_group = QButtonGroup(self)
+            for key, text, tip in (
+                (LOCK_PASSWORD, "Password", "Anyone with the password can open the files."),
+                (
+                    LOCK_PUBLIC_KEY,
+                    "Public key",
+                    "Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). "
+                    "No password to share: only their private keys open the files.",
+                ),
+            ):
+                b = QPushButton(text)
+                b.setObjectName("Segment")
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setToolTip(tip)
+                b.setProperty("lock", key)
+                b.clicked.connect(lambda _=False, k=key: self._set_lock(k, save=True))
+                self.lock_group.addButton(b)
+                seg.addWidget(b, 1)
+            lock_card.body.addLayout(seg)
+            self.lock_card = lock_card
+            lock_card.setVisible(pq.available())
+            side.addWidget(lock_card)
+
         pw_card = w.Card()
+        self.pw_card = pw_card
         pw_card.body.addWidget(w.label("PASSWORD", "SectionTitle"))
         self.password = w.PasswordField("Password")
         self.password.textChanged.connect(self._validate)
@@ -133,6 +171,43 @@ class CryptoPage(QWidget):
             )
             pw_card.body.addWidget(warn)
         side.addWidget(pw_card)
+
+        # Public keys: who to encrypt for (Encrypt) or which key to open with (Decrypt)
+        self.key_card = w.Card()
+        self.key_combo: QComboBox | None = None
+        self.key_passphrase: w.PasswordField | None = None
+        if mode == jobs.ENCRYPT:
+            self.key_card.body.addWidget(w.label("ENCRYPT FOR", "SectionTitle"))
+            self.recipient_box = QVBoxLayout()
+            self.recipient_box.setSpacing(8)
+            self.key_card.body.addLayout(self.recipient_box)
+            self.key_card.body.addWidget(
+                w.label(
+                    "Only the people you tick can open the files, with their private keys. "
+                    "Tick your own key to open them yourself later.",
+                    "Small",
+                    wrap=True,
+                )
+            )
+        else:
+            self.key_card.body.addWidget(w.label("YOUR KEY", "SectionTitle"))
+            self.key_combo = QComboBox()
+            self.key_card.body.addWidget(self.key_combo)
+            self.key_passphrase = w.PasswordField("Key passphrase")
+            self.key_passphrase.textChanged.connect(self._validate)
+            self.key_passphrase.returnPressed.connect(self._submit)
+            self.key_card.body.addWidget(self.key_passphrase)
+            self.no_key_note = w.label(
+                "Some files here were encrypted for a public key, and you have no key yet. "
+                "Import your key backup on the Keys page.",
+                "Small",
+                wrap=True,
+            )
+            self.key_card.body.addWidget(self.no_key_note)
+        manage = w.icon_button("Manage keys", "key", "Ghost", role="accent")
+        manage.clicked.connect(self.manage_keys)
+        self.key_card.body.addWidget(manage, 0, Qt.AlignLeft)
+        side.addWidget(self.key_card)
 
         opt_card = w.Card()
         opt_card.body.addWidget(w.label("OPTIONS", "SectionTitle"))
@@ -163,12 +238,92 @@ class CryptoPage(QWidget):
         side_wrap.setFixedWidth(340)
         body.addWidget(side_wrap)
 
+        self.reload_keys()
         self.apply_settings()
         self._refresh()
+
+    # ---------------------------------------------------------------------- keys
+    def reload_keys(self) -> None:
+        """Refill the recipient list (Encrypt) or the key picker (Decrypt)."""
+        if self.mode == jobs.ENCRYPT:
+            before = {item.id for box, item in self._recipient_boxes if box.isChecked()}
+            first_time = not self._recipient_boxes
+            while self.recipient_box.count():
+                child = self.recipient_box.takeAt(0)
+                if child.widget() is not None:
+                    child.widget().deleteLater()
+            self._recipient_boxes = []
+            mine, contacts = self.keyring.my_keys(), self.keyring.contacts()
+            if not mine and not contacts:
+                self.recipient_box.addWidget(
+                    w.label(
+                        "No keys yet. Create your own key, or add someone's public key, on the Keys page.",
+                        "Muted",
+                        wrap=True,
+                    )
+                )
+            for item in [*mine, *contacts]:
+                yours = item in mine
+                box = QCheckBox(f"{item.name}{'  (you)' if yours else ''}")
+                box.setToolTip(f"Fingerprint: {item.fingerprint}")
+                box.setCursor(Qt.PointingHandCursor)
+                box.setChecked(item.id in before or (first_time and yours and len(mine) == 1))
+                box.toggled.connect(self._validate)
+                self.recipient_box.addWidget(box)
+                self._recipient_boxes.append((box, item))
+        else:
+            assert self.key_combo is not None
+            current = self.key_combo.currentData()
+            self.key_combo.clear()
+            for key in self.keyring.my_keys():
+                self.key_combo.addItem(key.name, key.id)
+                self.key_combo.setItemData(
+                    self.key_combo.count() - 1, f"Fingerprint: {key.fingerprint}", Qt.ToolTipRole
+                )
+            index = self.key_combo.findData(current)
+            if index >= 0:
+                self.key_combo.setCurrentIndex(index)
+        if hasattr(self, "submit_btn"):
+            self._refresh()
+
+    def _set_lock(self, lock: str, save: bool = False) -> None:
+        if self.lock_group is None:
+            return
+        if lock == LOCK_PUBLIC_KEY and not pq.available():
+            lock = LOCK_PASSWORD
+        for b in self.lock_group.buttons():
+            b.setChecked(b.property("lock") == lock)
+        if save and lock != self.settings.settings.lock_with:
+            self.settings.update(lock_with=lock)
+        self._refresh()
+
+    def lock_mode(self) -> str:
+        if self.lock_group is None:
+            return LOCK_PASSWORD
+        checked = self.lock_group.checkedButton()
+        return checked.property("lock") if checked is not None else LOCK_PASSWORD
+
+    def selected_recipients(self) -> list:
+        return [item for box, item in self._recipient_boxes if box.isChecked()]
+
+    def _pending_modes(self) -> set[str]:
+        return {engine.file_mode(p) or engine.MODE_PASSWORD for p in self._pending_paths()}
+
+    def _needs(self) -> tuple[bool, bool]:
+        """(needs a password, needs a key) for what is in the list now."""
+        if self.mode == jobs.ENCRYPT:
+            pub = self.lock_mode() == LOCK_PUBLIC_KEY
+            return not pub, pub
+        modes = self._pending_modes()
+        if not modes:
+            return True, False
+        return bool(modes - {engine.MODE_PUBLIC_KEY}), engine.MODE_PUBLIC_KEY in modes
 
     # ------------------------------------------------------------------ settings
     def apply_settings(self) -> None:
         s = self.settings.settings
+        if self.lock_group is not None:
+            self._set_lock(s.lock_with)
         if s.output_dir and Path(s.output_dir).is_dir() and self._output_override is None:
             self._set_output(Path(s.output_dir))
         if self.hide_names is not None:
@@ -268,7 +423,8 @@ class CryptoPage(QWidget):
 
     def _issues(self) -> list[str]:
         pw = self.password.text()
-        if self.mode == jobs.ENCRYPT:
+        need_pw, _need_key = self._needs()
+        if self.mode == jobs.ENCRYPT and need_pw:
             if self.meter is not None:
                 self.meter.update_for(pw)
             if not pw:
@@ -281,15 +437,29 @@ class CryptoPage(QWidget):
         return []
 
     def _validate(self) -> bool:
+        need_pw, need_key = self._needs()
+        self.pw_card.setVisible(need_pw)
+        self.key_card.setVisible(need_key)
         issues = self._issues()
         visible = [i for i in issues if self.password.text()]
         self.issue.setText(" ".join(visible))
         self.issue.setVisible(bool(visible))
         if self.confirm is not None:
             self.confirm.set_error(bool(self.confirm.text()) and self.confirm.text() != self.password.text())
-        ready = bool(self._pending_paths()) and bool(self.password.text()) and not issues and not self.is_busy()
-        if self.mode == jobs.ENCRYPT and self.confirm is not None:
-            ready = ready and self.confirm.text() == self.password.text()
+        ready = bool(self._pending_paths()) and not issues and not self.is_busy()
+        if need_pw:
+            ready = ready and bool(self.password.text())
+            if self.mode == jobs.ENCRYPT and self.confirm is not None:
+                ready = ready and self.confirm.text() == self.password.text()
+        if need_key:
+            if self.mode == jobs.ENCRYPT:
+                ready = ready and bool(self.selected_recipients())
+            else:
+                has_key = self.key_combo is not None and self.key_combo.count() > 0
+                self.no_key_note.setVisible(not has_key)
+                self.key_combo.setVisible(has_key)
+                self.key_passphrase.setVisible(has_key)
+                ready = ready and has_key and bool(self.key_passphrase.text())
         self.submit_btn.setEnabled(ready)
         return ready
 
@@ -301,22 +471,39 @@ class CryptoPage(QWidget):
         if not self._validate():
             return
         s = self.settings.settings
+        need_pw, need_key = self._needs()
+        recipients: tuple = ()
+        identities = None
+        if need_key and self.mode == jobs.ENCRYPT:
+            recipients = tuple(item.public for item in self.selected_recipients())
+        elif need_key:
+            key = self.keyring.find_mine(self.key_combo.currentData() or "")
+            phrase = passwords.to_bytes(self.key_passphrase.text())
+            if key is not None:
+                identities = jobs.unlock_once(lambda k=key, p=phrase: [k.unlock(p)])
         options = jobs.BatchOptions(
             output_dir=self._output_override,
             overwrite=s.overwrite,
             hide_names=bool(self.hide_names and self.hide_names.isChecked()),
             params=default_params(SecurityLevel(s.security_level)) if self.mode == jobs.ENCRYPT else None,
+            recipients=recipients,
+            identities=identities,
         )
+        secret = passwords.to_bytes(self.password.text()) if need_pw else b""
         paths = self._pending_paths()
         for path in paths:
             self._rows[path.resolve()].set_state("pending")
             self._rows[path.resolve()].set_busy(True)
         self._last_output = None
-        self._worker = bg.BatchWorker(self.mode, paths, passwords.to_bytes(self.password.text()), options)
+        self._worker = bg.BatchWorker(self.mode, paths, secret, options)
         self._worker.progress.connect(self.progress.update_progress)
         self._worker.item_done.connect(self._item_done)
         self._worker.finished.connect(self._finished)
-        self.progress.start(self.text["doing"], len(paths))
+        self.progress.start(
+            self.text["doing"],
+            len(paths),
+            "Deriving key from your password…" if need_pw else "Preparing keys…",
+        )
         self.progress.show()
         self.banner.hide()
         self._set_inputs_enabled(False)
@@ -325,7 +512,15 @@ class CryptoPage(QWidget):
         self._refresh()
 
     def _set_inputs_enabled(self, enabled: bool) -> None:
-        for widget in (self.drop, self.password, self.confirm, self.output_combo, self.hide_names):
+        for widget in (
+            self.drop,
+            self.password,
+            self.confirm,
+            self.output_combo,
+            self.hide_names,
+            self.key_card,
+            getattr(self, "lock_card", None),
+        ):
             if widget is not None:
                 widget.setEnabled(enabled)
 
@@ -385,6 +580,8 @@ class CryptoPage(QWidget):
             self.password.clear()
             if self.confirm is not None:
                 self.confirm.clear()
+            if self.key_passphrase is not None:
+                self.key_passphrase.clear()
         self.busy_changed.emit(False)
         self.batch_finished.emit(self.mode, summary)
         self._refresh()
