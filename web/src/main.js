@@ -3,6 +3,7 @@ import { hydrateIcons, icon, setIcon } from './icons.js';
 import { estimate, generate, policyIssues } from './core/passwords.js';
 import { safeFilename } from './core/names.js';
 import { initRooms, roomsActive, showRooms } from './rooms/ui.js';
+import { BIG, canSaveToFolder } from './save.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -337,6 +338,33 @@ function renderList() {
   $('clear-list').disabled = !!running;
   for (const item of list) ul.append(renderItem(item));
   updateRunButton();
+  updateSaveCard();
+}
+
+// ------------------------------------------------------------------ saving
+// Where the browser allows it, results can be written straight into a folder as they
+// are made. Otherwise each result is held in memory until it is downloaded, which is
+// fine for most files but not for very large ones.
+const folderSaving = canSaveToFolder(window);
+let folderChoiceTouched = false;
+
+function updateSaveCard() {
+  const items = todoItems(page);
+  const total = items.reduce((sum, item) => sum + (item.size || 0), 0);
+  const big = items.some((item) => item.size >= BIG) || (packing() && total >= BIG);
+  if (folderSaving && big && !folderChoiceTouched) $('to-folder').checked = true;
+  $('to-folder-row').hidden = !folderSaving;
+  $('memory-note').hidden = folderSaving || !big;
+  $('save-card').hidden = !folderSaving && !big;
+}
+
+async function pickFolder() {
+  try {
+    return await window.showDirectoryPicker({ id: 'sfe-results', mode: 'readwrite', startIn: 'downloads' });
+  } catch (err) {
+    if (err && err.name !== 'AbortError') showBanner("That folder can't be used.", 'Pick another one, or turn off Save straight to a folder.', true);
+    return null;
+  }
 }
 
 function itemSubtitle(item) {
@@ -378,7 +406,9 @@ function renderItem(item) {
     dl.addEventListener('click', () => saveBlob(item.result.blob, item.result.fileName));
     const ok = el('span', 'ok');
     ok.append(icon('check'));
-    actions.append(dl, ok);
+    // A result written straight to a folder isn't kept in the page, so it can't be saved again.
+    if (item.result.blob) actions.append(dl);
+    actions.append(ok);
   }
   if (item.status !== 'working') {
     const rm = el('button', 'icon-btn');
@@ -491,6 +521,9 @@ async function run() {
   }
   let todo = todoItems(mode);
   if (!todo.length || !pw) return;
+  // The folder is asked for first, while the click still counts as the user's.
+  const folder = folderSaving && $('to-folder').checked ? await pickFolder() : null;
+  if (folderSaving && $('to-folder').checked && !folder) return;
   if (mode === 'encrypt' && packing()) {
     const name = safeFilename($('pack-name').value.trim(), 'My files');
     const bundle = packItems(todo, name);
@@ -528,6 +561,7 @@ async function run() {
             item: item.kind === 'folder' ? { kind: 'folder', name: item.name, entries: item.entries } : { kind: 'file', file: item.file },
           }
         : { type: 'decrypt', password: pw, file: item.file };
+    if (folder) message.folder = folder;
     const job = runJob(message, (p) => {
       item.phase = p.phase;
       item.done = p.done;
@@ -539,7 +573,7 @@ async function run() {
       item.result = await job.promise;
       item.status = 'done';
       ok++;
-      saveBlob(item.result.blob, item.result.fileName);
+      if (!item.result.saved) saveBlob(item.result.blob, item.result.fileName);
     } catch (err) {
       if (err.code === 'cancelled') {
         item.status = 'queued';
@@ -557,7 +591,7 @@ async function run() {
   if (page === mode) {
     renderList();
     const verb = mode === 'encrypt' ? 'encrypted' : 'decrypted';
-    const where = ok ? 'Your browser saved the results to your downloads.' : '';
+    const where = !ok ? '' : folder ? `They are in the folder ${folder.name}.` : 'Your browser saved the results to your downloads.';
     if (cancelled) showBanner(`Stopped. ${plural(ok, 'item')} ${verb}.`, where, false);
     else if (failed && wrongPassword === failed && !ok) showBanner('The password is incorrect.', 'Check it and try again.', true);
     else if (failed) showBanner(`${plural(ok, 'item')} ${verb}, ${failed} failed.`, where, true);
@@ -589,7 +623,8 @@ function init() {
   $('pw2').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
   for (const b of document.querySelectorAll('.eye')) b.addEventListener('click', () => toggleEye(b));
   $('suggest').addEventListener('click', suggestPassword);
-  $('pack').addEventListener('change', updateRunButton);
+  $('pack').addEventListener('change', () => { updateRunButton(); updateSaveCard(); });
+  $('to-folder').addEventListener('change', () => { folderChoiceTouched = true; });
   $('level').addEventListener('change', () => {
     $('level-note').textContent =
       $('level').value === 'high'

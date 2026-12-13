@@ -11,7 +11,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 ## Features
 
 - **Share without a password.** Send people your public key, and they can encrypt files that only you can open, or the other way round. Keys use ML-KEM-768 (CRYSTALS-Kyber) together with X25519, so files stay safe even against a future quantum computer.
-- **Send with a code.** On the website and the Android app, start a room, read out a code like `7-guitar-orbit`, and send files straight to the other device, end-to-end encrypted. See [docs/ROOMS.md](docs/ROOMS.md).
+- **Send with a code.** On the desktop app, the website and the Android app, start a room, read out a code like `7-guitar-orbit`, and send files straight to the other device, end-to-end encrypted. See [docs/ROOMS.md](docs/ROOMS.md).
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
 - **Drag and drop.** Drop anything on the window: encrypted files go to Decrypt, everything else to Encrypt.
 - **Strong by default.** AES-256-GCM with Argon2id, a memory-hard password hash that makes guessing expensive.
@@ -38,7 +38,7 @@ The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entir
 
 - Folders you decrypt in the browser download as a `.zip`.
 - **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
-- The desktop app is faster for very large files (several GB), because the browser keeps the result in memory until it is saved.
+- **Very large files:** in Chrome and Edge on a computer, turn on *Save straight to a folder* (it comes on by itself for files over 1 GB) and pick a folder; results are written to disk as they are made. Other browsers, and all phone browsers, hold each result in memory until it is saved, so files over about 2 GB may not work there; use the desktop app or the Android app for those. Folders you decrypt are still unpacked in memory before they are zipped.
 
 The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, and [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
 
@@ -84,6 +84,14 @@ To decrypt, drop the `.sfep` files on the window, type the password and press **
 
 Before you rely on someone's public key, check its fingerprint with them by phone or in person. Back up your private key with **Back up private key**: without it, files encrypted for you cannot be opened.
 
+### Sending files with a code
+
+1. Open **Rooms** and press **Start a room**. You get a code like `7-guitar-orbit`.
+2. Read the code to the other person. They type it under **Join a room** on their computer, phone (Android app) or the website.
+3. Once it says **Connected**, either side can press **Send files**. The other side sees what's coming and presses **Accept** or **Decline**.
+
+Received files go to your Downloads folder; **Change folder** picks another. Files are encrypted between the two devices, so the room server passes on data it can't read.
+
 ## Command line
 
 ```bash
@@ -102,6 +110,11 @@ sfe keys import bob.sfepub                      # add a contact
 sfe encrypt --to Bob --to me report.pdf         # for Bob and for you
 sfe decrypt report.pdf.sfep                     # asks for your key's passphrase
 sfe keys list                                   # your keys, contacts and fingerprints
+
+# send files to another device with a code
+sfe room send report.pdf photo.jpg              # prints a code like 7-guitar-orbit
+sfe room receive                                # asks for the code, then asks before saving
+sfe room receive --code 7-guitar-orbit -o ~/in  # ...into ~/in
 ```
 
 | Option | Meaning |
@@ -115,6 +128,9 @@ sfe keys list                                   # your keys, contacts and finger
 | `--password-stdin` | read the password from the first line of stdin |
 | `--allow-weak` | accept a password the strength check rejects |
 | `-q, --quiet` | print errors only |
+| `--code CODE` | `sfe room`: use this room code instead of asking (receive) or making one (send) |
+| `-y, --yes` | `sfe room receive`: accept files without asking |
+| `--relay URL` | `sfe room`: use another room server (also `SFE_ROOM_RELAY`) |
 
 Exit codes: `0` all done, `1` some items failed, `2` usage error, `130` cancelled.
 
@@ -138,6 +154,7 @@ src/sfe/
   core/        encryption engine, file format, password hashing (no GUI code)
   storage/     settings and the optional activity list
   gui/         PySide6 desktop app (pages, widgets, theme, icons)
+  rooms/       sending files with a code: SPAKE2, the room engine, sfe room
   cli.py       the sfe command
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry
@@ -159,7 +176,12 @@ python scripts/screenshots.py docs/screenshots
 
 On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
 
-Publishing a GitHub release (for example tag `v2.1.0`) runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive and attaches them to the release.
+### Releasing
+
+1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
+2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
+
+The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
 
 ## Changes
 

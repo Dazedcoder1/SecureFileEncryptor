@@ -26,6 +26,7 @@ from sfe.gui import widgets as w
 from sfe.gui.pages.activity_page import ActivityPage
 from sfe.gui.pages.crypto_page import CryptoPage, is_encrypted
 from sfe.gui.pages.keys_page import KeysPage
+from sfe.gui.pages.rooms_page import RoomsPage
 from sfe.gui.pages.settings_page import SettingsPage
 from sfe.storage.history import History, HistoryError
 from sfe.storage.keyring import Keyring
@@ -33,8 +34,15 @@ from sfe.storage.settings import SettingsStore
 
 logger = logging.getLogger(__name__)
 
-PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_KEYS, PAGE_ACTIVITY, PAGE_SETTINGS = range(5)
-_NAV = (("Encrypt", "lock"), ("Decrypt", "unlock"), ("Keys", "key"), ("Activity", "clock"), ("Settings", "settings"))
+PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_KEYS, PAGE_ROOMS, PAGE_ACTIVITY, PAGE_SETTINGS = range(6)
+_NAV = (
+    ("Encrypt", "lock"),
+    ("Decrypt", "unlock"),
+    ("Keys", "key"),
+    ("Rooms", "rooms"),
+    ("Activity", "clock"),
+    ("Settings", "settings"),
+)
 
 
 class MainWindow(QMainWindow):
@@ -66,9 +74,18 @@ class MainWindow(QMainWindow):
         self.encrypt_page = CryptoPage(jobs.ENCRYPT, settings, self.keyring)
         self.decrypt_page = CryptoPage(jobs.DECRYPT, settings, self.keyring)
         self.keys_page = KeysPage(settings, self.keyring)
+        self.rooms_page = RoomsPage(settings)
         self.activity_page = ActivityPage(settings, self.history)
         self.settings_page = SettingsPage(settings)
-        for page in (self.encrypt_page, self.decrypt_page, self.keys_page, self.activity_page, self.settings_page):
+        pages = (
+            self.encrypt_page,
+            self.decrypt_page,
+            self.keys_page,
+            self.rooms_page,
+            self.activity_page,
+            self.settings_page,
+        )
+        for page in pages:
             self.stack.addWidget(page)
 
         for page in (self.encrypt_page, self.decrypt_page):
@@ -240,5 +257,11 @@ class MainWindow(QMainWindow):
                     page._worker.cancel()  # noqa: SLF001
             for thread in self.findChildren(type(self.thread())):
                 thread.wait(5000)
+        elif self.rooms_page.is_busy():
+            answer = QMessageBox.question(self, APP_NAME, "A room is open. Leave the room and quit?")
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+        self.rooms_page.shutdown()
         self.settings.update(window_geometry=bytes(self.saveGeometry().toBase64()).decode())
         super().closeEvent(event)

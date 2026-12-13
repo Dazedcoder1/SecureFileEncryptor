@@ -5,24 +5,37 @@
 ### Fixed
 
 - The room server now limits how often one network can open (30) and join (20) rooms in 10 minutes, so a script can no longer close everyone's waiting rooms by joining them all. Past the limit the website and the Android app say "Too many attempts from this network. Try again later."
-
+- The website can now handle very large files in Chrome and Edge on a computer: *Save straight to a folder* writes each result to disk as it is made instead of holding it in memory, and never replaces a file that is already there. It comes on by itself for files over 1 GB. Other browsers keep downloading as before and show a note when a file may be too large for them.
 - Rooms no longer close with "The other device left the room" when someone opens their file picker or switches apps for a moment. The room waits up to 3 minutes for a device whose connection dropped, it reconnects by itself, and anything that was being sent carries on from where it stopped. The other device shows "Waiting for the other device…" meanwhile. If a direct device-to-device link drops, the website carries on through the room server.
+
+### Changed
+
+- The desktop app, the website and the Android app now share one version number, taken from the release tag (like `v2.1.0`). Each app shows it in Settings or About. The Android app said 2.0.0 before.
+
+## 2.1.0
+
+Shipped in the releases named 2.0.1 and 2.0.2.
+
+### Fixed
+
 - Rooms no longer sit on "Connecting…". Reaching the room server now gives up after 15 seconds and tries again (three tries), the Android app tries IPv4 first so a network with broken IPv6 doesn't stall it, and the website shows "Opening a room…" while it gets a code. If the device that made a room has gone quiet (a phone whose page went to sleep), the room server tells the person joining straight away instead of leaving them waiting, and both apps say to keep the room open on screen until the other person joins.
 
 ### New
 
+- **Rooms on the desktop.** A new *Rooms* page sends files to and from the website and the Android app with a code, and so do `sfe room send FILE...` and `sfe room receive`. The desktop app always goes through the room server. Received files go to Downloads unless you pick another folder, and `sfe room receive` asks before saving anything (or `--yes`).
 - **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers), and the *Room relay* workflow puts it online once the Cloudflare secrets are saved.
 - The Android app now asks for internet access, used only by rooms.
-
 - **Share files without sharing a password.** Create a key pair on the new *Keys* page (or `sfe keys new`), send people your public key, and encrypt files and folders for one or more of them with *Lock with: Public key* (or `sfe encrypt --to NAME`). Each person opens the file with their own private key and passphrase.
 - Keys are post-quantum: ML-KEM-768 (FIPS 203, the standard form of CRYSTALS-Kyber) combined with X25519 as X-Wing, so a file stays safe unless both are broken. These files use the new format version 3; see `docs/FORMAT.md`.
 - Private keys are stored encrypted with a passphrase (Argon2id) and can be backed up as `.sfekey` files. Public keys are short text you can paste into an email, with a fingerprint to check over the phone.
 - `sfe keys list | new | export | backup | import | delete`, `sfe encrypt --to`, `sfe decrypt --key`.
+- Android app: encrypt and decrypt files and folders on the phone, with the same `.sfep` files. Download `SecureFileEncryptor-Android.apk` from the release.
 - Web version at https://dazedcoder1.github.io/SecureFileEncryptor/: encrypt and decrypt files and folders in the browser, on computers and phones, with nothing uploaded. It reads and writes the same `.sfep` files as the desktop app, including version 1 files.
 
 ### Changed
 
 - Needs `cryptography` 48 or later.
+- Adds two dependencies for rooms: `pycryptodomex` (P-256 arithmetic for SPAKE2) and `websockets` (the connection to the room server).
 - Password-locked files are unchanged (format version 2), and every older file still opens. The web app opens password files only for now.
 
 ## 2.0.0

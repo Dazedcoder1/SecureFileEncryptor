@@ -637,7 +637,8 @@ class RoomSession(
                 sendJson("t" to "file-end", "id" to job.id, "i" to i, "size" to f.size)
             }
             sendJson("t" to "offer-end", "id" to job.id)
-            if (!job.received.get() || job.cancelled) return SendResult.CANCELLED
+            // Once the other side says "received", the files are there, even if it leaves the room right after.
+            if (!job.received.get()) return SendResult.CANCELLED
             listener.onProgress(Progress(false, job.id, total, total, finished = true))
             return SendResult.SENT
         } catch (e: IOException) {

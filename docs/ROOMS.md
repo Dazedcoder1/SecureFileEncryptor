@@ -6,9 +6,10 @@ in. The code sets up a key that only the two devices know, so the room server
 in the middle passes on data it cannot read. When both browsers allow it, the
 files go straight from one device to the other instead.
 
-The website (`web/src/rooms/`) and the Android app
-(`android/core/.../rooms/`) speak the protocol below, and CI checks that they
-work with each other through a real relay (`relay/`).
+The website (`web/src/rooms/`), the Android app (`android/core/.../rooms/`)
+and the desktop app and `sfe room` command (`src/sfe/rooms/`) speak the
+protocol below, and CI checks that they work with each other through a real
+relay (`relay/`).
 
 ## Codes
 
@@ -110,7 +111,7 @@ encryption changes: resent frames keep their counters, so each is still checked.
 ## Direct link
 
 Both sides must support WebRTC (the website in most browsers; the Android app
-always uses the relay for now). The room host creates a data channel and an
+and the desktop app always use the relay for now, and say `rtc: false`). The room host creates a data channel and an
 offer; candidates come from Cloudflare's STUN server, and there is no TURN, so
 if the devices can't reach each other the room stays on the relay. The host
 waits up to 8 seconds for the channel to open, then sends `rtc-ready` or
@@ -121,6 +122,27 @@ encrypted frames, with the same counters, so the link adds no trust.
 A direct link shows each device's IP address to the other and to the STUN
 server. Turn it off on the Rooms page (the website remembers the choice) to
 always go through the relay.
+
+## The desktop app and `sfe room`
+
+The desktop app has a *Rooms* page, and the command line has
+`sfe room send FILE...` and `sfe room receive`. Both use the same engine
+(`src/sfe/rooms/session.py`) and go through the relay at
+`https://sfe-relay.securefileencryptor.workers.dev` unless `--relay URL` or
+the `SFE_ROOM_RELAY` environment variable names another one.
+
+- SPAKE2 uses [PyCryptodome](https://www.pycryptodome.org/)'s P-256 point
+  arithmetic (`pycryptodomex`), because the `cryptography` package has no
+  point addition. HKDF, HMAC and AES-GCM come from `cryptography` and the
+  standard library. `tests/test_rooms.py` checks it against the RFC 9382
+  test vector.
+- Received files are written to a hidden temporary file in the chosen folder
+  and renamed when the last byte has arrived and the file has been flushed to
+  disk, so a cancelled or broken transfer leaves nothing behind. Names are
+  cleaned the same way as on the other platforms, and an existing file is
+  never replaced (`name (2).ext`).
+- `sfe room receive` asks before saving anything. Without a terminal to ask
+  on, it declines unless `--yes` is given.
 
 ## The relay
 

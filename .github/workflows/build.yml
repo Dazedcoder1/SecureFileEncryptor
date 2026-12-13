@@ -4,6 +4,7 @@ name: Build apps
 # - Publishing a GitHub release attaches the Windows, macOS and Linux downloads
 #   to it (and fills in empty release notes from CHANGELOG.md).
 # - Running it by hand only uploads build artifacts.
+# The version comes from the release tag, which must look like v2.1.0 (see scripts/version.py).
 on:
   release:
     types: [published]
@@ -24,6 +25,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Version from the release tag (must look like v2.1.0)
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: python scripts/version.py stamp --tag "$TAG"
       - name: Qt system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
