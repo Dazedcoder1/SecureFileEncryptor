@@ -23,11 +23,18 @@ const u32 = (n) => {
   return b;
 };
 
+/**
+ * Where output goes when it shouldn't be held in memory: called once with the
+ * output's file name, it returns something to write to, such as a file on disk.
+ * @typedef {(fileName: string) => Promise<{write(data: Uint8Array): Promise<void>}>} Output
+ */
+
 class SegmentWriter {
-  constructor(key, prefix, aad) {
+  constructor(key, prefix, aad, sink = null) {
     this.key = key;
     this.prefix = prefix;
     this.aad = aad;
+    this.sink = sink;
     this.counter = 0;
     this.parts = [];
     this.finished = false;
@@ -40,17 +47,25 @@ class SegmentWriter {
     const ct = new Uint8Array(
       await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: this.aad, tagLength: 128 }, this.key, data),
     );
-    this.parts.push(u32(ct.length), ct);
+    if (this.sink) {
+      const seg = new Uint8Array(4 + ct.length);
+      seg.set(u32(ct.length));
+      seg.set(ct, 4);
+      await this.sink.write(seg);
+    } else {
+      this.parts.push(u32(ct.length), ct);
+    }
     this.counter++;
     this.finished = final;
   }
 }
 
 /**
- * Encrypt a stream of plaintext chunks into a `.sfep` Blob.
+ * Encrypt a stream of plaintext chunks into a `.sfep` Blob, or into `sink` when given
+ * (then the result is never held in memory and null is returned).
  * @param {AsyncIterable<Uint8Array>} body
  */
-async function encryptBody({ password, params, chunkSize, metadata, body, total, onProgress, signal }) {
+async function encryptBody({ password, params, chunkSize, metadata, body, total, onProgress, signal, sink = null }) {
   if (chunkSize < MIN_CHUNK_SIZE || chunkSize > MAX_CHUNK_SIZE) throw new Error('chunkSize out of range');
   const pw = passwordBytes(password);
   const salt = crypto.getRandomValues(new Uint8Array(SALT_SIZE));
@@ -60,7 +75,8 @@ async function encryptBody({ password, params, chunkSize, metadata, body, total,
   const { encKey, commitment } = await splitMasterKey(master);
   checkCancel(signal);
   const header = packHeader({ params, salt, noncePrefix, chunkSize, commitment });
-  const writer = new SegmentWriter(await importAesKey(encKey), noncePrefix, header);
+  if (sink) await sink.write(header);
+  const writer = new SegmentWriter(await importAesKey(encKey), noncePrefix, header, sink);
   await writer.write(new TextEncoder().encode(JSON.stringify(metadata)), false);
 
   // Hold back one full chunk: only at the end do we know which one is final.
@@ -86,7 +102,7 @@ async function encryptBody({ password, params, chunkSize, metadata, body, total,
   }
   await writer.write(buf.slice(0, fill), true);
   onProgress?.(total, total, 'data');
-  return new Blob([header, ...writer.parts], { type: 'application/octet-stream' });
+  return sink ? null : new Blob([header, ...writer.parts], { type: 'application/octet-stream' });
 }
 
 async function* blobChunks(blob, size = DEFAULT_CHUNK_SIZE) {
@@ -98,17 +114,20 @@ async function* blobChunks(blob, size = DEFAULT_CHUNK_SIZE) {
 /**
  * Encrypt one file.
  * @param {File|Blob} file
- * @returns {Promise<{blob: Blob, fileName: string}>}
+ * @param {{output?: Output}} opts with `output`, the result is written there and `blob` is null
+ * @returns {Promise<{blob: Blob|null, fileName: string}>}
  */
 export async function encryptFile(file, password, opts = {}) {
   const { level = 'standard', params = LEVELS[level], chunkSize = DEFAULT_CHUNK_SIZE, hideName = false, name = file.name } = opts;
   const mtime = (file.lastModified ?? Date.now()) / 1000;
   const metadata = { v: 1, kind: KIND_FILE, name, size: file.size, mtime };
+  const fileName = encryptedName(name, hideName);
+  const sink = opts.output ? await opts.output(fileName) : null;
   const blob = await encryptBody({
     password, params, chunkSize, metadata, body: blobChunks(file), total: file.size,
-    onProgress: opts.onProgress, signal: opts.signal,
+    onProgress: opts.onProgress, signal: opts.signal, sink,
   });
-  return { blob, fileName: encryptedName(name, hideName) };
+  return { blob, fileName };
 }
 
 /**
@@ -121,11 +140,13 @@ export async function encryptFolder(name, entries, password, opts = {}) {
   const full = [{ path: name, dir: true }, ...entries.map((e) => ({ ...e, path: `${name}/${e.path}` }))];
   const { files, size, total } = estimateTarSize(full);
   const metadata = { v: 1, kind: KIND_FOLDER, name, files, size };
+  const fileName = encryptedName(name, hideName);
+  const sink = opts.output ? await opts.output(fileName) : null;
   const blob = await encryptBody({
     password, params, chunkSize, metadata, body: tarStream(full), total,
-    onProgress: opts.onProgress, signal: opts.signal,
+    onProgress: opts.onProgress, signal: opts.signal, sink,
   });
-  return { blob, fileName: encryptedName(name, hideName) };
+  return { blob, fileName };
 }
 
 /** Read and authenticate the v2 segments of `blob`, yielding plaintext. */
@@ -166,11 +187,15 @@ async function* readSegments(blob, key, header, raw, signal) {
 
 /**
  * Decrypt a `.sfep` file (v2 or v1).
+ * With `output`, a decrypted file (not a folder) is written there as it is
+ * decrypted and `blob` is null. Each piece is authenticated before it is
+ * written, but a file that turns out to be cut short is only noticed at the end,
+ * so the caller must throw the output away if this fails.
  * @returns {Promise<{kind: string, name: string, version: number, size: number,
- *   blob?: Blob, entries?: Array<{path: string, dir: boolean, blob: Blob|null, mtime: number}>, mtime?: number}>}
+ *   blob?: Blob|null, entries?: Array<{path: string, dir: boolean, blob: Blob|null, mtime: number}>, mtime?: number}>}
  *   For folders, `entries` lists the folder's contents (paths start with the folder name).
  */
-export async function decryptFile(file, password, { onProgress, signal, fileName = file.name } = {}) {
+export async function decryptFile(file, password, { onProgress, signal, fileName = file.name, output } = {}) {
   const prefix = new Uint8Array(await file.slice(0, 5).arrayBuffer());
   const version = peekVersion(prefix);
   const pw = passwordBytes(password);
@@ -178,7 +203,12 @@ export async function decryptFile(file, password, { onProgress, signal, fileName
 
   if (version === LEGACY_VERSION) {
     const blob = await decryptLegacy(file, pw, { onProgress: (d, t) => onProgress?.(d, t, 'data'), signal });
-    return { kind: KIND_FILE, name: safeFilename(legacyOriginalName(fileName)), version, size: blob.size, blob };
+    const name = safeFilename(legacyOriginalName(fileName));
+    if (!output) return { kind: KIND_FILE, name, version, size: blob.size, blob };
+    // Version 1 files are checked as a whole before anything comes out, so this one stays in memory.
+    const sink = await output(name);
+    for await (const chunk of blobChunks(blob)) await sink.write(chunk);
+    return { kind: KIND_FILE, name, version, size: blob.size, blob: null };
   }
 
   const raw = new Uint8Array(await file.slice(0, HEADER_SIZE).arrayBuffer());
@@ -202,15 +232,17 @@ export async function decryptFile(file, password, { onProgress, signal, fileName
   const name = safeFilename(String(meta.name ?? ''));
 
   if (meta.kind === KIND_FILE) {
+    const sink = output ? await output(name) : null;
     const parts = [];
     let size = 0;
     for await (const { pt, pos } of segments) {
-      parts.push(pt);
+      if (sink) await sink.write(pt);
+      else parts.push(pt);
       size += pt.length;
       onProgress?.(pos, file.size, 'data');
     }
     const mtime = typeof meta.mtime === 'number' ? meta.mtime : undefined;
-    return { kind: KIND_FILE, name, version, size, blob: new Blob(parts), mtime };
+    return { kind: KIND_FILE, name, version, size, blob: sink ? null : new Blob(parts), mtime };
   }
 
   const tar = new TarReader();
@@ -225,8 +257,8 @@ export async function decryptFile(file, password, { onProgress, signal, fileName
   return { kind: KIND_FOLDER, name, version, size, entries };
 }
 
-/** Zip a decrypted folder so it can be downloaded as one file. */
-export async function folderToZip(entries) {
+/** Zip a decrypted folder so it can be downloaded as one file, or write the zip to `sink`. */
+export async function folderToZip(entries, sink = null) {
   const inputs = entries
     .filter((e) => e.dir || e.blob)
     .map((e) =>
@@ -234,7 +266,14 @@ export async function folderToZip(entries) {
         ? { name: e.path + '/', lastModified: new Date(e.mtime * 1000) }
         : { name: e.path, input: e.blob, size: e.blob.size, lastModified: new Date(e.mtime * 1000) },
     );
-  return downloadZip(inputs).blob();
+  const response = downloadZip(inputs);
+  if (!sink) return response.blob();
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return null;
+    await sink.write(value);
+  }
 }
 
 /** Describe an encrypted file without the password. */

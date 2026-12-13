@@ -38,7 +38,7 @@ The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entir
 
 - Folders you decrypt in the browser download as a `.zip`.
 - **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
-- The desktop app is faster for very large files (several GB), because the browser keeps the result in memory until it is saved.
+- **Very large files:** in Chrome and Edge on a computer, turn on *Save straight to a folder* (it comes on by itself for files over 1 GB) and pick a folder; results are written to disk as they are made. Other browsers, and all phone browsers, hold each result in memory until it is saved, so files over about 2 GB may not work there; use the desktop app or the Android app for those. Folders you decrypt are still unpacked in memory before they are zipped.
 
 The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, and [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
 

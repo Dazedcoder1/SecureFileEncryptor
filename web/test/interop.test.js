@@ -34,6 +34,22 @@ describe.skipIf(!dir)('files from the desktop app', () => {
       }
     }, 60_000);
 
+    if (c.kind === 'file') {
+      it(`decrypts ${c.file} straight to an output`, async () => {
+        const file = new File([readFileSync(join(dir, c.file))], c.file);
+        const hash = createHash('sha256');
+        let size = 0;
+        const output = async (name) => {
+          expect(name).toBe(c.name);
+          return { write: async (data) => { hash.update(data); size += data.length; } };
+        };
+        const out = await decryptFile(file, c.password, { output });
+        expect(out.blob).toBeNull();
+        expect(size).toBe(c.size);
+        expect(hash.digest('hex')).toBe(c.sha256);
+      }, 60_000);
+    }
+
     it(`rejects a wrong password for ${c.file}`, async () => {
       const file = new File([readFileSync(join(dir, c.file))], c.file);
       await expect(decryptFile(file, 'not the password')).rejects.toMatchObject({ code: 'wrong-password' });

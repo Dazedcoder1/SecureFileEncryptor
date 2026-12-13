@@ -122,6 +122,18 @@
                 </div>
               </div>
 
+              <div class="card" id="save-card" hidden>
+                <div class="section-title">SAVING</div>
+                <div class="toggle-row" id="to-folder-row" hidden>
+                  <div>
+                    <div>Save straight to a folder</div>
+                    <div class="small">Results are written to disk as they are made, so very large files work. You pick the folder when you start.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="to-folder" /><span></span></label>
+                </div>
+                <p class="small" id="memory-note" hidden>This browser holds each result in memory until it is saved, so files over about 2 GB may not work. Chrome or Edge on a computer can save straight to a folder, or use the desktop app.</p>
+              </div>
+
               <button class="btn primary big" id="run"><span data-icon="lock"></span><span id="run-label">Encrypt</span></button>
               <button class="btn big" id="cancel" hidden><span data-icon="x"></span>Cancel</button>
               <p class="small center" id="local-note"><span data-icon="shield"></span> Everything happens on this device. Nothing is uploaded.</p>
