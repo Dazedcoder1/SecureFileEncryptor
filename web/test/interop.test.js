@@ -6,8 +6,12 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { decryptFile } from '../src/core/sfep.js';
 import { estimate } from '../src/core/passwords.js';
+import { fingerprint, keyFileInfo, parsePublicKey, unlockKey } from '../src/core/keys.js';
+import { publicKeyOf } from '../src/core/pq.js';
 
 const dir = process.env.SFE_PY_VECTORS;
+const seeds = (c) => (c.seed ? [Uint8Array.from(Buffer.from(c.seed, 'hex'))] : undefined);
+const open = (file, c, opts = {}) => decryptFile(file, c.password ?? null, { ...opts, identities: seeds(c) });
 const sha = async (blob) => createHash('sha256').update(new Uint8Array(await blob.arrayBuffer())).digest('hex');
 
 describe.skipIf(!dir)('files from the desktop app', () => {
@@ -16,7 +20,7 @@ describe.skipIf(!dir)('files from the desktop app', () => {
   for (const c of manifest.cases) {
     it(`decrypts ${c.file}`, async () => {
       const file = new File([readFileSync(join(dir, c.file))], c.file);
-      const out = await decryptFile(file, c.password);
+      const out = await open(file, c);
       expect(out.kind).toBe(c.kind);
       expect(out.name).toBe(c.name);
       expect(out.version).toBe(c.version ?? 2);
@@ -43,16 +47,36 @@ describe.skipIf(!dir)('files from the desktop app', () => {
           expect(name).toBe(c.name);
           return { write: async (data) => { hash.update(data); size += data.length; } };
         };
-        const out = await decryptFile(file, c.password, { output });
+        const out = await open(file, c, { output });
         expect(out.blob).toBeNull();
         expect(size).toBe(c.size);
         expect(hash.digest('hex')).toBe(c.sha256);
       }, 60_000);
     }
 
-    it(`rejects a wrong password for ${c.file}`, async () => {
-      const file = new File([readFileSync(join(dir, c.file))], c.file);
-      await expect(decryptFile(file, 'not the password')).rejects.toMatchObject({ code: 'wrong-password' });
+    if (c.seed) {
+      it(`refuses to open ${c.file} with another key`, async () => {
+        const file = new File([readFileSync(join(dir, c.file))], c.file);
+        const others = c.others.map((s) => Uint8Array.from(Buffer.from(s, 'hex')));
+        await expect(decryptFile(file, null, { identities: others })).rejects.toMatchObject({ code: 'not-recipient' });
+      });
+    } else {
+      it(`rejects a wrong password for ${c.file}`, async () => {
+        const file = new File([readFileSync(join(dir, c.file))], c.file);
+        await expect(decryptFile(file, 'not the password')).rejects.toMatchObject({ code: 'wrong-password' });
+      }, 60_000);
+    }
+  }
+
+  for (const k of manifest.keys ?? []) {
+    it(`unlocks the key file ${k.file}`, async () => {
+      const data = new Uint8Array(readFileSync(join(dir, k.file)));
+      expect(keyFileInfo(data).name).toBe(k.name);
+      const key = await unlockKey(data, k.passphrase);
+      expect(Buffer.from(key.seed).toString('hex')).toBe(k.seed);
+      expect(fingerprint(publicKeyOf(key.seed))).toBe(k.fingerprint);
+      expect(fingerprint(parsePublicKey(k.text).key)).toBe(k.fingerprint);
+      expect(parsePublicKey(k.text).name).toBe(k.name);
     }, 60_000);
   }
 

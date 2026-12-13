@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encryptFile, encryptFolder } from '../src/core/sfep.js';
 import { KDF_ARGON2ID, KDF_SCRYPT, LEVELS } from '../src/core/format.js';
+import { publicKeyOf } from '../src/core/pq.js';
+import { fingerprint, publicKeyText, sealKey } from '../src/core/keys.js';
 
 const out = process.argv[2];
 if (!out) throw new Error('usage: node scripts/make-vectors.mjs OUT_DIR');
@@ -58,5 +60,39 @@ cases.push({
   dirs: ['Tax 2026', ...dirs.map((d) => `Tax 2026/${d}`)],
 });
 
-writeFileSync(join(out, 'manifest.json'), JSON.stringify({ cases }, null, 1));
+// Version 3: encrypted for public keys. `seed` opens it, `others` must not.
+const hex = (b) => Buffer.from(b).toString('hex');
+const alice = content(32, 20);
+const bob = content(32, 21);
+const carol = content(32, 22);
+async function addV3(label, name, data, recipients, opener) {
+  const { blob: v3 } = await encryptFile(new File([data], name), null, { recipients: recipients.map(publicKeyOf), chunkSize: 4096 });
+  writeFileSync(join(out, `${label}.sfep`), new Uint8Array(await v3.arrayBuffer()));
+  cases.push({
+    file: `${label}.sfep`, seed: hex(opener), others: [hex(carol)], kind: 'file', name, size: data.length, sha256: sha(data), version: 3,
+  });
+}
+await addV3('v3-alice', 'for alice.txt', new TextEncoder().encode('Only Alice can read this.\n'), [alice], alice);
+await addV3('v3-two-bob', 'shared.bin', content(4096 * 2 + 9, 23), [alice, bob], bob);
+await addV3('v3-empty', 'empty.bin', new Uint8Array(0), [bob], bob);
+const photo = content(5000, 24);
+const { blob: v3folder } = await encryptFolder('Photos', [{ path: 'a.jpg', file: new File([photo], 'a.jpg') }], null, {
+  recipients: [publicKeyOf(alice)], chunkSize: 4096,
+});
+writeFileSync(join(out, 'v3-folder.sfep'), new Uint8Array(await v3folder.arrayBuffer()));
+cases.push({
+  file: 'v3-folder.sfep', seed: hex(alice), others: [hex(bob)], kind: 'folder', name: 'Photos',
+  files: [{ path: 'Photos/a.jpg', sha256: sha(photo) }], dirs: ['Photos'], version: 3,
+});
+
+const KEY_PASSPHRASE = 'ke\u0301y passphrase ✓'; // decomposed on purpose
+const keys = [];
+for (const [name, seed, params] of [['Alice', alice, FAST], ['Bob', bob, SCRYPT]]) {
+  const file = `${name.toLowerCase()}.sfekey`;
+  writeFileSync(join(out, file), await sealKey({ seed, name, created: 1765600000 }, KEY_PASSPHRASE, params));
+  const pk = publicKeyOf(seed);
+  keys.push({ file, passphrase: KEY_PASSPHRASE, name, seed: hex(seed), fingerprint: fingerprint(pk), text: publicKeyText(pk, name) });
+}
+
+writeFileSync(join(out, 'manifest.json'), JSON.stringify({ cases, keys }, null, 1));
 console.log(`wrote ${cases.length} vectors to ${out}`);

@@ -157,7 +157,7 @@ key = HKDF-SHA256(KDF(passphrase, salt, params), salt=none, info="SFE private ke
 
 The name and public key are readable without the passphrase, so the app can list keys; they are authenticated, so they cannot be changed without the passphrase. After unlocking, the reader recomputes the public key from the seed and checks that it matches.
 
-The app keeps your keys in its data folder under `keys/mine/` (owner-only permissions) and other people's public keys under `keys/contacts/`.
+The app keeps your keys in its data folder under `keys/mine/` (owner-only permissions) and other people's public keys under `keys/contacts/`. The website keeps the same `.sfekey` bytes and public key text in the browser's IndexedDB (database `sfe-keys`), and nowhere else.
 
 ## Public keys (`.sfepub`)
 
@@ -189,7 +189,7 @@ shared secret = SHA3-256(ss_ML-KEM || ss_X25519 || X25519 ephemeral public key |
 label = the 6 bytes 5c 2e 2f 2f 5e 5c (ASCII \.//^\)
 ```
 
-ML-KEM and X25519 come from the `cryptography` library (`cryptography` 48 or later); only this combiner is written in the app, and it is checked against the draft's published test vectors in `tests/test_pq.py`.
+ML-KEM and X25519 come from the `cryptography` library (`cryptography` 48 or later); only this combiner is written in the app, and it is checked against the draft's published test vectors in `tests/test_pq.py`. The website uses X-Wing whole from @noble/post-quantum (`ml_kem768_x25519`), checked against the same vectors in `web/test/pubkey.test.js`.
 
 # Version 1 (read only)
 
