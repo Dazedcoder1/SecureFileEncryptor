@@ -26,7 +26,7 @@ def window(qtbot, tmp_path, monkeypatch, fast_params):
 
 
 def test_window_builds(window):
-    assert window.stack.count() == 5
+    assert window.stack.count() == 6
     assert window.stack.currentIndex() == PAGE_ENCRYPT
 
 
