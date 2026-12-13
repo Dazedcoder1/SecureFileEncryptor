@@ -37,6 +37,7 @@ def test_host_send_and_receive(qtbot, tmp_path, relay, page):
     guest = Peer(relay)
     guest.session.join(page.code_label.text())
     qtbot.waitUntil(lambda: page.status.text() == "Connected", timeout=5000)
+    assert guest.connected.wait(10)  # the page can be connected a moment before the guest is
     assert page.send_btn.isVisible() and not page.code_label.isVisible()
 
     # Send a file from the page; the guest accepts.
@@ -70,6 +71,7 @@ def test_decline(qtbot, relay, page):
     guest = Peer(relay)
     guest.session.join(page.code_label.text())
     qtbot.waitUntil(lambda: page.status.text() == "Connected", timeout=5000)
+    assert guest.connected.wait(10)  # the page can be connected a moment before the guest is
     import threading
 
     results = []
