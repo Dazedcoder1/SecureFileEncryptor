@@ -8,6 +8,12 @@ plugins {
 // Without them the release APK is signed with the build machine's debug key.
 val keystoreFile = System.getenv("SFE_KEYSTORE_FILE")?.takeIf { it.isNotBlank() && file(it).exists() }
 
+// One version for every app: the VERSION file at the top of the repo, which the release
+// build fills in from the release tag (scripts/version.py). Shown in Settings > About.
+val sfeVersion = rootProject.file("../VERSION").readText().trim().also {
+    require(Regex("""\d+\.\d+\.\d+""").matches(it)) { "VERSION holds '$it', not a version like 2.1.0" }
+}
+
 android {
     namespace = "io.github.dazedcoder1.sfe"
     compileSdk = 35
@@ -17,7 +23,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("SFE_VERSION_CODE") ?: "1").toInt()
-        versionName = "2.0.0"
+        versionName = sfeVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The room server this build uses (see relay/README.md). Empty: set one in Settings.
         val relay = (System.getenv("SFE_RELAY_URL") ?: "").trim().replace("\"", "")

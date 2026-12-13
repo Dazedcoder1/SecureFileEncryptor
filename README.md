@@ -159,7 +159,12 @@ python scripts/screenshots.py docs/screenshots
 
 On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
 
-Publishing a GitHub release (for example tag `v2.1.0`) runs the *Build apps* workflow, which builds the Windows installer and portable zip, the macOS app and the Linux archive and attaches them to the release.
+### Releasing
+
+1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
+2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
+
+The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
 
 ## Changes
 

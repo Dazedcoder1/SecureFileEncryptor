@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,15 @@ class AppSmokeTest {
         rule.onNodeWithText("Security level for new files", substring = true, ignoreCase = true).assertIsDisplayed()
         rule.onNodeWithText("Activity").performClick()
         rule.onNodeWithText("Nothing yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowsTheVersion() {
+        // The build reads the version from the repo's VERSION file (see scripts/version.py).
+        assertTrue(BuildConfig.VERSION_NAME, Regex("""\d+\.\d+\.\d+""").matches(BuildConfig.VERSION_NAME))
+        rule.onNodeWithText("Settings").performClick()
+        scrollTo("Version ${BuildConfig.VERSION_NAME}")
+        rule.onNodeWithText("Version ${BuildConfig.VERSION_NAME}").assertIsDisplayed()
     }
 
     @Test
