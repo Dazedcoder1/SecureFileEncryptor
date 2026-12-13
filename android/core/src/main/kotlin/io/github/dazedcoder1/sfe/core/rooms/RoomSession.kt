@@ -441,14 +441,19 @@ class RoomSession(
     /** Stop the transfer with this id, in either direction. */
     fun cancel(id: Long) {
         outgoing?.takeIf { it.id == id }?.let { job ->
+            // Tell the other device first, so the cancel goes out before any new offer.
+            sendJson("t" to "cancel", "id" to id)
             job.cancelled = true
             job.reply.complete("cancel")
             job.received.complete(false)
             synchronized(job) { (job as Object).notifyAll() }
+            return
         }
         post {
-            if (incoming?.id == id) abortIncoming()
-            sendJson("t" to "cancel", "id" to id)
+            if (incoming?.id == id) {
+                abortIncoming()
+                sendJson("t" to "cancel", "id" to id)
+            }
         }
     }
 
