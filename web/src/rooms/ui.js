@@ -109,14 +109,8 @@ function newSession() {
     }
     renderTransfers();
   });
-  s.on('changed', (c) => {
-    const names = listNames(c.names);
-    banner(
-      c.dir === 'out'
-        ? `${names} changed since the other device got part of it. Send it again.`
-        : `${names} did not arrive as sent, so it was not kept. Ask for it again.`,
-    );
-  });
+  // Same words as the desktop app: the file was not kept, the rest of the transfer went on.
+  s.on('changed', (c) => banner(`${listNames(c.names)} changed since last time. Send ${c.names.length === 1 ? 'it' : 'them'} again.`));
   s.on('received', (r) => {
     transfers = transfers.filter((t) => !(t.dir === 'in' && t.offer === r.id && t.summary));
     renderTransfers();

@@ -14,7 +14,15 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /** One side of a room in a test, recording what happens. */
-class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = true, connectTimeoutMs: Long = 15_000) {
+class Peer(
+    url: String,
+    connector: RelayConnector,
+    val autoAccept: Boolean? = true,
+    connectTimeoutMs: Long = 15_000,
+    maxProtocol: Int = RoomSession.PROTOCOL_MAX,
+    saver: RoomSession.Saver? = null,
+) {
+    val changed = CopyOnWriteArrayList<Pair<Boolean, List<String>>>()
     @Volatile var failSave = false
     val saveFailures = CopyOnWriteArrayList<String>()
     val states = CopyOnWriteArrayList<RoomSession.State>()
@@ -30,7 +38,7 @@ class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = tr
     lateinit var session: RoomSession
 
     init {
-        session = RoomSession(url, connector, object : RoomSession.Listener {
+        val listener = object : RoomSession.Listener {
         override fun onState(state: RoomSession.State, error: String?, message: String?) {
             states += state
             if (error != null) errors += error
@@ -49,13 +57,19 @@ class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = tr
         override fun onReceived(id: Long) { received.complete(id) }
         override fun onSaveFailed(id: Long, message: String) { saveFailures += message }
         override fun onAway(away: RoomSession.Away?) { aways += away }
-    }, app = "test", connectTimeoutMs = connectTimeoutMs) { meta ->
-        if (failSave) throw java.io.IOException("disk full")
-        val buf = ByteArrayOutputStream()
-        object : RoomSession.Sink {
-            override fun write(bytes: ByteArray, off: Int, len: Int) = buf.write(bytes, off, len)
-            override fun close(): Any? = buf.toByteArray().also { files += meta.name to it }
-            override fun abort() {}
+        override fun onChanged(incoming: Boolean, id: Long, names: List<String>) { changed += incoming to names }
+    }
+    session = if (saver != null) {
+        RoomSession(url, connector, listener, app = "test", connectTimeoutMs = connectTimeoutMs, maxProtocol = maxProtocol, saver = saver)
+    } else {
+        RoomSession(url, connector, listener, app = "test", connectTimeoutMs = connectTimeoutMs, maxProtocol = maxProtocol) { meta ->
+            if (failSave) throw java.io.IOException("disk full")
+            val buf = ByteArrayOutputStream()
+            object : RoomSession.Sink {
+                override fun write(bytes: ByteArray, off: Int, len: Int) = buf.write(bytes, off, len)
+                override fun close(): Any? = buf.toByteArray().also { files += meta.name to it }
+                override fun abort() {}
+            }
         }
     }
     }
