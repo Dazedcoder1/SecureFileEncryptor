@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dazedcoder1.sfe.MainViewModel
 import io.github.dazedcoder1.sfe.Transfer
+import io.github.dazedcoder1.sfe.core.rooms.RoomSession
 import io.github.dazedcoder1.sfe.core.rooms.RoomSession.State
 
 private const val WEBSITE = "https://dazedcoder1.github.io/SecureFileEncryptor/"
@@ -203,11 +204,23 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                 item {
                     SfeCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(p.success))
+                            val away = rooms.away
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(if (away == null) p.success else p.warning))
                             Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                                Text("Connected", color = p.text, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "End-to-end encrypted through the room server. ${peerName(rooms.peerApp)}",
+                                    when (away) {
+                                        RoomSession.Away.SELF -> "Reconnecting…"
+                                        RoomSession.Away.PEER -> "Waiting for the other device…"
+                                        null -> "Connected"
+                                    },
+                                    color = p.text, fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    when (away) {
+                                        RoomSession.Away.SELF -> "This phone lost its connection to the room. Getting back in, and nothing sent so far is lost."
+                                        RoomSession.Away.PEER -> "It stepped away, for example to pick a file. The room stays open for a few minutes until it comes back."
+                                        null -> "End-to-end encrypted through the room server. ${peerName(rooms.peerApp)}"
+                                    },
                                     color = p.muted, fontSize = 12.sp, lineHeight = 16.sp,
                                 )
                             }

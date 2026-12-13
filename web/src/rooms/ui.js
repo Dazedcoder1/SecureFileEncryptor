@@ -254,7 +254,7 @@ function render() {
   if (state === 'waiting') $('room-code').textContent = session.code;
 
   const connected = state === 'connected';
-  $('room-dot').classList.toggle('on', connected);
+  $('room-dot').classList.toggle('on', connected && !session.away);
   $('room-leave').hidden = state === 'closed';
   let title = 'Connecting…';
   let sub = 'Checking the code with the other device.';
@@ -276,6 +276,13 @@ function render() {
       session.transport === 'direct'
         ? 'Direct connection to the other device.'
         : 'Through the room server, end-to-end encrypted.';
+    if (session.away === 'self') {
+      title = 'Reconnecting…';
+      sub = 'This device lost its connection to the room. Getting back in, and nothing sent so far is lost.';
+    } else if (session.away === 'peer') {
+      title = 'Waiting for the other device…';
+      sub = 'It stepped away, for example to pick a file. The room stays open for a few minutes until it comes back.';
+    }
   }
   if (state === 'closed') {
     title = 'Room closed';
@@ -406,6 +413,17 @@ export function initRooms(helpers) {
   direct.checked = localStorage.getItem(DIRECT_KEY) !== 'off';
   direct.disabled = !('RTCPeerConnection' in window);
   direct.addEventListener('change', () => localStorage.setItem(DIRECT_KEY, direct.checked ? 'on' : 'off'));
+
+  // Picking a file or switching apps can hide this page and drop its connection.
+  // When it is shown again, check the room connection and keep the screen awake.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !session) return;
+    session.checkConnection();
+    if (session.state === 'connected') {
+      wakeLock = null; // the browser let go of it when the page was hidden
+      holdWakeLock(true);
+    }
+  });
 
   $('room-host').addEventListener('click', startRoom);
   $('room-join-form').addEventListener('submit', joinRoom);

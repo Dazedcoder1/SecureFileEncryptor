@@ -19,7 +19,9 @@ function open(path) {
   const msgs = [];
   ws.onmessage = (e) => {
     if (e.data === 'pong') return;
-    msgs.push(typeof e.data === 'string' ? JSON.parse(e.data) : e.data);
+    const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+    if (msg.t === 'ready') delete msg.resume;
+    msgs.push(msg);
   };
   const closed = new Promise((resolve) => (ws.onclose = resolve));
   const opened = new Promise((resolve, reject) => {

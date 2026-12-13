@@ -16,6 +16,8 @@ const MAX_FILES = 1000;
 const FRAME_PAKE = 0x50; // 'P'
 const FRAME_CONFIRM = 0x43; // 'C'
 const FRAME_SEALED = 0x45; // 'E'
+const FRAME_RESUME = 0x52; // 'R': after a dropped connection, how many sealed frames arrived
+const FRAME_RESENT = 0x46; // 'F': a sealed frame sent again, with its number
 const MSG_JSON = 0x01;
 const MSG_DATA = 0x02;
 const DIRECT_WAIT_MS = 8000;
@@ -24,6 +26,10 @@ const EXCHANGE_TIMEOUT_MS = 30_000;
 const SLOW_EXCHANGE_MS = 8000; // then say what we're waiting for
 const CONNECT_TIMEOUT_MS = 15_000; // one try at reaching the relay
 const CONNECT_TRIES = 3;
+const RESUME_MS = 3 * 60_000; // how long a device that dropped out keeps trying to come back
+const RESUME_RETRY_MS = 2000;
+const RING_BYTES = 12 * 1024 * 1024; // sent frames kept to send again after a drop
+const PONG_LATE_MS = 20_000; // a ping unanswered this long: the connection is gone
 
 export const MESSAGES = {
   'no-room': "There's no room with that code. Check the number, or ask for a new code.",
@@ -38,6 +44,8 @@ export const MESSAGES = {
   timeout: 'The other device stopped responding.',
   protocol: 'The other device sent something this version does not understand.',
   'direct-lost': 'The direct connection to the other device dropped.',
+  'away-too-long': "The other device didn't come back in time, so the room closed.",
+  'lost-connection': "This device lost its connection to the room and couldn't get back in time, so the room closed.",
   'bad-request': 'The room server refused the request.',
   'host-away':
     "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
@@ -95,6 +103,13 @@ export function blobSink(meta) {
   };
 }
 
+const counterBytes = (n) => {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, BigInt(n));
+  return b;
+};
+const readCounter = (frame, at) => Number(new DataView(frame.buffer, frame.byteOffset + at, 8).getBigUint64(0));
+
 const nonceFor = (n) => {
   const iv = new Uint8Array(12);
   new DataView(iv.buffer).setBigUint64(4, BigInt(n));
@@ -134,6 +149,21 @@ export class RoomSession extends Emitter {
     this.incoming = null; // the transfer we are receiving
     this.offerSeq = 0;
     this.waiters = new Map();
+    // Coming back after a dropped connection (see docs/ROOMS.md, "Resuming").
+    this.nameplate = null;
+    this.token = null; // from the relay, to rejoin this room
+    this.away = null; // null | 'self' (reconnecting) | 'peer' (the other device stepped away)
+    this.held = false; // sealed frames are kept, not sent, until the other side says what it has
+    this.ring = []; // [{ n, ct }] sealed frames already made, newest last
+    this.ringBytes = 0;
+    this.arrived = 0; // sealed frames that reached us, counted as they arrive
+    this.lastPong = 0;
+    this.lastPing = 0;
+  }
+
+  /** Both devices and the relay can pick up a dropped connection. */
+  resumable() {
+    return !!(this.token && this.peer?.resume && this.state === 'connected');
   }
 
   setState(state, extra) {
@@ -156,6 +186,7 @@ export class RoomSession extends Emitter {
       // A slow or dropped first connection is common on phones: try again.
       if (result === 'network' && ++networkTries < CONNECT_TRIES) continue;
       if (result !== 'ready') return this.fail(result);
+      this.nameplate = nameplate;
       this.code = makeCode(nameplate);
       this.w = await passwordScalar(this.code);
       this.setState('waiting');
@@ -180,6 +211,7 @@ export class RoomSession extends Emitter {
       if (result !== 'network') break;
     }
     if (result !== 'ready') return this.fail(result);
+    this.nameplate = parsed.nameplate;
     this.beginExchange();
   }
 
@@ -188,7 +220,7 @@ export class RoomSession extends Emitter {
   }
 
   /** Resolves with 'ready', or a relay error code. */
-  connect(nameplate, role) {
+  connect(nameplate, role, resume = null) {
     return new Promise((resolve) => {
       let settled = false;
       const settle = (v) => {
@@ -199,7 +231,8 @@ export class RoomSession extends Emitter {
       };
       let ws;
       try {
-        ws = new this.opts.WebSocket(`${this.relayBase()}/v1/rooms/${nameplate}?role=${role}`);
+        const back = resume ? `&resume=${encodeURIComponent(resume)}` : '';
+        ws = new this.opts.WebSocket(`${this.relayBase()}/v1/rooms/${nameplate}?role=${role}${back}`);
       } catch {
         settle('network');
         return;
@@ -217,7 +250,10 @@ export class RoomSession extends Emitter {
       }, this.opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
       ws.onmessage = (e) => {
         if (typeof e.data === 'string') {
-          if (e.data === 'pong') return;
+          if (e.data === 'pong') {
+            if (this.ws === ws) this.lastPong = Date.now();
+            return;
+          }
           let msg;
           try {
             msg = JSON.parse(e.data);
@@ -233,16 +269,21 @@ export class RoomSession extends Emitter {
             }
             if (msg.t === 'ready') {
               this.ws = ws;
-              this.out = ws;
-              this.keepAlive = setInterval(() => this.ws?.readyState === 1 && this.ws.send('ping'), 25_000);
+              if (this.transport !== 'direct') this.out = ws;
+              if (typeof msg.resume === 'string') this.token = msg.resume;
+              this.lastPong = Date.now();
+              this.lastPing = 0;
+              clearInterval(this.keepAlive);
+              this.keepAlive = setInterval(() => this.ping(), 25_000);
               settle('ready');
             } else settle(reasonFor(msg) || 'bad-request');
             return;
           }
-          this.onRelayNotice(msg);
+          if (this.ws === ws) this.onRelayNotice(msg);
           return;
         }
-        this.receive(new Uint8Array(e.data));
+        // Frames still arriving on a connection we gave up on are not counted.
+        if (this.ws === ws) this.receive(new Uint8Array(e.data));
       };
       ws.onerror = () => {
         clearTimeout(deadline);
@@ -259,13 +300,174 @@ export class RoomSession extends Emitter {
   onRelayNotice(msg) {
     if (msg.t === 'peer' && this.role === 'host' && this.state === 'waiting') {
       this.beginExchange();
+    } else if (msg.t === 'away' && this.resumable()) {
+      // The other device dropped out, most likely to pick a file. Keep what we
+      // send until it is back and says what it has.
+      this.held = true;
+      this.setAway('peer');
+    } else if (msg.t === 'back') {
+      if (this.away === 'peer') this.setAway(null);
     } else if (msg.t === 'closed' || msg.t === 'error') {
       this.fail(reasonFor(msg) || 'peer-left');
     }
   }
 
+  setAway(away) {
+    if (this.away === away) return;
+    this.away = away;
+    if (this.state !== 'closed') this.emit('state', { state: this.state, away, transport: this.transport, peer: this.peer });
+  }
+
+  ping() {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return;
+    // A phone that slept can keep a connection that looks open but is gone.
+    if (this.lastPing > this.lastPong && Date.now() - this.lastPing > PONG_LATE_MS) return this.dropRelay(ws);
+    try {
+      if (this.lastPong >= this.lastPing) this.lastPing = Date.now();
+      ws.send('ping');
+    } catch {
+      this.dropRelay(ws);
+    }
+  }
+
+  /** Called when the page is shown again: check the connection is still there. */
+  checkConnection() {
+    const ws = this.ws;
+    if (!ws || this.state === 'closed') return;
+    const asked = Date.now();
+    try {
+      ws.send('ping');
+    } catch {
+      return this.dropRelay(ws);
+    }
+    setTimeout(() => {
+      if (this.ws === ws && this.lastPong < asked) this.dropRelay(ws);
+    }, 5000);
+  }
+
+  /** Stop using this relay connection, as if it had closed. */
+  dropRelay(ws) {
+    if (this.ws !== ws) return;
+    try {
+      ws.close();
+    } catch {
+      /* ignore */
+    }
+    this.onRelayClosed();
+  }
+
   onRelayClosed() {
-    if (this.state !== 'closed') this.fail(this.state === 'connected' ? 'peer-left' : 'network');
+    if (this.state === 'closed') return;
+    this.ws = null;
+    clearInterval(this.keepAlive);
+    if (this.resumable()) {
+      this.reconnect();
+      return;
+    }
+    this.fail(this.state === 'connected' ? 'peer-left' : 'network');
+  }
+
+  /** Our connection to the relay dropped: get back into the room and carry on. */
+  async reconnect() {
+    if (this.reconnecting) return;
+    this.reconnecting = true;
+    this.held = true;
+    this.awaitingResume = true;
+    if (this.out !== this.dc || this.transport !== 'direct') this.out = null;
+    // The direct link usually goes with it; if not, it carries on.
+    this.setAway('self');
+    const until = Date.now() + RESUME_MS;
+    try {
+      while (this.state !== 'closed') {
+        const result = await this.connect(this.nameplate, this.role, this.token);
+        if (this.state === 'closed') return;
+        if (result === 'ready') {
+          if (this.transport === 'direct' && this.dc?.readyState !== 'open') this.toRelay();
+          this.setAway(null);
+          this.askResume();
+          return;
+        }
+        // The room is gone: the other device left, or it waited too long.
+        if (result !== 'network') return this.fail('lost-connection');
+        if (Date.now() >= until) return this.fail('lost-connection');
+        await new Promise((r) => setTimeout(r, RESUME_RETRY_MS));
+      }
+    } finally {
+      this.reconnecting = false;
+    }
+  }
+
+  /** Go on through the relay after the direct link dropped. */
+  toRelay() {
+    this.dropDirect();
+    this.directLive = false;
+    this.directInbox = [];
+    this.transport = 'relay';
+    this.out = this.ws;
+    this.emit('state', { state: this.state, transport: 'relay', peer: this.peer, away: this.away });
+  }
+
+  /** Tell the other device how much reached us; it answers the same and sends what we missed. */
+  askResume() {
+    this.held = true;
+    // Sealed frames sent before the other side heard this are dropped here; they come again.
+    this.awaitingResume = true;
+    this.sendRaw(new Uint8Array([FRAME_RESUME, 0, ...counterBytes(this.arrived)]));
+  }
+
+  onResumeFrame(frame) {
+    if (frame.length !== 10 || !this.confirmed || !this.peer?.resume) return this.fail('protocol');
+    const theirs = readCounter(frame, 2);
+    if (frame[1] === 0) {
+      this.sendRaw(new Uint8Array([FRAME_RESUME, 1, ...counterBytes(this.arrived)]));
+      this.resend(theirs);
+    } else {
+      this.awaitingResume = false;
+      if (this.held) this.resend(theirs);
+    }
+  }
+
+  /** Send again every sealed frame from number `from` on, then carry on as normal. */
+  resend(from) {
+    this.sendChain = this.sendChain.then(() => {
+      if (this.state === 'closed') return;
+      if (from > this.sendCount) return this.fail('protocol');
+      const first = this.ring.length ? this.ring[0].n : this.sendCount;
+      if (from < first) return this.fail('lost-connection');
+      const out = this.out;
+      try {
+        for (const { n, ct } of this.ring) {
+          if (n < from) continue;
+          const frame = new Uint8Array(ct.length + 9);
+          frame[0] = FRAME_RESENT;
+          frame.set(counterBytes(n), 1);
+          frame.set(ct, 9);
+          out?.send(frame);
+        }
+      } catch {
+        return this.onSendFailed();
+      }
+      this.held = false;
+      if (this.away === 'peer') this.setAway(null);
+      this.outgoing?.wake?.();
+    });
+  }
+
+  onSendFailed() {
+    if (this.transport === 'direct') return this.onDirectClosed();
+    if (this.resumable() && this.ws) return this.dropRelay(this.ws);
+    this.fail('peer-left');
+  }
+
+  onDirectClosed() {
+    if (this.transport !== 'direct' || this.state === 'closed') return;
+    if (!this.resumable()) return this.fail('direct-lost');
+    this.awaitingResume = true;
+    this.held = true;
+    this.toRelay();
+    if (this.ws) this.askResume();
+    else this.reconnect();
   }
 
   beginExchange() {
@@ -303,18 +505,26 @@ export class RoomSession extends Emitter {
       plain[0] = type;
       plain.set(body, 1);
       const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonceFor(n) }, this.sendKey, plain));
+      if (this.peer?.resume || (this.confirmed && !this.peer)) this.keep(n, ct);
+      const out = this.out;
+      if (!out || this.held) return;
       const frame = new Uint8Array(ct.length + 1);
       frame[0] = FRAME_SEALED;
       frame.set(ct, 1);
-      const out = this.out;
-      if (!out) return;
       try {
         out.send(frame);
       } catch {
-        this.fail(this.transport === 'direct' ? 'direct-lost' : 'peer-left');
+        this.onSendFailed();
       }
     });
     return this.sendChain;
+  }
+
+  /** Keep a sealed frame for sending again; old ones go once the ring is full. */
+  keep(n, ct) {
+    this.ring.push({ n, ct });
+    this.ringBytes += ct.length;
+    while (this.ringBytes > RING_BYTES && this.ring.length > 1) this.ringBytes -= this.ring.shift().ct.length;
   }
 
   sendJson(msg, evenIfClosed = false) {
@@ -325,6 +535,21 @@ export class RoomSession extends Emitter {
     if (fromDirect && !this.directLive) {
       this.directInbox.push(frame);
       return;
+    }
+    if (frame[0] === FRAME_RESUME) return this.onResumeFrame(frame);
+    if (frame[0] === FRAME_RESENT) {
+      if (frame.length < 9 || !this.confirmed) return this.fail('protocol');
+      const n = readCounter(frame, 1);
+      if (n < this.arrived) return; // already have it
+      if (n > this.arrived) return this.fail('protocol');
+      const sealed = new Uint8Array(frame.length - 8);
+      sealed[0] = FRAME_SEALED;
+      sealed.set(frame.subarray(9), 1);
+      frame = sealed;
+    }
+    if (frame[0] === FRAME_SEALED) {
+      if (this.awaitingResume) return;
+      this.arrived++;
     }
     this.recvChain = this.recvChain
       .then(() => this.handleFrame(frame))
@@ -356,7 +581,7 @@ export class RoomSession extends Emitter {
       this.confirmed = true;
       clearTimeout(this.exchangeTimer);
       this.pake = null;
-      this.sendJson({ t: 'hello', v: PROTOCOL, app: this.opts.app, rtc: !!this.opts.RTCPeerConnection });
+      this.sendJson({ t: 'hello', v: PROTOCOL, app: this.opts.app, rtc: !!this.opts.RTCPeerConnection, resume: !!this.token });
       return;
     }
     if (kind === FRAME_SEALED && this.confirmed) {
@@ -462,7 +687,7 @@ export class RoomSession extends Emitter {
     dc.bufferedAmountLowThreshold = 1024 * 1024;
     dc.onmessage = (e) => this.receive(new Uint8Array(e.data), true);
     dc.onclose = () => {
-      if (this.transport === 'direct' && this.state !== 'closed') this.fail('direct-lost');
+      if (this.dc === dc) this.onDirectClosed();
     };
     return opened;
   }
@@ -774,8 +999,11 @@ export class RoomSession extends Emitter {
   teardown() {
     clearInterval(this.keepAlive);
     this.dropDirect();
+    this.ring = [];
+    this.ringBytes = 0;
     try {
-      this.ws?.close();
+      // 'bye' tells the relay this device left on purpose, so the room ends now.
+      this.ws?.close(1000, 'bye');
     } catch {
       /* ignore */
     }
