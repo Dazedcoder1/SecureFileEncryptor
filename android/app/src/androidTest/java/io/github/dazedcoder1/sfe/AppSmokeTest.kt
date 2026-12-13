@@ -56,20 +56,24 @@ class AppSmokeTest {
         Prefs(rule.activity).lockWithKey = false
     }
 
+    /** Section titles show in capitals, so match them without case. */
+    private fun seeTitle(text: String) {
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText(text, ignoreCase = true))
+        rule.onNodeWithText(text, ignoreCase = true).assertIsDisplayed()
+    }
+
     @Test
     fun lockWithKeyAndKeysPage() {
+        scrollTo("Public key")
         rule.onNodeWithText("Public key").performClick()
-        scrollTo("Encrypt for")
-        rule.onNodeWithText("Encrypt for").assertIsDisplayed()
+        seeTitle("Encrypt for")
         rule.onNodeWithText("Manage keys").performClick()
-        scrollTo("Create a key")
-        rule.onNodeWithText("Create a key").assertIsDisplayed()
-        scrollTo("Add someone's key")
-        rule.onNodeWithText("Add someone's key").assertIsDisplayed()
-        rule.onNode(hasScrollAction()).performScrollToNode(hasText(" Back"))
+        seeTitle("Create a key")
+        seeTitle("Add someone's key")
+        scrollTo(" Back")
         rule.onNodeWithText(" Back").performClick()
         // Back on Encrypt, where the password field is hidden while Public key is chosen.
-        scrollTo("Lock with")
+        scrollTo("Public key")
         rule.onNodeWithText("Password").performClick()
         scrollTo("Suggest a strong password")
         rule.onNodeWithText("Suggest a strong password").assertIsDisplayed()
