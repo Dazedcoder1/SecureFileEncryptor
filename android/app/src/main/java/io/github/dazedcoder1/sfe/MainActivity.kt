@@ -26,8 +26,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (intent?.getBooleanExtra("selftest", false) == true) {
             thread(name = "sfe-selftest") {
-                val result = runCatching { SelfTest.run() }.getOrElse { "SFE_SELFTEST FAILED: $it" }
-                Log.i("SFE", result)
+                runCatching { SelfTest.run() }
+                    .onSuccess { Log.i("SFE", it) }
+                    .onFailure { Log.e("SFE", "SFE_SELFTEST FAILED: $it", it) }
             }
         }
         if (savedInstanceState == null) handle(intent)
