@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Rooms no longer sit on "Connecting…". Reaching the room server now gives up after 15 seconds and tries again (three tries), the Android app tries IPv4 first so a network with broken IPv6 doesn't stall it, and the website shows "Opening a room…" while it gets a code. If the device that made a room has gone quiet (a phone whose page went to sleep), the room server tells the person joining straight away instead of leaving them waiting, and both apps say to keep the room open on screen until the other person joins.
+
 ### New
 
 - **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers), and the *Room relay* workflow puts it online once the Cloudflare secrets are saved.

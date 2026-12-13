@@ -244,3 +244,76 @@ describe.skipIf(!haveRelay)('sending through a room', () => {
     expect((await closed).message).toMatch(/no room with that code/);
   });
 });
+
+// Getting into a room on a poor connection, or with a host that went to sleep.
+describe.skipIf(!haveRelay)('getting into a room', () => {
+  let relay;
+  beforeAll(async () => {
+    const { startRelay } = await import('../../relay/test/helpers.js');
+    relay = await startRelay({ HOST_SILENT_SECONDS: '2' });
+  }, 120_000);
+  afterAll(async () => relay?.stop());
+
+  const until = (session, state) =>
+    new Promise((resolve) => {
+      if (session.state === state) resolve({ state });
+      const off = session.on('state', (e) => {
+        if (e.state === state) {
+          off();
+          resolve(e);
+        }
+      });
+    });
+
+  // A WebSocket whose first few connections stall without an answer.
+  const flaky = (stalls) => {
+    const made = { stalled: 0 };
+    class Flaky {
+      constructor(url) {
+        if (made.stalled < stalls) {
+          made.stalled++;
+          return { readyState: 0, close() {}, send() {} };
+        }
+        return new WebSocket(url);
+      }
+    }
+    return { Flaky, made };
+  };
+
+  it('tries again when the room server does not answer', async () => {
+    const h = flaky(2);
+    const g = flaky(1);
+    const host = new RoomSession({ relayUrl: relay.url, WebSocket: h.Flaky, connectTimeoutMs: 300 });
+    const guest = new RoomSession({ relayUrl: relay.url, WebSocket: g.Flaky, connectTimeoutMs: 300 });
+    const states = [];
+    host.on('state', (e) => states.push(e.state));
+    const code = await host.host();
+    expect(states[0]).toBe('opening');
+    expect(h.made.stalled).toBe(2);
+    await guest.join(code);
+    expect(g.made.stalled).toBe(1);
+    await Promise.all([until(host, 'connected'), until(guest, 'connected')]);
+    host.close();
+  }, 30_000);
+
+  it('gives up with a message when the room server never answers', async () => {
+    const h = flaky(99);
+    const host = new RoomSession({ relayUrl: relay.url, WebSocket: h.Flaky, connectTimeoutMs: 200 });
+    const closed = until(host, 'closed');
+    await host.host();
+    expect((await closed).message).toMatch(/Couldn't reach the room server/);
+    expect(h.made.stalled).toBe(3);
+  });
+
+  it('tells the guest at once when the host stopped answering', async () => {
+    const host = new RoomSession({ relayUrl: relay.url });
+    const guest = new RoomSession({ relayUrl: relay.url });
+    const code = await host.host();
+    const hostClosed = until(host, 'closed');
+    await new Promise((r) => setTimeout(r, 3500)); // no keep-alive ping in that time
+    const guestClosed = until(guest, 'closed');
+    await guest.join(code);
+    expect((await guestClosed).message).toMatch(/isn't answering anymore/);
+    expect((await hostClosed).message).toMatch(/asleep/);
+  }, 30_000);
+});

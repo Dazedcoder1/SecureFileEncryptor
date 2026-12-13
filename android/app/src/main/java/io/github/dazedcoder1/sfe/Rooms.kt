@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -24,14 +25,24 @@ import okio.ByteString.Companion.toByteString
 import java.io.BufferedOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Relay connections over OkHttp. */
+/**
+ * Relay connections over OkHttp. IPv4 addresses are tried first: this OkHttp
+ * tries one address at a time, so a network with broken IPv6 would otherwise
+ * spend the whole wait on addresses that can't answer.
+ */
 class OkHttpConnector : RelayConnector {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+        })
         .build()
 
     override fun open(url: String, events: RelayEvents): RelaySocket {
@@ -111,8 +122,11 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
         message = null
         peerApp = null
         transfers.clear()
+        var me: RoomSession? = null
+        // A room that was left can still report late; only the current one updates the screen.
+        fun mine(block: () -> Unit) = main { if (me != null && session === me) block() }
         val listener = object : RoomSession.Listener {
-            override fun onState(state: RoomSession.State, error: String?, message: String?) = main {
+            override fun onState(state: RoomSession.State, error: String?, message: String?) = mine {
                 this@Rooms.state = state
                 if (state == RoomSession.State.CONNECTED) peerApp = session?.peerApp
                 if (state == RoomSession.State.CLOSED) {
@@ -124,19 +138,20 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                     }
                 }
             }
-            override fun onCode(code: String) = main { this@Rooms.code = code }
-            override fun onOffer(offer: RoomSession.Offer) = main { this@Rooms.offer = offer }
-            override fun onProgress(progress: RoomSession.Progress) = main { progress(progress) }
-            override fun onReceived(id: Long) = main { finish(id, true, "Received") }
-            override fun onSaveFailed(id: Long, message: String) = main {
+            override fun onCode(code: String) = mine { this@Rooms.code = code }
+            override fun onOffer(offer: RoomSession.Offer) = mine { this@Rooms.offer = offer }
+            override fun onProgress(progress: RoomSession.Progress) = mine { progress(progress) }
+            override fun onReceived(id: Long) = mine { finish(id, true, "Received") }
+            override fun onSaveFailed(id: Long, message: String) = mine {
                 finish(id, true, "Could not save: $message")
             }
-            override fun onCancelled(incoming: Boolean, id: Long) = main {
+            override fun onCancelled(incoming: Boolean, id: Long) = mine {
                 finish(id, incoming, if (incoming) "The sender stopped" else "They stopped it")
             }
         }
         val s = RoomSession(url, OkHttpConnector(), listener, app = "android") { meta -> sink(meta) }
         session = s
+        me = s
         return s
     }
 

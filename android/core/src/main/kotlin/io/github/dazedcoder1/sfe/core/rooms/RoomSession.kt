@@ -50,6 +50,8 @@ class RoomSession(
     private val connector: RelayConnector,
     private val listener: Listener,
     private val app: String = "android",
+    /** How long one try at reaching the relay may take. */
+    private val connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
     private val sinks: (IncomingFile) -> Sink,
 ) {
     enum class State { IDLE, WAITING, CONNECTING, VERIFYING, CONNECTED, CLOSED }
@@ -109,6 +111,7 @@ class RoomSession(
     private var sendCount = 0L
     private var recvCount = 0L
     private var gotHello = false
+    @Volatile private var closing = false
 
     private class OutJob(val id: Long, val total: Long) {
         val reply = CompletableFuture<String>()
@@ -158,10 +161,14 @@ class RoomSession(
     /** Open a new room. Returns the code to give the other person, or null if it failed (see onState). */
     fun host(): String? {
         role = "host"
+        var networkTries = 0
         for (attempt in 0 until 12) {
             val nameplate = RoomCode.nameplateFor(attempt)
             val result = connect(nameplate, "host")
+            if (closing) return null
             if (result == "taken") continue
+            // A slow or dropped first connection is common on phones: try again.
+            if (result == "network" && ++networkTries < CONNECT_TRIES) continue
             if (result != "ready") {
                 post { fail(result) }
                 return null
@@ -188,7 +195,12 @@ class RoomSession(
         code = parsed.code
         w = Spake2.passwordScalar(parsed.code)
         post { setState(State.CONNECTING) }
-        val result = connect(parsed.nameplate, "guest")
+        var result = "network"
+        for (tries in 0 until CONNECT_TRIES) {
+            result = connect(parsed.nameplate, "guest")
+            if (closing) return
+            if (result != "network") break
+        }
         if (result != "ready") {
             post { fail(result) }
             return
@@ -205,7 +217,7 @@ class RoomSession(
                     if (text == "pong") return
                     val m = runCatching { Json.parse(text) as? Map<*, *> }.getOrNull() ?: return
                     if (!result.isDone) {
-                        result.complete(if (m["t"] == "ready") "ready" else (m["code"] as? String ?: "bad-request"))
+                        result.complete(if (m["t"] == "ready") "ready" else (reasonFor(m) ?: "bad-request"))
                         return
                     }
                     post { onRelayNotice(m) }
@@ -223,11 +235,15 @@ class RoomSession(
         }
         mine = sock
         val r = try {
-            result.get(30, TimeUnit.SECONDS)
+            result.get(connectTimeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             "network"
         } catch (e: Exception) {
             "network"
+        }
+        if (r == "ready" && closing) {
+            runCatching { sock.close() }
+            return "closed"
         }
         if (r == "ready") {
             socket = sock
@@ -241,7 +257,7 @@ class RoomSession(
     private fun onRelayNotice(m: Map<*, *>) {
         when (m["t"]) {
             "peer" -> if (role == "host" && state == State.WAITING) beginExchange()
-            "closed", "error" -> fail(m["code"] as? String ?: "peer-left")
+            "closed", "error" -> fail(reasonFor(m) ?: "peer-left")
         }
     }
 
@@ -596,7 +612,12 @@ class RoomSession(
     }
 
     /** Leave the room. */
-    fun close() = post {
+    fun close() {
+        closing = true
+        closeOnThread()
+    }
+
+    private fun closeOnThread() = post {
         if (state == State.CLOSED) return@post
         if (state == State.CONNECTED) {
             sendJson("t" to "bye", evenIfClosed = true)
@@ -634,7 +655,7 @@ class RoomSession(
         private const val MSG_JSON: Byte = 0x01
         private const val MSG_DATA: Byte = 0x02
 
-        /** What to tell the person for each way a room can end. Same wording as the website. */
+        /** What to tell the person for each way a room can end. Same wording as the website, but "app" for "page". */
         val MESSAGES = mapOf(
             "no-room" to "There's no room with that code. Check the number, or ask for a new code.",
             "full" to "Someone has already joined that room. Ask the sender for a new code.",
@@ -647,6 +668,18 @@ class RoomSession(
             "timeout" to "The other device stopped responding.",
             "protocol" to "The other device sent something this version does not understand.",
             "bad-request" to "The room server refused the request.",
+            "host-away" to "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
+            "asleep" to "The room closed because this app was asleep when the other device tried to join. Start a new room, and keep the app open on screen until they join.",
         )
+
+        /** One try at reaching the relay. */
+        private const val CONNECT_TIMEOUT_MS = 15_000L
+        private const val CONNECT_TRIES = 3
+
+        /** The reason for a relay notice: newer relays explain more in "why". */
+        private fun reasonFor(m: Map<*, *>): String? {
+            val why = m["why"] as? String
+            return if (why != null && MESSAGES.containsKey(why)) why else m["code"] as? String
+        }
     }
 }

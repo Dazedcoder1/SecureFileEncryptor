@@ -165,7 +165,7 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                     Text(code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = p.text)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Give this code to the other person. They can type it in this app, or open the website and join there. The code works once.",
+                        "Give this code to the other person. They can type it in this app, or open the website and join there. The code works once. Keep this screen open until they join.",
                         color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -187,7 +187,11 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
                         Text(
-                            if (rooms.state == State.VERIFYING) "Checking the code with the other device…" else "Connecting…",
+                            when {
+                                rooms.state == State.VERIFYING -> "Checking the code with the other device…"
+                                rooms.code == null -> "Opening a room…"
+                                else -> "Reaching the room server…"
+                            },
                             color = p.text, modifier = Modifier.padding(start = 10.dp).weight(1f),
                         )
                         TextButton(onClick = { rooms.leave() }) { Text("Cancel", color = p.danger) }
