@@ -246,7 +246,7 @@ async function saveAll() {
 function render() {
   const off = !RELAY_URL;
   const state = session?.state ?? 'idle';
-  const live = ['verifying', 'linking', 'connected'].includes(state) || (state === 'connecting' && session?.role === 'guest');
+  const live = ['opening', 'connecting', 'verifying', 'linking', 'connected'].includes(state);
   $('room-off').hidden = !off;
   $('room-start').hidden = off || (state !== 'idle' && state !== 'closed');
   $('room-wait').hidden = off || state !== 'waiting';
@@ -258,6 +258,17 @@ function render() {
   $('room-leave').hidden = state === 'closed';
   let title = 'Connecting…';
   let sub = 'Checking the code with the other device.';
+  if (state === 'opening') {
+    title = 'Opening a room…';
+    sub = 'Reaching the room server.';
+  }
+  if (state === 'connecting') sub = 'Reaching the room server.';
+  if (state === 'verifying' && session?.slow) {
+    sub =
+      session.role === 'guest'
+        ? 'Waiting for the device that made the room. Its room page needs to be open on screen.'
+        : 'Waiting for the other device to answer.';
+  }
   if (state === 'linking') sub = 'Trying a direct connection…';
   if (connected) {
     title = 'Connected';

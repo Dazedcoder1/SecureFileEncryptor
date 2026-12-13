@@ -14,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /** One side of a room in a test, recording what happens. */
-class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = true) {
+class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = true, connectTimeoutMs: Long = 15_000) {
     @Volatile var failSave = false
     val saveFailures = CopyOnWriteArrayList<String>()
     val states = CopyOnWriteArrayList<RoomSession.State>()
@@ -47,7 +47,7 @@ class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = tr
         override fun onProgress(progress: RoomSession.Progress) { this@Peer.onProgress(progress) }
         override fun onReceived(id: Long) { received.complete(id) }
         override fun onSaveFailed(id: Long, message: String) { saveFailures += message }
-    }, app = "test") { meta ->
+    }, app = "test", connectTimeoutMs = connectTimeoutMs) { meta ->
         if (failSave) throw java.io.IOException("disk full")
         val buf = ByteArrayOutputStream()
         object : RoomSession.Sink {
@@ -150,5 +150,82 @@ class RoomSessionTest {
         p.session.join("42-guitar-orbit")
         assertEquals("no-room", p.closed.get(10, TimeUnit.SECONDS))
         assertTrue(RoomSession.MESSAGES.getValue("no-room").startsWith("There's no room"))
+    }
+
+    /** Stalls the first few connections without an answer, like a poor phone network. */
+    private class Stalling(private val inner: RelayConnector, var stalls: Int) : RelayConnector {
+        @Volatile var stalled = 0
+        override fun open(url: String, events: RelayEvents): RelaySocket {
+            if (stalled < stalls) {
+                stalled++
+                return object : RelaySocket {
+                    override fun send(bytes: ByteArray) = false
+                    override fun sendText(text: String) = false
+                    override fun queued() = 0L
+                    override fun close() {}
+                }
+            }
+            return inner.open(url, events)
+        }
+    }
+
+    @Test
+    fun triesAgainWhenTheRelayDoesNotAnswer() {
+        val relay = FakeRelay()
+        val hostNet = Stalling(relay, 2)
+        val guestNet = Stalling(relay, 1)
+        val host = Peer(url, hostNet, connectTimeoutMs = 300)
+        val guest = Peer(url, guestNet, connectTimeoutMs = 300)
+        val code = host.session.host()
+        assertNotNull(code)
+        assertEquals(2, hostNet.stalled)
+        guest.session.join(code!!)
+        assertEquals(1, guestNet.stalled)
+        host.connected.get(10, TimeUnit.SECONDS)
+        guest.connected.get(10, TimeUnit.SECONDS)
+        host.session.close()
+    }
+
+    @Test
+    fun givesUpWhenTheRelayNeverAnswers() {
+        val net = Stalling(FakeRelay(), 99)
+        val p = Peer(url, net, connectTimeoutMs = 200)
+        assertEquals(null, p.session.host())
+        assertEquals("network", p.closed.get(10, TimeUnit.SECONDS))
+        assertEquals(3, net.stalled)
+    }
+
+    @Test
+    fun showsTheRelaysReasonWhenItGivesOne() {
+        val net = RelayConnector { _, events ->
+            Thread {
+                events.onText("""{"t":"error","code":"no-room","why":"host-away"}""")
+                events.onClosed()
+            }.start()
+            object : RelaySocket {
+                override fun send(bytes: ByteArray) = false
+                override fun sendText(text: String) = false
+                override fun queued() = 0L
+                override fun close() {}
+            }
+        }
+        val p = Peer(url, net)
+        p.session.join("42-guitar-orbit")
+        assertEquals("host-away", p.closed.get(10, TimeUnit.SECONDS))
+        // An unknown reason falls back to the code older apps know.
+        val q = Peer(url, RelayConnector { _, events ->
+            Thread {
+                events.onText("""{"t":"error","code":"no-room","why":"something-new"}""")
+                events.onClosed()
+            }.start()
+            object : RelaySocket {
+                override fun send(bytes: ByteArray) = false
+                override fun sendText(text: String) = false
+                override fun queued() = 0L
+                override fun close() {}
+            }
+        })
+        q.session.join("42-guitar-orbit")
+        assertEquals("no-room", q.closed.get(10, TimeUnit.SECONDS))
     }
 }

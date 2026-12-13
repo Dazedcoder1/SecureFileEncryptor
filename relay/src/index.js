@@ -91,16 +91,29 @@ export class Room {
     const used = await this.ctx.storage.get('used');
 
     let error = null;
+    let why = null;
     if (role === 'host') {
       if (hosts.length || guests.length) error = 'taken';
     } else if (!hosts.length) {
       error = 'no-room';
     } else if (guests.length || used) {
       error = 'full';
+    } else if (await this.hostAway(hosts)) {
+      // The device that made the room has stopped answering, most likely a phone
+      // whose page went to sleep. Close the room now rather than leave the guest
+      // waiting on a device that can't reply. Older apps know 'no-room'; newer
+      // ones show the reason in 'why'.
+      for (const h of hosts) {
+        send(h, { t: 'closed', code: 'expired', why: 'asleep' });
+        closeWith(h, 1000, 'asleep');
+      }
+      await this.clear();
+      error = 'no-room';
+      why = 'host-away';
     }
     if (error) {
       server.accept();
-      server.send(JSON.stringify({ t: 'error', code: error }));
+      server.send(JSON.stringify(why ? { t: 'error', code: error, why } : { t: 'error', code: error }));
       server.close(4000, error);
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -120,6 +133,23 @@ export class Room {
       for (const h of hosts) send(h, { t: 'peer' });
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * True when every host socket has been silent for longer than
+   * HOST_SILENT_SECONDS. Devices send "ping" every 25 seconds while they wait
+   * (a page in the background may slow that to about once a minute), and the
+   * relay notes when it last answered one.
+   */
+  async hostAway(hosts) {
+    const limit = this.minutes('HOST_SILENT_SECONDS', 150) * 1000;
+    const created = (await this.ctx.storage.get('created')) ?? 0;
+    let seen = created;
+    for (const h of hosts) {
+      const t = this.ctx.getWebSocketAutoResponseTimestamp?.(h);
+      if (t) seen = Math.max(seen, t.getTime());
+    }
+    return seen > 0 && Date.now() - seen > limit;
   }
 
   async webSocketMessage(ws, message) {

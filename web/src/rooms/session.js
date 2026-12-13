@@ -21,6 +21,9 @@ const MSG_DATA = 0x02;
 const DIRECT_WAIT_MS = 8000;
 const DIRECT_FOLLOW_MS = 5000;
 const EXCHANGE_TIMEOUT_MS = 30_000;
+const SLOW_EXCHANGE_MS = 8000; // then say what we're waiting for
+const CONNECT_TIMEOUT_MS = 15_000; // one try at reaching the relay
+const CONNECT_TRIES = 3;
 
 export const MESSAGES = {
   'no-room': "There's no room with that code. Check the number, or ask for a new code.",
@@ -36,7 +39,14 @@ export const MESSAGES = {
   protocol: 'The other device sent something this version does not understand.',
   'direct-lost': 'The direct connection to the other device dropped.',
   'bad-request': 'The room server refused the request.',
+  'host-away':
+    "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
+  asleep:
+    'The room closed because this page was asleep when the other device tried to join. Start a new room, and keep this page open on screen until they join.',
 };
+
+/** The message for a relay notice: newer relays explain more in 'why'. */
+const reasonFor = (msg) => (msg.why && MESSAGES[msg.why] ? msg.why : msg.code);
 
 const te = new TextEncoder();
 const td = new TextDecoder();
@@ -100,6 +110,7 @@ export class RoomSession extends Emitter {
    * @param {RTCIceServer[]} [opts.iceServers]
    * @param {(meta) => {write, close, abort}} [opts.sink] where received files go
    * @param {string} [opts.app] short label for the other device, e.g. "web"
+   * @param {number} [opts.connectTimeoutMs] how long one try at reaching the relay may take
    */
   constructor(opts) {
     super();
@@ -135,10 +146,15 @@ export class RoomSession extends Emitter {
   /** Open a new room and wait for someone to join. Emits 'code'. */
   async host() {
     this.role = 'host';
+    this.setState('opening');
+    let networkTries = 0;
     for (let attempt = 0; attempt < 12; attempt++) {
       const nameplate = nameplateFor(attempt);
       const result = await this.connect(nameplate, 'host');
+      if (this.state === 'closed') return null;
       if (result === 'taken') continue;
+      // A slow or dropped first connection is common on phones: try again.
+      if (result === 'network' && ++networkTries < CONNECT_TRIES) continue;
       if (result !== 'ready') return this.fail(result);
       this.code = makeCode(nameplate);
       this.w = await passwordScalar(this.code);
@@ -157,7 +173,12 @@ export class RoomSession extends Emitter {
     this.code = parsed.code;
     this.w = await passwordScalar(this.code);
     this.setState('connecting');
-    const result = await this.connect(parsed.nameplate, 'guest');
+    let result;
+    for (let tries = 0; tries < CONNECT_TRIES; tries++) {
+      result = await this.connect(parsed.nameplate, 'guest');
+      if (this.state === 'closed') return;
+      if (result !== 'network') break;
+    }
     if (result !== 'ready') return this.fail(result);
     this.beginExchange();
   }
@@ -184,6 +205,16 @@ export class RoomSession extends Emitter {
         return;
       }
       ws.binaryType = 'arraybuffer';
+      // Without a deadline a stalled connection would show "Connecting…" forever.
+      const deadline = setTimeout(() => {
+        if (settled) return;
+        settle('network');
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      }, this.opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
       ws.onmessage = (e) => {
         if (typeof e.data === 'string') {
           if (e.data === 'pong') return;
@@ -194,12 +225,18 @@ export class RoomSession extends Emitter {
             return;
           }
           if (!settled) {
+            clearTimeout(deadline);
+            if (this.state === 'closed') {
+              ws.close();
+              settle('closed');
+              return;
+            }
             if (msg.t === 'ready') {
               this.ws = ws;
               this.out = ws;
               this.keepAlive = setInterval(() => this.ws?.readyState === 1 && this.ws.send('ping'), 25_000);
               settle('ready');
-            } else settle(msg.code || 'bad-request');
+            } else settle(reasonFor(msg) || 'bad-request');
             return;
           }
           this.onRelayNotice(msg);
@@ -207,8 +244,12 @@ export class RoomSession extends Emitter {
         }
         this.receive(new Uint8Array(e.data));
       };
-      ws.onerror = () => settle('network');
+      ws.onerror = () => {
+        clearTimeout(deadline);
+        settle('network');
+      };
       ws.onclose = () => {
+        clearTimeout(deadline);
         settle('network');
         if (this.ws === ws) this.onRelayClosed();
       };
@@ -219,7 +260,7 @@ export class RoomSession extends Emitter {
     if (msg.t === 'peer' && this.role === 'host' && this.state === 'waiting') {
       this.beginExchange();
     } else if (msg.t === 'closed' || msg.t === 'error') {
-      this.fail(msg.code || 'peer-left');
+      this.fail(reasonFor(msg) || 'peer-left');
     }
   }
 
@@ -233,6 +274,11 @@ export class RoomSession extends Emitter {
     this.pake = state;
     this.sendRaw(new Uint8Array([FRAME_PAKE, ...message]));
     this.exchangeTimer = setTimeout(() => this.state === 'verifying' && this.fail('timeout'), EXCHANGE_TIMEOUT_MS);
+    this.slowTimer = setTimeout(() => {
+      if (this.state !== 'verifying' || this.keys) return;
+      this.slow = true; // the other device hasn't answered yet
+      this.emit('state', { state: this.state, slow: true });
+    }, SLOW_EXCHANGE_MS);
   }
 
   // ---------------------------------------------------------------- frames
@@ -294,6 +340,7 @@ export class RoomSession extends Emitter {
     if (kind === FRAME_PAKE && this.pake && !this.keys) {
       const result = await finish(this.pake, frame.subarray(1));
       this.keys = result;
+      this.slow = false;
       const keys = await trafficKeys(result.Ke, result.TT);
       const imp = (raw) => globalThis.crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
       this.sendKey = await imp(this.role === 'host' ? keys.hostToGuest : keys.guestToHost);
@@ -712,6 +759,7 @@ export class RoomSession extends Emitter {
     }
     this.setState('closed', { code, message: code ? (MESSAGES[code] ?? MESSAGES.protocol) : null });
     clearTimeout(this.exchangeTimer);
+    clearTimeout(this.slowTimer);
     this.abortIncoming();
     if (this.outgoing) {
       this.outgoing.cancelled = true;

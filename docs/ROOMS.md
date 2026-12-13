@@ -105,7 +105,16 @@ A Cloudflare Worker with one Durable Object per room number
 - `GET /v1/rooms/{number}?role=host|guest` upgrades to a WebSocket.
 - A host opens an unused number; a guest joins a number with a host and no
   guest so far. Errors come back as `{"t":"error","code":…}` with `taken`,
-  `no-room`, `full` or `bad-request`.
+  `no-room`, `full` or `bad-request`. A newer relay may add a `why` with a more exact
+  reason, for example `{"t":"error","code":"no-room","why":"host-away"}`; apps
+  that don't know the `why` use the `code`.
+- The relay notes when it last answered each host's `ping`. If a guest arrives
+  and the host has been silent for longer than `HOST_SILENT_SECONDS` (150), the
+  host is most likely a phone whose page went to sleep: the relay closes the
+  host with `{"t":"closed","code":"expired","why":"asleep"}` and refuses the
+  guest with `no-room` / `host-away`, rather than leaving the guest waiting.
+- Apps give up on one try at reaching the relay after 15 seconds and try up to
+  three times.
 - Binary frames are passed to the other side unchanged; text frames other than
   `ping` (answered with `pong`) are ignored. Frames over 1 MiB end the room.
 - A room with nobody joined closes after 15 minutes, any room after 6 hours,
