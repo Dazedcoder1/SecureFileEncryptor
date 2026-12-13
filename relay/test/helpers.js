@@ -12,10 +12,22 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
  */
 export async function startRelay(vars = {}) {
   if (process.env.SFE_RELAY_URL && !Object.keys(vars).length) return { url: process.env.SFE_RELAY_URL.replace(/\/$/, ''), stop: async () => {} };
+  // Several test files may start a relay at once, so pick fresh ports and try again on a clash.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await launch(vars);
+    } catch (e) {
+      if (attempt >= 4 || !/already in use/i.test(e.message)) throw e;
+    }
+  }
+}
+
+async function launch(vars) {
   const port = 20000 + Math.floor(Math.random() * 20000);
+  const inspector = 40000 + Math.floor(Math.random() * 20000);
   const child = spawn(
     process.execPath,
-    [path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--port', String(port), '--ip', '127.0.0.1', '--show-interactive-dev-session=false', '--persist-to', mkdtempSync(path.join(tmpdir(), 'sfe-relay-')), ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`])],
+    [path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--port', String(port), '--inspector-port', String(inspector), '--ip', '127.0.0.1', '--show-interactive-dev-session=false', '--persist-to', mkdtempSync(path.join(tmpdir(), 'sfe-relay-')), ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`])],
     { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } },
   );
   let log = '';
