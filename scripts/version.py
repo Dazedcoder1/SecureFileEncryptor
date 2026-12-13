@@ -7,6 +7,7 @@ before building. Builds from a branch use the ``VERSION`` file at the top of the
     python scripts/version.py                    # the version from VERSION
     python scripts/version.py --tag v2.1.0       # check a tag, print 2.1.0
     python scripts/version.py stamp --tag v2.1.0 # write 2.1.0 into every app
+    python scripts/version.py code               # the Android version code, 20100 for 2.1.0
 
 The website and the Android build read ``VERSION`` themselves. ``src/sfe/__init__.py``
 and ``web/package.json`` keep a copy, which ``stamp`` updates and the tests keep equal.
@@ -44,6 +45,20 @@ def parse(version: str) -> tuple[int, int, int]:
     return major, minor, patch
 
 
+# Android version codes before 2.1.0 were the CI run number (26 at most by then), so every
+# code from here on must stay above that. 1.0.0 gives 10000.
+MIN_VERSION_CODE = 10000
+
+
+def version_code(version: str) -> int:
+    """The Android version code: MAJOR*10000 + MINOR*100 + PATCH, so newer versions always count higher."""
+    major, minor, patch = parse(version)
+    code = major * 10000 + minor * 100 + patch
+    if code < MIN_VERSION_CODE:
+        raise VersionError(f"{version} gives Android version code {code}, below {MIN_VERSION_CODE}")
+    return code
+
+
 def from_tag(tag: str) -> str:
     m = TAG_RE.match(tag.strip())
     if not m:
@@ -60,7 +75,7 @@ def read_file() -> str:
 
 def stamp(version: str) -> None:
     """Write the version into VERSION and the copies the apps build from."""
-    parse(version)
+    version_code(version)  # also checks the version
     VERSION_FILE.write_text(version + "\n", encoding="utf-8")
 
     text = PY_INIT.read_text(encoding="utf-8")
@@ -83,7 +98,7 @@ def stamp(version: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("command", nargs="?", choices=["show", "stamp"], default="show")
+    ap.add_argument("command", nargs="?", choices=["show", "stamp", "code"], default="show")
     ap.add_argument("--tag", default="", help="release tag like v2.1.0 (default: use the VERSION file)")
     args = ap.parse_args(argv)
     try:
@@ -98,10 +113,10 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
             stamp(version)
+        print(version_code(version) if args.command == "code" else version)
     except VersionError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    print(version)
     return 0
 
 
