@@ -23,10 +23,20 @@ import pytest
 
 from room_relay import FakeRelay
 from sfe import cli
+from sfe.core.paths import safe_folders
 from sfe.rooms import cli as room_cli
 from sfe.rooms import spake2
 from sfe.rooms.code import WORDS, CodeError, completions, make_code, normalize_code, parse_code
-from sfe.rooms.files import FileSink, outgoing, save_to
+from sfe.rooms.files import (
+    UNFINISHED,
+    FileSink,
+    Saver,
+    clean_unfinished,
+    collect,
+    discard_unfinished,
+    outgoing,
+    unfinished,
+)
 from sfe.rooms.session import (
     CHUNK,
     MESSAGES,
@@ -37,6 +47,7 @@ from sfe.rooms.session import (
     RoomSession,
     SendResult,
     State,
+    _FactorySaver,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -138,7 +149,15 @@ def test_spake2_codes_and_bad_points():
 class Peer(Listener):
     """One side of a room, recording what happens."""
 
-    def __init__(self, relay: FakeRelay | None, url: str = RELAY, accept: bool = True, app: str = "test") -> None:
+    def __init__(
+        self,
+        relay: FakeRelay | None,
+        url: str = RELAY,
+        accept: bool = True,
+        app: str = "test",
+        saver: Saver | None = None,
+        old: bool = False,
+    ) -> None:
         self.states: list[tuple[State, str | None]] = []
         self.connected = threading.Event()
         self.closed = threading.Event()
@@ -148,8 +167,13 @@ class Peer(Listener):
         self.away: list = []
         self.cancelled: list = []
         self.accept = accept
+        self.progress: list = []
+        self.changed: list = []
+        self.saved: list[Path] = []
         connector = relay.connect if relay else room_cli.connector
-        self.session = RoomSession(url, self, self._sink, connector=connector, app=app, connect_timeout=5)
+        self.session = RoomSession(url, self, saver or self._sink, connector=connector, app=app, connect_timeout=5)
+        if old:
+            self.session._max = 1  # noqa: SLF001  like an app from before protocol 2
 
     def _sink(self, meta: IncomingFile):
         peer = self
@@ -189,6 +213,16 @@ class Peer(Listener):
     def on_away(self, away):
         self.away.append(away)
 
+    def on_progress(self, p):
+        self.progress.append(p)
+
+    def on_file(self, file):
+        if isinstance(file.result, Path):
+            self.saved.append(file.result)
+
+    def on_changed(self, incoming, offer_id, names):
+        self.changed.append((incoming, names))
+
     def on_cancelled(self, incoming, offer_id):
         self.cancelled.append(incoming)
 
@@ -201,8 +235,8 @@ def bytes_out(name: str, data: bytes) -> Outgoing:
     return Outgoing(name, len(data), lambda: io.BytesIO(data))
 
 
-def pair(relay: FakeRelay, **kw) -> tuple[Peer, Peer]:
-    host, guest = Peer(relay, **kw), Peer(relay, **kw)
+def pair(relay: FakeRelay, host_kw: dict | None = None, guest_kw: dict | None = None, **kw) -> tuple[Peer, Peer]:
+    host, guest = Peer(relay, **kw, **(host_kw or {})), Peer(relay, **kw, **(guest_kw or {}))
     code = host.session.host()
     assert code
     guest.session.join(code.upper().replace("-", " "))
@@ -284,7 +318,7 @@ def test_decline_and_cancel():
         first.set()
         return real(meta)
 
-    host.session._sinks = slow_sink  # noqa: SLF001
+    host.session._saver = _FactorySaver(slow_sink)  # noqa: SLF001
     result: list = []
     data = content(8 * 1024 * 1024, 1)
     t = threading.Thread(target=lambda: result.append(guest.session.send([bytes_out("big", data)])))
@@ -340,7 +374,7 @@ def test_file_sink(tmp_path):
     sink.write(b"new")
     assert sink.close() == tmp_path / "a (1).txt"
     assert (tmp_path / "a.txt").read_text() == "old" and (tmp_path / "a (1).txt").read_text() == "new"
-    broken = save_to(tmp_path)(IncomingFile("half.bin", 10))
+    broken = FileSink(tmp_path, IncomingFile("half.bin", 10))
     broken.write(b"12345")
     broken.abort()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a (1).txt", "a.txt"]
@@ -350,6 +384,246 @@ def test_file_sink(tmp_path):
     assert (o.name, o.size, o.type) == ("a.txt", 3, "text/plain")
     with o.open() as f:
         assert f.read() == b"old"
+
+
+# ------------------------------------------------------------------ protocol 2: folders and continuing
+
+
+def test_folder_paths_are_cleaned_like_everywhere_else():
+    import json
+
+    cases = json.loads((REPO / "tests/data/room-paths.json").read_text())["cases"]
+    assert len(cases) > 20
+    for case in cases:
+        assert safe_folders(case["in"]) == case["out"], case["in"]
+
+
+def tree(root: Path) -> dict[str, bytes]:
+    """Every file under root, by its path from root, hidden ones included."""
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def make_trip(base: Path) -> Path:
+    trip = base / "Trip"
+    (trip / "day 1").mkdir(parents=True)
+    (trip / "empty folder").mkdir()
+    (trip / "notes.txt").write_text("packing list")
+    (trip / "day 1" / "beach.jpg").write_bytes(content(700_001, 21))
+    (trip / "day 1" / "nothing.txt").write_bytes(b"")
+    (trip / "big.mov").write_bytes(content(3 * 1024 * 1024 + 7, 22))
+    return trip
+
+
+def test_send_a_folder(tmp_path):
+    relay = FakeRelay()
+    trip = make_trip(tmp_path)
+    (tmp_path / "loose.txt").write_text("on its own")
+    inbox = tmp_path / "in"
+    host, guest = pair(relay, host_kw={"saver": Saver(inbox)})
+    assert host.session.protocol == guest.session.protocol == 2
+    picked = collect([trip, tmp_path / "loose.txt"])
+    assert picked.skipped == []
+    assert [("/".join(f.folders), f.name) for f in picked.files] == [
+        ("Trip", "big.mov"),
+        ("Trip", "notes.txt"),
+        ("Trip/day 1", "beach.jpg"),
+        ("Trip/day 1", "nothing.txt"),
+        ("", "loose.txt"),
+    ]
+    assert guest.session.send(picked.files) == SendResult.SENT
+    assert host.received.wait(10)
+    offer = host.offers.get(timeout=1)
+    assert offer.files[2].folders == ("Trip", "day 1")
+    assert tree(inbox) == {**{f"Trip/{k}": v for k, v in tree(trip).items()}, "loose.txt": b"on its own"}
+    # The same folder again goes into a new folder, never into the one already there.
+    host.received.clear()
+    assert guest.session.send(collect([trip]).files) == SendResult.SENT
+    assert host.received.wait(10)
+    assert tree(inbox / "Trip (1)") == tree(trip)
+    assert not (inbox / UNFINISHED).exists()
+    leave(host, guest)
+
+
+def test_folders_and_an_older_app(tmp_path):
+    relay = FakeRelay()
+    trip = make_trip(tmp_path)
+    inbox = tmp_path / "in"
+    host, guest = pair(relay, host_kw={"saver": Saver(inbox), "old": True})
+    assert host.session.protocol == guest.session.protocol == 1
+    with pytest.raises(ValueError, match="needs an update"):
+        guest.session.send(collect([trip]).files)
+    # Files on their own still go, as before.
+    assert guest.session.send([outgoing(trip / "notes.txt")]) == SendResult.SENT
+    assert host.received.wait(10)
+    assert tree(inbox) == {"notes.txt": b"packing list"}
+    leave(host, guest)
+
+
+def test_a_bad_folder_path_is_declined():
+    relay = FakeRelay()
+    host, guest = pair(relay)
+    deep = Outgoing("x.txt", 1, lambda: io.BytesIO(b"x"), folders=tuple(f"d{i}" for i in range(33)))
+    assert guest.session.send([deep]) == SendResult.DECLINED
+    assert host.offers.empty()
+    leave(host, guest)
+
+
+def interrupt_after(peer: Peer, sender: Peer, done: int) -> threading.Event:
+    """The room closes once the receiver has ``done`` bytes, as if the connection was lost for good."""
+    hit = threading.Event()
+    real = peer.on_progress
+
+    def watch(p):
+        real(p)
+        if p.incoming and p.done >= done and not hit.is_set():
+            hit.set()
+            peer.session._fail("lost-connection")  # noqa: SLF001  on the session thread, so right here
+
+    peer.on_progress = watch  # type: ignore[method-assign]
+    return hit
+
+
+def test_continue_after_the_room_closes(tmp_path):
+    trip = make_trip(tmp_path)
+    inbox = tmp_path / "in"
+    saver = Saver(inbox)
+    relay = FakeRelay()
+    host, guest = pair(relay, host_kw={"saver": saver})
+    files = collect([trip]).files  # big.mov (3 MiB) first, then the rest
+    hit = interrupt_after(host, guest, 2 * 1024 * 1024)
+    assert guest.session.send(files) == SendResult.CANCELLED
+    assert hit.is_set() and host.closed.wait(10) and host.error == "lost-connection"
+    left = unfinished(inbox)
+    assert left.files == 4 and left.arrived == 0 and 2 * 1024 * 1024 <= left.saved < 3 * 1024 * 1024
+    assert not (inbox / "Trip" / "big.mov").exists()
+
+    # A new room, the same files: only the missing part travels.
+    host, guest = pair(relay, host_kw={"saver": saver})
+    assert guest.session.send(collect([trip]).files) == SendResult.SENT
+    assert host.received.wait(10)
+    assert tree(inbox / "Trip") == tree(trip)
+    assert sorted(p.name for p in inbox.iterdir()) == ["Trip"]  # same folder, nothing left over
+    first = next(p for p in guest.progress if not p.finished)
+    assert first.done >= 2 * 1024 * 1024 - 64 * 1024  # started from what had arrived
+    assert host.changed == guest.changed == []
+    leave(host, guest)
+
+
+def test_finished_files_are_not_sent_again(tmp_path):
+    trip = make_trip(tmp_path)
+    inbox = tmp_path / "in"
+    saver = Saver(inbox)
+    relay = FakeRelay()
+    host, guest = pair(relay, host_kw={"saver": saver})
+    total = sum(f.size for f in collect([trip]).files)
+    interrupt_after(host, guest, total - 100_000)  # in the last file
+    guest.session.send(collect([trip]).files)
+    assert host.closed.wait(10)
+    assert unfinished(inbox).arrived == 2  # big.mov and notes.txt
+    host, guest = pair(relay, host_kw={"saver": saver})
+    assert guest.session.send(collect([trip]).files) == SendResult.SENT
+    assert host.received.wait(10)
+    assert tree(inbox / "Trip") == tree(trip)
+    assert not any("(1)" in p.name for p in inbox.rglob("*"))
+    leave(host, guest)
+
+
+def test_a_file_that_changed_is_not_continued(tmp_path):
+    trip = make_trip(tmp_path)
+    inbox = tmp_path / "in"
+    saver = Saver(inbox)
+    relay = FakeRelay()
+    host, guest = pair(relay, host_kw={"saver": saver})
+    interrupt_after(host, guest, 3 * 1024 * 1024 + 300_000)  # big.mov done, notes.txt done, beach.jpg part way
+    guest.session.send(collect([trip]).files)
+    assert host.closed.wait(10)
+    # Both files change on the sender, keeping their size and date.
+    for name in ("big.mov", "day 1/beach.jpg"):
+        f = trip / name
+        st = f.stat()
+        data = bytearray(f.read_bytes())
+        data[10] ^= 1
+        f.write_bytes(bytes(data))
+        os.utime(f, (st.st_atime, st.st_mtime))
+    old_big = (inbox / "Trip" / "big.mov").read_bytes()
+    host, guest = pair(relay, host_kw={"saver": saver})
+    assert guest.session.send(collect([trip]).files) == SendResult.SENT
+    assert host.received.wait(10)
+    assert host.changed == [(True, ["big.mov", "beach.jpg"])]
+    assert guest.changed == [(False, ["big.mov", "beach.jpg"])]
+    got = tree(inbox / "Trip")
+    assert got["big.mov"] == old_big  # a finished file is left as it was
+    assert "day 1/beach.jpg" not in got  # the partial one is gone
+    assert got["notes.txt"] == b"packing list" and got["day 1/nothing.txt"] == b""
+    assert not [p for p in inbox.rglob("*") if p.name.startswith(".sfe-")]
+    leave(host, guest)
+
+
+def test_cancel_and_discard_keep_nothing(tmp_path):
+    trip = make_trip(tmp_path)
+    inbox = tmp_path / "in"
+    saver = Saver(inbox)
+    relay = FakeRelay()
+    host, guest = pair(relay, host_kw={"saver": saver})
+    started = threading.Event()
+    real = host.on_progress
+
+    def cancel_part_way(p):
+        real(p)
+        if p.incoming and p.done > 1024 * 1024 and not started.is_set():
+            started.set()
+            host.session.cancel(p.id)
+
+    host.on_progress = cancel_part_way  # type: ignore[method-assign]
+    assert guest.session.send(collect([trip]).files) == SendResult.CANCELLED
+    time.sleep(0.2)
+    assert not unfinished(inbox)
+    assert [p.name for p in inbox.iterdir()] == ["Trip"]
+    assert tree(inbox) == {}
+    leave(host, guest)
+
+    host, guest = pair(relay, host_kw={"saver": saver})
+    interrupt_after(host, guest, 1024 * 1024)
+    guest.session.send(collect([trip]).files)
+    assert host.closed.wait(10) and unfinished(inbox)
+    discard_unfinished(inbox)
+    assert not unfinished(inbox) and tree(inbox) == {}
+
+
+def test_unfinished_transfers_expire(tmp_path):
+    trip = make_trip(tmp_path)
+    inbox = tmp_path / "in"
+    relay = FakeRelay()
+    host, guest = pair(relay, host_kw={"saver": Saver(inbox)})
+    interrupt_after(host, guest, 1024 * 1024)
+    guest.session.send(collect([trip]).files)
+    assert host.closed.wait(10) and unfinished(inbox)
+    clean_unfinished(inbox, now=time.time() + 23 * 3600)
+    assert unfinished(inbox)
+    clean_unfinished(inbox, now=time.time() + 25 * 3600)
+    assert tree(inbox) == {}
+
+
+def test_sender_checks_what_the_receiver_has():
+    one = [bytes_out("a", b"0123456789")]
+    assert RoomSession._starts(None, one) == {}  # noqa: SLF001
+    assert RoomSession._starts([{"i": 0, "bytes": 10}], one) == {0: 10}  # noqa: SLF001
+    for bad in ([{"i": 0, "bytes": 11}], [{"i": 1, "bytes": 1}], [{"i": 0, "bytes": -1}], "x", [1]):
+        assert RoomSession._starts(bad, one) is None  # noqa: SLF001
+
+
+def test_links_are_not_followed(tmp_path):
+    trip = make_trip(tmp_path)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not this")
+    try:
+        (trip / "link.txt").symlink_to(secret)
+        (trip / "linked folder").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("can't make links here")
+    picked = collect([trip])
+    assert sorted(p.name for p in picked.skipped) == ["link.txt", "linked folder"]
+    assert all(f.name != "link.txt" for f in picked.files)
 
 
 # ------------------------------------------------------------------ sfe room
@@ -385,6 +659,32 @@ def test_cli_send_and_receive(tmp_path, monkeypatch, capsys):
     assert not [p for p in out.iterdir() if p.name.startswith(".sfe-")]
 
 
+def test_cli_sends_a_folder(tmp_path, monkeypatch, capsys):
+    relay = FakeRelay()
+    monkeypatch.setattr(room_cli, "connector", relay.connect)
+    trip = make_trip(tmp_path)
+    codes: queue.Queue = queue.Queue()
+    real_host = RoomSession.host
+
+    def host(self):
+        code = real_host(self)
+        codes.put(code)
+        return code
+
+    monkeypatch.setattr(RoomSession, "host", host)
+    result: list = []
+    t = threading.Thread(target=lambda: result.append(cli.main(["room", "send", str(trip), "--relay", RELAY])))
+    t.start()
+    out = tmp_path / "got"
+    assert (
+        cli.main(["room", "receive", "--code", codes.get(timeout=10), "-o", str(out), "--yes", "--relay", RELAY]) == 0
+    )
+    t.join(10)
+    assert result == [0]
+    assert tree(out / "Trip") == tree(trip)
+    assert "Trip/day 1/beach.jpg" in capsys.readouterr().out
+
+
 def test_cli_receive_asks_first(tmp_path, monkeypatch, capsys):
     relay = FakeRelay()
     monkeypatch.setattr(room_cli, "connector", relay.connect)
@@ -407,7 +707,7 @@ def test_cli_receive_asks_first(tmp_path, monkeypatch, capsys):
 def test_cli_usage_errors(tmp_path, capsys):
     assert cli.main(["room", "send", str(tmp_path / "missing.txt")]) == 2
     assert cli.main(["room", "send", str(tmp_path)]) == 2
-    assert "folder" in capsys.readouterr().err
+    assert "folder is empty" in capsys.readouterr().err
     assert cli.main(["room", "receive", "--code", "seven-guitar-orbit", "-o", str(tmp_path)]) == 2
     assert "number and two words" in capsys.readouterr().err
 

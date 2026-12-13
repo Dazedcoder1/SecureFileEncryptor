@@ -68,7 +68,7 @@ most).
 
 | `t` | Fields | Meaning |
 |---|---|---|
-| `hello` | `v` (1), `app`, `rtc`, `resume` | first message after the key check; `rtc` says whether this side can try a direct link, `resume` whether it can pick up a dropped connection |
+| `hello` | `v` (1), `max`, `app`, `rtc`, `resume` | first message after the key check; `max` is the highest protocol this side speaks (missing means 1), `rtc` says whether this side can try a direct link, `resume` whether it can pick up a dropped connection |
 | `rtc-offer`, `rtc-answer`, `rtc-ice` | `sdp` or `c` | WebRTC set-up, only when both said `rtc: true` |
 | `rtc-ready`, `rtc-off` | | switch to the direct link, or stay on the relay |
 | `offer` | `id`, `files: [{name, size, type}]` | wants to send these |
@@ -84,6 +84,79 @@ most).
 Senders keep at most 4 MiB unacknowledged; receivers acknowledge every 1 MiB
 and at the end of each file. Received names are cut to a plain file name
 (no folders, no `..`), and sizes are checked against what was offered.
+
+## Protocol 2: folders and continuing a transfer
+
+A room speaks protocol 2 when **both** `hello` messages have `max` of 2 or
+more; `v` stays 1, so apps from before protocol 2 keep working with newer ones
+on protocol 1. Codes, keys, frames and the relay are the same in both. The
+design is in [design/rooms-2.md](design/rooms-2.md).
+
+Protocol 2 adds fields to existing messages:
+
+| Message | New fields |
+|---|---|
+| `offer` | per file: `path`, the folders it sits in, `/` between them (missing for a loose file); `mtime`, when it last changed, in whole seconds |
+| `accept` | `from: [{i, bytes}]`, bytes of file `i` the receiver already has |
+| `file` | `at`, the byte the data starts from (missing means 0) |
+| `file-end` | `sha256`, hex SHA-256 of the **whole** file |
+| `received` | `changed: [i]`, files that did not match (see below) |
+
+An offer may hold up to 10,000 files (1,000 in protocol 1).
+
+### Folders
+
+The receiver never trusts `path`. It changes `\` to `/`, splits on `/`, and
+cleans each part like a file name (bad characters become `_`, `.` and `..`
+and empty parts are dropped, Windows device names get a `_` in front, 240
+characters at most). A `path` longer than 1,000 characters or deeper than 32
+folders makes the offer invalid (`decline` with `why: "invalid"`). The cases
+every app must agree on are in `tests/data/room-paths.json`.
+
+Each top folder of an offer gets a new folder in the receiving folder. If one
+of that name is there already, it gets the next free name (`Trip (1)`);
+nothing is merged into a folder that was already there, apart from continuing
+a transfer into the folder it started in.
+
+A device that speaks only protocol 1 gets no `path`, and an app asked to send
+a folder to it says the other device needs an update.
+
+### Continuing
+
+When a room closes part way through a protocol 2 offer (the connection or the
+other device went away, or someone left the room), the receiver keeps what it
+saved: finished files stay, and the file it was writing stays under a hidden
+name in its folder. A record in the hidden folder `.sfe-unfinished` in the
+receiving folder lists the offer's files (path, name, size, `mtime`), where
+each one went and how far it got. A cancelled transfer keeps nothing, as
+before. Records and the partial files they list are deleted after 24 hours,
+or when the person chooses *Discard*.
+
+When files are offered again, the receiver matches each one against the
+records by path, name, size and `mtime` (all four). For a match it sends
+`from` in its `accept`: the whole size for a finished file, or the saved part
+of the unfinished one rounded down to a whole 64 KiB. The top folders of the
+offer go back into the folders they used last time. The sender refuses a
+`from` larger than the file.
+
+The sender starts file `i` at `at` = that number of bytes and still sends a
+`sha256` of the whole file, reading the part it skips from its own disk. Both
+sides count skipped bytes as sent in `ack` numbers and progress, and the
+receiver sends an `ack` straight after a `file` with `at`, so the sender's
+window moves on. A receiver that gets an `at` other than the `from` it asked
+for ends the room (`protocol`). The receiver
+hashes the kept part and the new data and compares:
+
+- same: the file is finished (a file that was already finished is left as it was);
+- different: the file changed on one side since last time. A partial file is
+  deleted, a finished one is left alone and forgotten, and `received` lists
+  it in `changed`, so both apps can say *"photo.jpg changed since last time.
+  Send it again."*
+
+Every protocol 2 file carries `sha256`, continued or not. The website keeps
+received files in the page until they are saved, so it can't keep an
+unfinished file after the room closes; it starts those from the beginning,
+and can always continue as a sender.
 
 ## Resuming
 

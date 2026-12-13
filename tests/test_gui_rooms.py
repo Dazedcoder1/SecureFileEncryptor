@@ -8,7 +8,7 @@ from room_relay import FakeRelay  # noqa: E402
 from sfe.gui.pages import rooms_page  # noqa: E402
 from sfe.rooms.session import State  # noqa: E402
 from sfe.storage.settings import SettingsStore  # noqa: E402
-from test_rooms import Peer, bytes_out  # noqa: E402
+from test_rooms import Peer, bytes_out, make_trip, tree  # noqa: E402
 
 
 @pytest.fixture
@@ -107,3 +107,36 @@ def test_guest_side(qtbot, relay, page):
     assert page.banner.message.text() == "The other device left the room."
     assert not page.is_busy()
     assert page.session.state == State.CLOSED
+
+
+def test_send_a_folder_and_continue(qtbot, tmp_path, relay, page):
+    import threading
+
+    from sfe.rooms.files import Saver, collect
+
+    page.start_room()
+    qtbot.waitUntil(lambda: page.code_label.text() != "", timeout=5000)
+    guest = Peer(relay, saver=Saver(tmp_path / "guest"))
+    guest.session.join(page.code_label.text())
+    qtbot.waitUntil(lambda: page.status.text() == "Connected", timeout=5000)
+    assert page.send_folder_btn.isVisible()
+    trip = make_trip(tmp_path / "mine")
+    page.send_paths([trip])
+    assert guest.received.wait(10)
+    assert tree(tmp_path / "guest" / "Trip") == tree(trip)
+    qtbot.waitUntil(lambda: page.banner.title.text() == "Sent", timeout=5000)
+
+    # The guest sends a folder; the room closes part way; what arrived is kept.
+    def cut(p):
+        if p.incoming and p.done > 1024 * 1024:
+            page.session._fail("lost-connection")  # noqa: SLF001
+
+    page.bridge.on_progress = lambda p: (cut(p), page.bridge.progress.emit(p))  # type: ignore[method-assign]
+    threading.Thread(target=guest.session.send, args=(collect([trip]).files,), daemon=True).start()
+    qtbot.waitUntil(lambda: page.offer_card.isVisible(), timeout=5000)
+    assert "Trip/day 1/beach.jpg" in page.offer_list.text()
+    page.accept_btn.click()
+    qtbot.waitUntil(lambda: page.stack.currentIndex() == 0, timeout=5000)
+    assert "send the same files again" in page.banner.message.text()
+    assert page.unfinished_card.isVisible()
+    assert "0 of 4 files arrived" in page.unfinished_text.text()

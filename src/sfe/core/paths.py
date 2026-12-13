@@ -32,6 +32,31 @@ def safe_filename(name: str, fallback: str = "decrypted") -> str:
     return name[:240]
 
 
+MAX_FOLDER_PATH = 1000
+MAX_FOLDER_DEPTH = 32
+
+
+def _clean_part(part: str) -> str:
+    part = "".join("_" if ch in _BAD_CHARS else ch for ch in part).strip().rstrip(".")
+    if not part or part in {".", ".."}:
+        return ""
+    if part.split(".")[0].upper() in _WINDOWS_RESERVED:
+        part = "_" + part
+    return part[:240]
+
+
+def safe_folders(path: str) -> list[str] | None:
+    """The folders a received file goes into, from a ``/``-separated path the
+    other device sent (docs/ROOMS.md, "Protocol 2"). Each part is cleaned like
+    a file name, so the result can only point inside the receiving folder.
+    None if the path is too long or too deep to accept.
+    """
+    if len(path) > MAX_FOLDER_PATH:
+        return None
+    parts = [c for c in (_clean_part(p) for p in path.replace("\\", "/").split("/")) if c]
+    return parts if len(parts) <= MAX_FOLDER_DEPTH else None
+
+
 def encrypted_name(source: Path, hide_name: bool) -> str:
     if hide_name:
         return secrets.token_hex(8) + EXTENSION
