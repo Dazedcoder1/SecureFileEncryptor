@@ -4,7 +4,7 @@
 
 ### New
 
-- **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers).
+- **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers), and the *Room relay* workflow puts it online once the Cloudflare secrets are saved.
 - The Android app now asks for internet access, used only by rooms.
 
 - **Share files without sharing a password.** Create a key pair on the new *Keys* page (or `sfe keys new`), send people your public key, and encrypt files and folders for one or more of them with *Lock with: Public key* (or `sfe encrypt --to NAME`). Each person opens the file with their own private key and passphrase.

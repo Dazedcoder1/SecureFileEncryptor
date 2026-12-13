@@ -152,14 +152,21 @@ jobs:
           else
             echo "::notice::No SFE_KEYSTORE_BASE64 secret, so the APK is signed with a temporary debug key."
           fi
+      - name: Find the room server
+        id: relay
+        env:
+          # A relay hosted anywhere, or the one the Room relay workflow put on Cloudflare (relay/README.md).
+          SFE_RELAY_URL: ${{ vars.SFE_RELAY_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: echo "url=$(bash ../relay/scripts/address.sh)" >> "$GITHUB_OUTPUT"
       - name: Build
         env:
           SFE_VERSION_CODE: ${{ github.run_number }}
           SFE_KEYSTORE_PASSWORD: ${{ secrets.SFE_KEYSTORE_PASSWORD }}
           SFE_KEY_ALIAS: ${{ steps.sign.outputs.alias || secrets.SFE_KEY_ALIAS }}
           SFE_KEY_PASSWORD: ${{ steps.sign.outputs.keypass_from_store == 'true' && secrets.SFE_KEYSTORE_PASSWORD || secrets.SFE_KEY_PASSWORD }}
-          # The room server the app uses, set as a repository variable once it is deployed (relay/README.md).
-          SFE_RELAY_URL: ${{ vars.SFE_RELAY_URL }}
+          SFE_RELAY_URL: ${{ steps.relay.outputs.url }}
         run: ./gradlew :app:assembleRelease :app:lintRelease --stacktrace
       - name: Name the APK
         run: |

@@ -19,28 +19,41 @@ To use a local server with the website: `VITE_SFE_RELAY_URL=http://127.0.0.1:878
 ## Putting it online
 
 This needs a Cloudflare account (the free plan is enough for personal use).
+After that, GitHub puts the relay online and connects the website to it.
 
 1. Make an account at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
-2. On your computer:
-   ```bash
-   cd relay
-   npm ci
-   npx wrangler login     # opens the browser to allow it
-   npx wrangler deploy
-   ```
-   The first time, Cloudflare asks you to pick a `workers.dev` subdomain. The
-   last lines show the address, like `https://sfe-relay.yourname.workers.dev`.
-3. Check it: opening that address shows `{"service":"sfe-relay","protocol":1}`.
-4. On GitHub: **Settings → Secrets and variables → Actions → Variables → New
-   repository variable**, name `SFE_RELAY_URL`, value the address from step 2.
-5. Run the *Web app* workflow on `main` (Actions → Web app → Run workflow) so
-   the website picks it up. The next Android build (and the APK attached to the
-   next release) uses it too. Android users can also type the address under
-   Settings → Rooms.
+2. In Cloudflare, make an API token: **My Profile → API Tokens → Create
+   Token**, pick the **Edit Cloudflare Workers** template, choose your account
+   under *Account Resources* and *All zones* under *Zone Resources*, then
+   **Continue to summary → Create Token**. Copy the token; Cloudflare shows it
+   only once.
+3. Copy your **Account ID**. It's on the right of the *Workers & Pages* page,
+   and it's the long code after `dash.cloudflare.com/` in the address bar.
+4. On GitHub: **Settings → Secrets and variables → Actions → New repository
+   secret**. Add `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID`
+   (the account ID). Keep the token to these secrets only.
+5. Run the *Room relay* workflow (**Actions → Room relay → Run workflow**). It
+   picks a `workers.dev` address if the account has none, deploys the relay,
+   checks that it answers, shows the address in the run's summary and rebuilds
+   the website. It runs again by itself whenever `relay/` changes on `main`.
+
+The website and Android builds find the relay through the same secrets, so the
+next Android build (and the APK attached to the next release) uses it too.
+Android users can also type an address under Settings → Rooms.
+
+### Other ways
+
+- From your own computer: `cd relay && npm ci && npx wrangler login && npx wrangler deploy`.
+- To use a relay hosted somewhere else, set the repository variable
+  `SFE_RELAY_URL` (**Settings → Secrets and variables → Actions → Variables**)
+  to its address; it takes priority over the Cloudflare secrets. Then run the
+  *Web app* workflow on `main`.
+
+Opening the relay's address shows `{"service":"sfe-relay","protocol":1}`.
 
 Settings in `wrangler.toml`: `WAIT_MINUTES` (how long a room waits for someone
 to join, 15) and `MAX_HOURS` (the longest a room stays open, 6).
 
-Updating the server later is `npx wrangler deploy` again. If Cloudflare's
+Updates to `relay/` on `main` are deployed by the *Room relay* workflow. If Cloudflare's
 daily free limits are reached, new rooms fail until the next day; see
 Cloudflare's Workers pricing page for the current limits.

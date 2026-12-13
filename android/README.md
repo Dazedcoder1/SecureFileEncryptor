@@ -27,7 +27,7 @@ The Android app encrypts and decrypts files and whole folders with a password, o
 
 ## Room server
 
-Builds use the room server in the `SFE_RELAY_URL` environment variable (the repository variable of that name in CI; see [relay/README.md](../relay/README.md)). Without one, the Rooms tab asks for a server address in Settings.
+Builds use the room server in the `SFE_RELAY_URL` environment variable. In CI that comes from the `SFE_RELAY_URL` repository variable, or else from the relay the *Room relay* workflow put on Cloudflare (see [relay/README.md](../relay/README.md)). Without one, the Rooms tab asks for a server address in Settings.
 
 ## Signing
 
