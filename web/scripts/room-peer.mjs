@@ -5,7 +5,9 @@
 //   node room-peer.mjs <relay-url> host  <files> [expect]   receive first, then send
 //   node room-peer.mjs <relay-url> <code> <files> [expect]  send first, then receive, then leave
 //
-// <files> and [expect] are comma lists of name:size:seed. Prints one line per event:
+// <files> and [expect] are comma lists of name:size:seed; a name with "/" is a file in
+// folders (protocol 2), and every file has the same date, so a transfer that
+// stopped can continue. Prints one line per event:
 // CODE c, CONNECTED app, FILE name size sha256, RECEIVED, CHECK ok|bad, SENT result,
 // CLOSED why. CHECK compares what arrived with [expect], when given.
 import { createHash } from 'node:crypto';
@@ -26,8 +28,11 @@ function content(size, seed) {
 
 const files = spec
   ? spec.split(',').map((s) => {
-      const [name, size, seed] = s.split(':');
-      return new File([content(Number(size), Number(seed))], name);
+      const [path, size, seed] = s.split(':');
+      const parts = path.split('/');
+      const file = new File([content(Number(size), Number(seed))], parts.pop(), { lastModified: 1_700_000_000_000 });
+      if (parts.length) file.folders = parts;
+      return file;
     })
   : [];
 
@@ -37,7 +42,7 @@ const sink = (meta) => {
   return {
     write: (b) => hash.update(b),
     close: () => {
-      const line = `${meta.name} ${meta.size} ${hash.digest('hex')}`;
+      const line = `${[...(meta.folders ?? []), meta.name].join('/')} ${meta.size} ${hash.digest('hex')}`;
       got.push(line);
       say('FILE', line);
     },
@@ -59,6 +64,7 @@ room.on('state', (s) => {
   }
 });
 room.on('code', (c) => say('CODE', c));
+room.on('changed', (c) => say('CHANGED', c.names.join(',')));
 room.on('offer', (o) => room.accept(o.id));
 room.on('received', () => {
   say('RECEIVED');

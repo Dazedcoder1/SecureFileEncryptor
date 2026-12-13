@@ -7,13 +7,15 @@ import { completions, normalizeCode, parseCode } from './code.js';
 export const RELAY_URL = (import.meta.env?.VITE_SFE_RELAY_URL || '').trim();
 const ICE_SERVERS = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const DIRECT_KEY = 'sfe-room-direct';
+const folderPicker = typeof document !== 'undefined' && 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
+const listNames = (names) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '));
 
 const $ = (id) => document.getElementById(id);
 let h; // helpers from main.js
 let session = null;
-let queue = []; // files picked to send
+let queue = []; // picked to send: { file } or { folder, files, size }
 let transfers = []; // rows shown in the FILES list
-let received = []; // { name, blob }
+let received = []; // { name, folders, blob }
 let sending = null; // offer id while sending
 let pendingOffer = null;
 let wakeLock = null;
@@ -90,9 +92,30 @@ function newSession() {
     }
   });
   s.on('file', (f) => {
-    received.push({ name: f.name, blob: f.result });
-    transfers.unshift({ id: rowSeq++, dir: 'in', name: f.name, size: f.size, status: 'done', blob: f.result });
+    const folders = f.folders ?? [];
+    const item = { name: f.name, folders, blob: f.result };
+    received.push(item);
+    if (folders.length) {
+      // A folder shows as one row, saved as a .zip with its folders inside.
+      let row = transfers.find((t) => t.offer === f.id && t.dir === 'in' && t.folder === folders[0]);
+      if (!row) {
+        row = { id: rowSeq++, dir: 'in', offer: f.id, folder: folders[0], name: folders[0], size: 0, status: 'done', items: [] };
+        transfers.unshift(row);
+      }
+      row.items.push(item);
+      row.size += f.size;
+    } else {
+      transfers.unshift({ id: rowSeq++, dir: 'in', name: f.name, size: f.size, status: 'done', blob: f.result });
+    }
     renderTransfers();
+  });
+  s.on('changed', (c) => {
+    const names = listNames(c.names);
+    banner(
+      c.dir === 'out'
+        ? `${names} changed since the other device got part of it. Send it again.`
+        : `${names} did not arrive as sent, so it was not kept. Ask for it again.`,
+    );
   });
   s.on('received', (r) => {
     transfers = transfers.filter((t) => !(t.dir === 'in' && t.offer === r.id && t.summary));
@@ -157,21 +180,88 @@ function resetLists() {
 
 // ---------------------------------------------------------------- sending
 
+const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
 function addFiles(files) {
-  const fresh = files.filter((f) => f.size >= 0 && !queue.some((q) => q.name === f.name && q.size === f.size && q.lastModified === f.lastModified));
-  queue.push(...fresh);
+  const fresh = files.filter((f) => f.size >= 0 && !queue.some((q) => q.file && sameFile(q.file, f)));
+  queue.push(...fresh.map((file) => ({ file })));
   renderQueue();
 }
 
+/** A picked or dropped folder: its files, each knowing the folders it sits in (from the top folder down). */
+function addFolder(name, entries) {
+  const files = entries.map(({ path, file }) => {
+    file.folders = [name, ...path.split('/').slice(0, -1)];
+    return file;
+  });
+  if (!files.length) {
+    banner(`${name} has no files to send.`);
+    return;
+  }
+  queue = queue.filter((q) => q.folder !== name);
+  queue.push({ folder: name, files, size: files.reduce((n, f) => n + f.size, 0) });
+  renderQueue();
+}
+
+/** Files from <input webkitdirectory>, grouped by top folder. */
+function addFoldersFromInput(fileList) {
+  const groups = new Map();
+  for (const file of fileList) {
+    const parts = (file.webkitRelativePath || file.name).split('/');
+    const top = parts.shift();
+    if (!groups.has(top)) groups.set(top, []);
+    groups.get(top).push({ path: parts.join('/') || file.name, file });
+  }
+  for (const [name, entries] of groups) addFolder(name, entries);
+}
+
+const readEntries = (reader) => new Promise((res, rej) => reader.readEntries(res, rej));
+const entryFile = (entry) => new Promise((res, rej) => entry.file(res, rej));
+
+async function walkDirectory(dirEntry) {
+  const files = [];
+  async function walk(dir, prefix) {
+    const reader = dir.createReader();
+    for (;;) {
+      const batch = await readEntries(reader);
+      if (!batch.length) break;
+      for (const entry of batch) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory) await walk(entry, path);
+        else if (entry.isFile) files.push({ path, file: await entryFile(entry) });
+      }
+    }
+  }
+  await walk(dirEntry, '');
+  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+async function addDropped(dataTransfer) {
+  const entries = [...(dataTransfer?.items ?? [])].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.() ?? null);
+  if (entries.length && entries.every(Boolean)) {
+    const loose = [];
+    for (const entry of entries) {
+      if (entry.isDirectory) addFolder(entry.name, await walkDirectory(entry));
+      else loose.push(await entryFile(entry));
+    }
+    addFiles(loose);
+  } else {
+    addFiles([...(dataTransfer?.files ?? [])].filter((f) => f.size > 0 || f.type));
+  }
+}
+
+const queuedFiles = (items) => items.flatMap((q) => (q.folder ? q.files : [q.file]));
+
 async function send() {
   if (!session || session.state !== 'connected' || !queue.length || sending) return;
-  const files = queue;
+  const picked = queue;
+  const files = queuedFiles(picked);
   queue = [];
   const total = files.reduce((n, f) => n + f.size, 0);
   const row = {
     id: rowSeq++,
     dir: 'out',
-    name: files.length === 1 ? files[0].name : `${files.length} files`,
+    name: picked.length === 1 ? (picked[0].folder ?? picked[0].file.name) : `${files.length} files`,
     size: total,
     status: 'waiting',
     done: 0,
@@ -193,6 +283,11 @@ async function send() {
   }
   row.status = result === 'sent' ? 'done' : result === 'declined' ? 'declined' : 'stopped';
   sending = null;
+  if (result === 'error') {
+    // Nothing went: put the picks back, so the person can change them.
+    transfers = transfers.filter((t) => t !== row);
+    queue = [...picked, ...queue];
+  }
   render();
 }
 
@@ -228,18 +323,25 @@ function declineOffer() {
   render();
 }
 
-async function saveAll() {
-  if (!received.length) return;
+/** A .zip of received files, with their folders. Names that clash get " (2)", " (3)"… */
+export function zipEntries(items) {
   const seen = new Set();
-  const entries = received.map(({ name, blob }) => {
-    let n = name;
-    for (let i = 2; seen.has(n.toLowerCase()); i++) n = name.replace(/(\.[^.]*)?$/, ` (${i})$1`);
+  return items.map(({ name, folders = [], blob }) => {
+    const path = [...folders, name].join('/');
+    let n = path;
+    for (let i = 2; seen.has(n.toLowerCase()); i++) n = path.replace(/(\.[^./]*)?$/, ` (${i})$1`);
     seen.add(n.toLowerCase());
     return { name: n, input: blob, lastModified: new Date() };
   });
-  const blob = await downloadZip(entries).blob();
-  h.saveBlob(blob, 'Received files.zip');
 }
+
+async function saveZip(items, name) {
+  if (!items.length) return;
+  const blob = await downloadZip(zipEntries(items)).blob();
+  h.saveBlob(blob, name);
+}
+
+const saveAll = () => saveZip(received, 'Received files.zip');
 
 // ---------------------------------------------------------------- drawing
 
@@ -298,7 +400,7 @@ function render() {
   if (offer) {
     $('room-offer-text').textContent = `The other device wants to send you ${h.plural(offer.files.length, 'file')} (${h.human(offer.total)}).`;
     const ul = $('room-offer-list');
-    ul.replaceChildren(...offer.files.slice(0, 50).map((f) => fileRow(f.name, h.human(f.size), 'file')));
+    ul.replaceChildren(...offer.files.slice(0, 50).map((f) => fileRow([...(f.folders ?? []), f.name].join('/'), h.human(f.size), 'file')));
     if (offer.files.length > 50) ul.append(h.el('li', 'small', `and ${offer.files.length - 50} more`));
   }
   renderQueue();
@@ -319,22 +421,26 @@ function fileRow(name, sub, iconName, actions) {
 function renderQueue() {
   const ul = $('room-queue');
   ul.replaceChildren(
-    ...queue.map((f, i) => {
+    ...queue.map((q, i) => {
+      const name = q.folder ?? q.file.name;
       const actions = h.el('div', 'item-actions');
       const rm = h.el('button', 'icon-btn');
-      rm.setAttribute('aria-label', `Remove ${f.name}`);
+      rm.setAttribute('aria-label', `Remove ${name}`);
       rm.append(icon('x'));
       rm.addEventListener('click', () => {
         queue.splice(i, 1);
         renderQueue();
       });
       actions.append(rm);
-      return fileRow(f.name, h.human(f.size), 'file', actions);
+      return q.folder
+        ? fileRow(name, `${h.plural(q.files.length, 'file')} · ${h.human(q.size)}`, 'folder', actions)
+        : fileRow(name, h.human(q.file.size), 'file', actions);
     }),
   );
   const connected = session?.state === 'connected';
+  const count = queuedFiles(queue).length;
   $('room-send').disabled = !connected || !queue.length || !!sending;
-  $('room-send-label').textContent = queue.length > 1 ? `Send ${queue.length} files` : 'Send';
+  $('room-send-label').textContent = count > 1 ? `Send ${count.toLocaleString('en')} files` : 'Send';
   $('room-send').hidden = !!sending;
   $('room-stop').hidden = !sending;
 }
@@ -363,11 +469,11 @@ function renderTransfers() {
   ul.replaceChildren(
     ...transfers.map((t) => {
       let actions = null;
-      if (t.dir === 'in' && t.status === 'done' && t.blob) {
+      if (t.dir === 'in' && t.status === 'done' && (t.blob || t.items)) {
         actions = h.el('div', 'item-actions');
         const dl = h.el('button', 'btn small-btn');
-        dl.append(icon('download'), document.createTextNode('Save'));
-        dl.addEventListener('click', () => h.saveBlob(t.blob, t.name));
+        dl.append(icon('download'), document.createTextNode(t.items ? 'Save as .zip' : 'Save'));
+        dl.addEventListener('click', () => (t.items ? saveZip(t.items, `${t.name}.zip`) : h.saveBlob(t.blob, t.name)));
         actions.append(dl);
       }
       if (t.dir === 'in' && t.summary && t.status === 'working') {
@@ -378,7 +484,8 @@ function renderTransfers() {
         stop.addEventListener('click', () => session?.cancel(t.offer));
         actions.append(stop);
       }
-      const li = fileRow(t.name, transferSub(t), t.dir === 'out' ? 'send' : 'download', actions);
+      const sub = t.items && t.status === 'done' ? `Received · ${h.plural(t.items.length, 'file')} · ${h.human(t.size)}` : transferSub(t);
+      const li = fileRow(t.name, sub, t.dir === 'out' ? 'send' : t.items ? 'folder' : 'download', actions);
       li.classList.toggle('done', t.status === 'done');
       li.classList.toggle('error', t.status === 'declined' || t.status === 'stopped');
       if (t.status === 'working' || t.status === 'waiting') {
@@ -456,6 +563,15 @@ export function initRooms(helpers) {
     addFiles([...e.target.files]);
     e.target.value = '';
   });
+  $('room-add-folder').hidden = !folderPicker;
+  $('room-add-folder').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('room-folder-input').click();
+  });
+  $('room-folder-input').addEventListener('change', (e) => {
+    addFoldersFromInput([...e.target.files]);
+    e.target.value = '';
+  });
   const zone = $('room-drop');
   zone.addEventListener('click', (e) => {
     if (!e.target.closest('button, input')) $('room-file-input').click();
@@ -483,8 +599,7 @@ export function initRooms(helpers) {
     e.preventDefault();
     depth = 0;
     zone.classList.remove('active');
-    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.size > 0 || f.type);
-    addFiles(files);
+    addDropped(e.dataTransfer).catch(() => banner('Could not read what was dropped. Try Add files or Add folder.'));
   });
   render();
 }
