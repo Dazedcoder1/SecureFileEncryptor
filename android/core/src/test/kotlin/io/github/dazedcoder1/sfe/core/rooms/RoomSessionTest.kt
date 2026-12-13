@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit
 
 /** One side of a room in a test, recording what happens. */
 class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = true) {
+    @Volatile var failSave = false
+    val saveFailures = CopyOnWriteArrayList<String>()
     val states = CopyOnWriteArrayList<RoomSession.State>()
     val errors = CopyOnWriteArrayList<String>()
     val files = CopyOnWriteArrayList<Pair<String, ByteArray>>()
@@ -44,7 +46,9 @@ class Peer(url: String, connector: RelayConnector, val autoAccept: Boolean? = tr
         }
         override fun onProgress(progress: RoomSession.Progress) { this@Peer.onProgress(progress) }
         override fun onReceived(id: Long) { received.complete(id) }
+        override fun onSaveFailed(id: Long, message: String) { saveFailures += message }
     }, app = "test") { meta ->
+        if (failSave) throw java.io.IOException("disk full")
         val buf = ByteArrayOutputStream()
         object : RoomSession.Sink {
             override fun write(bytes: ByteArray, off: Int, len: Int) = buf.write(bytes, off, len)
@@ -108,6 +112,18 @@ class RoomSessionTest {
         assertEquals(RoomSession.SendResult.SENT, host.session.send(listOf(outgoing("small.txt", "ok".toByteArray()))))
         guest.received.get(10, TimeUnit.SECONDS)
         assertEquals(listOf("small.txt"), guest.files.map { it.first })
+        host.session.close()
+    }
+
+    @Test
+    fun saveFailureStopsOnlyThatTransfer() {
+        val (host, guest) = pair()
+        guest.failSave = true
+        assertEquals(RoomSession.SendResult.CANCELLED, host.session.send(listOf(outgoing("a.bin", content(300_000, 3)))))
+        assertEquals(listOf("disk full"), guest.saveFailures)
+        guest.failSave = false
+        assertEquals(RoomSession.SendResult.SENT, host.session.send(listOf(outgoing("b.txt", "b".toByteArray()))))
+        assertEquals(listOf("b.txt"), guest.files.map { it.first })
         host.session.close()
     }
 

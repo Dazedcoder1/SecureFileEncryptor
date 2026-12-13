@@ -50,6 +50,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,7 +73,7 @@ import io.github.dazedcoder1.sfe.core.SecurityLevel
 private val pagePadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp)
 
 @Composable
-private fun PageList(content: LazyListScope.() -> Unit) {
+internal fun PageList(content: LazyListScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(),
@@ -449,6 +452,29 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
         }
         item {
             SfeCard {
+                SectionTitle("Rooms")
+                var server by remember { mutableStateOf(vm.roomServer) }
+                OutlinedTextField(
+                    value = server,
+                    onValueChange = { server = it; vm.setRoomServerChoice(it) },
+                    label = { Text("Room server") },
+                    placeholder = { Text(BuildConfig.SFE_RELAY_URL.ifEmpty { "https://…" }) },
+                    singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.accent, unfocusedBorderColor = p.border, focusedContainerColor = p.surface2,
+                        unfocusedContainerColor = p.surface2, focusedLabelColor = p.accent, unfocusedLabelColor = p.muted, cursorColor = p.accent,
+                    ),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (BuildConfig.SFE_RELAY_URL.isEmpty()) "The address of a room server. Rooms need one to work."
+                    else "Leave empty to use the app's own room server. The server only passes on encrypted data.",
+                    color = p.muted, fontSize = 12.sp, lineHeight = 16.sp,
+                )
+            }
+        }
+        item {
+            SfeCard {
                 SectionTitle("Privacy")
                 ToggleRow("Keep activity history", "A list of what you encrypted and decrypted. Passwords are never saved.", vm.keepHistory) { vm.setKeepHistoryChoice(it) }
                 ToggleRow("Block screenshots", "Hides the app in the recent apps screen and stops screenshots.", vm.secureScreen) { vm.setSecure(it) }
@@ -466,7 +492,7 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "AES-256-GCM with Argon2id. Files work with the desktop app and the website. Everything happens on this phone; nothing is uploaded.",
+                    "AES-256-GCM with Argon2id. Files work with the desktop app and the website. Encrypting happens on this phone; nothing is uploaded. Rooms send files end-to-end encrypted through a room server.",
                     color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(4.dp))

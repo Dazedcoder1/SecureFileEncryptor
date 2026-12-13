@@ -7,12 +7,16 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      - "relay/**"
+      - "docs/room-words.txt"
       - "src/sfe/core/**"
       - "scripts/web_interop.py"
       - ".github/workflows/web.yml"
   pull_request:
     paths:
       - "web/**"
+      - "relay/**"
+      - "docs/room-words.txt"
       - "src/sfe/core/**"
       - "scripts/web_interop.py"
       - ".github/workflows/web.yml"
@@ -40,9 +44,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            relay/package-lock.json
       - run: pip install -e ..
       - run: npm ci
+      - name: Room server for the rooms tests
+        run: cd ../relay && npm ci
       - name: Files from the Python core decrypt in the web app
         run: |
           python ../scripts/web_interop.py make "$RUNNER_TEMP/from-python"
@@ -52,6 +60,9 @@ jobs:
           node scripts/make-vectors.mjs "$RUNNER_TEMP/from-web"
           python ../scripts/web_interop.py check "$RUNNER_TEMP/from-web"
       - run: npm run build
+        env:
+          # The room server the website uses, set as a repository variable once it is deployed (relay/README.md).
+          VITE_SFE_RELAY_URL: ${{ vars.SFE_RELAY_URL }}
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:

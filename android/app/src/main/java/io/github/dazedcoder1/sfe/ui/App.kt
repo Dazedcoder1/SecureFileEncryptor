@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -45,6 +46,7 @@ private data class Tab(val title: String, val icon: androidx.compose.ui.graphics
 private val tabs = listOf(
     Tab("Encrypt", Icons.Outlined.Lock),
     Tab("Decrypt", Icons.Outlined.LockOpen),
+    Tab("Rooms", Icons.Outlined.SwapHoriz),
     Tab("Activity", Icons.Outlined.History),
     Tab("Settings", Icons.Outlined.Settings),
 )
@@ -117,7 +119,8 @@ fun SecureFileApp(vm: MainViewModel) {
             when (vm.page) {
                 0 -> EncryptScreen(vm, chooseOutput)
                 1 -> DecryptScreen(vm, chooseOutput)
-                2 -> ActivityScreen(vm)
+                2 -> RoomsScreen(vm) { chooseOutput(null) }
+                3 -> ActivityScreen(vm)
                 else -> SettingsScreen(vm, chooseOutput)
             }
         }

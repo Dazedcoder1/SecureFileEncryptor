@@ -63,6 +63,8 @@ class RoomSession(
         fun onFile(file: ReceivedFile) {}
         fun onReceived(id: Long) {}
         fun onCancelled(incoming: Boolean, id: Long) {}
+        /** A received file could not be saved; the transfer was stopped. */
+        fun onSaveFailed(id: Long, message: String) {}
     }
 
     /** Where a received file goes. Called on the session thread. */
@@ -136,8 +138,10 @@ class RoomSession(
             thread.execute {
                 try {
                     block()
+                } catch (e: SaveFailed) {
+                    saveFailed(e)
                 } catch (e: Exception) {
-                    fail(if (e is IllegalArgumentException) "protocol" else "protocol")
+                    fail("protocol")
                 }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
@@ -500,7 +504,21 @@ class RoomSession(
         if (job == null || !job.accepted || job.id != id || i != job.index + 1L || i >= job.files.size) return fail("protocol")
         job.index = i.toInt()
         job.fileBytes = 0
-        job.sink = sinks(job.files[job.index])
+        job.sink = try {
+            sinks(job.files[job.index])
+        } catch (e: Exception) {
+            throw SaveFailed(job.id, e)
+        }
+    }
+
+    private class SaveFailed(val id: Long, cause: Exception) : Exception(cause)
+
+    /** Saving went wrong on this device: stop the transfer, keep the room. */
+    private fun saveFailed(e: SaveFailed) {
+        if (incoming?.id != e.id) return
+        abortIncoming()
+        sendJson("t" to "cancel", "id" to e.id)
+        listener.onSaveFailed(e.id, e.cause?.message ?: "The file could not be saved.")
     }
 
     private fun handleData(b: ByteArray, off: Int, len: Int) {
@@ -508,7 +526,11 @@ class RoomSession(
         if (job == null && discarding != null) return
         val sink = job?.sink ?: return fail("protocol")
         if (job.fileBytes + len > job.files[job.index].size) return fail("protocol")
-        sink.write(b, off, len)
+        try {
+            sink.write(b, off, len)
+        } catch (e: Exception) {
+            throw SaveFailed(job.id, e)
+        }
         job.fileBytes += len
         job.received += len
         if (job.received - job.lastAck >= ACK_EVERY) {
@@ -525,7 +547,11 @@ class RoomSession(
         if (sink == null || job.id != id || i != job.index.toLong()) return fail("protocol")
         val meta = job.files[job.index]
         if (job.fileBytes != meta.size || size != meta.size) return fail("protocol")
-        val result = sink.close()
+        val result = try {
+            sink.close()
+        } catch (e: Exception) {
+            throw SaveFailed(job.id, e)
+        }
         job.sink = null
         sendJson("t" to "ack", "id" to job.id, "bytes" to job.received)
         listener.onFile(ReceivedFile(job.id, job.index, meta, result))

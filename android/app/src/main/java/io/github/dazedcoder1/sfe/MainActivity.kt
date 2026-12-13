@@ -39,8 +39,9 @@ class MainActivity : ComponentActivity() {
                 if (vm.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            LaunchedEffect(work != null) {
-                if (work != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            val keepOn = work != null || vm.rooms.active
+            LaunchedEffect(keepOn) {
+                if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             SecureFileTheme(dark) { SecureFileApp(vm) }

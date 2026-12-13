@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -44,5 +45,20 @@ class AppSmokeTest {
         rule.onNodeWithText("Security level for new files", substring = true, ignoreCase = true).assertIsDisplayed()
         rule.onNodeWithText("Activity").performClick()
         rule.onNodeWithText("Nothing yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun roomsStartsARoom() {
+        rule.onNodeWithText("Rooms").performClick()
+        if (BuildConfig.SFE_RELAY_URL.isEmpty()) {
+            rule.onNodeWithText("has no room server", substring = true).assertIsDisplayed()
+            return
+        }
+        rule.onNodeWithText("Start a room").performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("Give this code to the other person", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Start a room").assertIsDisplayed()
     }
 }

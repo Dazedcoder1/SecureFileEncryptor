@@ -38,6 +38,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("secure_screen", false)
         set(v) = p.edit().putBoolean("secure_screen", v).apply()
 
+    /** A room server address to use instead of the one this build came with. */
+    var roomServer: String
+        get() = p.getString("room_server", "") ?: ""
+        set(v) = p.edit().putString("room_server", v).apply()
+
     fun loadHistory(): List<HistoryEntry> = runCatching {
         val a = JSONArray(p.getString("history", "[]"))
         (0 until a.length()).map { HistoryEntry.fromJson(a.getJSONObject(it)) }

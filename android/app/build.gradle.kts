@@ -19,6 +19,9 @@ android {
         versionCode = (System.getenv("SFE_VERSION_CODE") ?: "1").toInt()
         versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The room server this build uses (see relay/README.md). Empty: set one in Settings.
+        val relay = (System.getenv("SFE_RELAY_URL") ?: "").trim().replace("\"", "")
+        buildConfigField("String", "SFE_RELAY_URL", "\"$relay\"")
     }
 
     signingConfigs {
@@ -81,6 +84,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    // WebSockets to the room server, for sending files by room code.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 

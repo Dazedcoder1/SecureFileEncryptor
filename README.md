@@ -11,6 +11,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 ## Features
 
 - **Share without a password.** Send people your public key, and they can encrypt files that only you can open, or the other way round. Keys use ML-KEM-768 (CRYSTALS-Kyber) together with X25519, so files stay safe even against a future quantum computer.
+- **Send with a code.** On the website and the Android app, start a room, read out a code like `7-guitar-orbit`, and send files straight to the other device, end-to-end encrypted. See [docs/ROOMS.md](docs/ROOMS.md).
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
 - **Drag and drop.** Drop anything on the window: encrypted files go to Decrypt, everything else to Encrypt.
 - **Strong by default.** AES-256-GCM with Argon2id, a memory-hard password hash that makes guessing expensive.
@@ -33,9 +34,10 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 
 ## Web app
 
-The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; the page has no server to send anything to.
+The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; nothing you encrypt is uploaded.
 
 - Folders you decrypt in the browser download as a `.zip`.
+- **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
 - The desktop app is faster for very large files (several GB), because the browser keeps the result in memory until it is saved.
 
 The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, and [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
@@ -140,6 +142,9 @@ src/sfe/
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry
 scripts/       build.py, make_icons.py, screenshots.py
+web/           the browser version, including rooms (web/src/rooms/)
+android/       the Android app
+relay/         the room server (Cloudflare Worker)
 ```
 
 ## Development

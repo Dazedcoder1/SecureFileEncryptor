@@ -2,15 +2,16 @@
 // test (android/core/.../rooms/RoomInteropTest.kt) to check that the website's
 // room engine and the Kotlin one work together through a real relay.
 //
-//   node room-peer.mjs <relay-url> host  <files>   receive first, then send
-//   node room-peer.mjs <relay-url> <code> <files>  send first, then receive, then leave
+//   node room-peer.mjs <relay-url> host  <files> [expect]   receive first, then send
+//   node room-peer.mjs <relay-url> <code> <files> [expect]  send first, then receive, then leave
 //
-// <files> is a comma list of name:size:seed. Prints one line per event:
-// CODE c, CONNECTED app, FILE name size sha256, RECEIVED, SENT result, CLOSED why.
+// <files> and [expect] are comma lists of name:size:seed. Prints one line per event:
+// CODE c, CONNECTED app, FILE name size sha256, RECEIVED, CHECK ok|bad, SENT result,
+// CLOSED why. CHECK compares what arrived with [expect], when given.
 import { createHash } from 'node:crypto';
 import { RoomSession } from '../src/rooms/session.js';
 
-const [relayUrl, mode, spec = ''] = process.argv.slice(2);
+const [relayUrl, mode, spec = '', expectSpec = ''] = process.argv.slice(2);
 const say = (...parts) => console.log(parts.join(' '));
 
 function content(size, seed) {
@@ -30,11 +31,16 @@ const files = spec
     })
   : [];
 
+const got = [];
 const sink = (meta) => {
   const hash = createHash('sha256');
   return {
     write: (b) => hash.update(b),
-    close: () => say('FILE', meta.name, meta.size, hash.digest('hex')),
+    close: () => {
+      const line = `${meta.name} ${meta.size} ${hash.digest('hex')}`;
+      got.push(line);
+      say('FILE', line);
+    },
     abort: () => {},
   };
 };
@@ -56,6 +62,13 @@ room.on('code', (c) => say('CODE', c));
 room.on('offer', (o) => room.accept(o.id));
 room.on('received', () => {
   say('RECEIVED');
+  if (expectSpec) {
+    const want = expectSpec.split(',').map((e) => {
+      const [name, size, seed] = e.split(':');
+      return `${name} ${size} ${createHash('sha256').update(content(Number(size), Number(seed))).digest('hex')}`;
+    });
+    say('CHECK', JSON.stringify(want) === JSON.stringify(got) ? 'ok' : `bad got ${got.join('; ')}`);
+  }
   gotFiles();
 });
 
