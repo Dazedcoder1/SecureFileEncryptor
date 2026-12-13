@@ -23,9 +23,16 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // Interop vectors from the Python core, see scripts/android_interop.py.
+    // Interop vectors shared with the Python core, see scripts/web_interop.py.
+    // When they're in play the tests read and write files outside Gradle's view,
+    // so they must really run every time, never come from the build cache.
+    val vectors = listOfNotNull(System.getenv("SFE_PY_VECTORS"), System.getenv("SFE_ANDROID_VECTORS"))
     System.getenv("SFE_PY_VECTORS")?.let { environment("SFE_PY_VECTORS", it) }
     System.getenv("SFE_ANDROID_VECTORS")?.let { environment("SFE_ANDROID_VECTORS", it) }
+    if (vectors.isNotEmpty()) {
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
     maxHeapSize = "1g"
     testLogging {
         events("passed", "skipped", "failed")

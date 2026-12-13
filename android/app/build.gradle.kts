@@ -26,7 +26,7 @@ android {
             create("release") {
                 storeFile = file(keystoreFile)
                 storePassword = System.getenv("SFE_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("SFE_KEY_ALIAS")
+                keyAlias = System.getenv("SFE_KEY_ALIAS")?.trim()?.ifEmpty { null } ?: "sfe"
                 keyPassword = System.getenv("SFE_KEY_PASSWORD") ?: System.getenv("SFE_KEYSTORE_PASSWORD")
             }
         }
