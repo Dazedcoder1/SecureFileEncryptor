@@ -2,6 +2,7 @@ import './styles.css';
 import { hydrateIcons, icon, setIcon } from './icons.js';
 import { estimate, generate, policyIssues } from './core/passwords.js';
 import { safeFilename } from './core/names.js';
+import { initRooms, roomsActive, showRooms } from './rooms/ui.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -111,7 +112,12 @@ const folderPickerSupported = 'webkitdirectory' in document.createElement('input
 
 // ------------------------------------------------------------------ navigation
 function showPage(name) {
-  if (!['encrypt', 'decrypt', 'about'].includes(name)) name = 'encrypt';
+  // A shared room link opens the Rooms page with the code filled in.
+  if (name.startsWith('room=')) {
+    showRooms(decodeURIComponent(name.slice(5)));
+    name = 'rooms';
+  }
+  if (!['encrypt', 'decrypt', 'rooms', 'about'].includes(name)) name = 'encrypt';
   if (page !== 'about' && PAGES[page]) passwords[page] = [$('pw').value, $('pw2').value];
   page = name;
   for (const b of document.querySelectorAll('.nav-btn')) {
@@ -119,9 +125,11 @@ function showPage(name) {
     else b.removeAttribute('aria-current');
   }
   $('about-page').hidden = name !== 'about';
-  $('crypto-page').hidden = name === 'about';
+  $('rooms-page').hidden = name !== 'rooms';
+  $('crypto-page').hidden = name === 'about' || name === 'rooms';
   if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
-  if (name === 'about') return;
+  if (name === 'rooms') showRooms();
+  if (name === 'about' || name === 'rooms') return;
 
   const cfg = PAGES[name];
   const enc = name === 'encrypt';
@@ -628,7 +636,8 @@ function init() {
   $('banner-close').addEventListener('click', hideBanner);
   $('run').addEventListener('click', run);
   $('cancel').addEventListener('click', cancel);
-  window.addEventListener('beforeunload', (e) => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', (e) => { if (running || roomsActive()) { e.preventDefault(); e.returnValue = ''; } });
+  initRooms({ human, plural, saveBlob, el });
 
   showPage(location.hash.slice(1) || 'encrypt');
 }

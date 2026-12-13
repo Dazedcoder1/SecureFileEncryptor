@@ -10,10 +10,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@noble/curves": "^2.5.0",
     "client-zip": "^2.6.0",
     "hash-wasm": "^4.13.0"
   },
   "devDependencies": {
+    "node-datachannel": "^0.33.7",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }

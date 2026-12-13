@@ -1,0 +1,461 @@
+// The Rooms page: start or join a room, then send and receive files.
+import { downloadZip } from 'client-zip';
+import { hydrateIcons, icon } from '../icons.js';
+import { RoomSession } from './session.js';
+import { completions, normalizeCode, parseCode } from './code.js';
+
+export const RELAY_URL = (import.meta.env?.VITE_SFE_RELAY_URL || '').trim();
+const ICE_SERVERS = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+const DIRECT_KEY = 'sfe-room-direct';
+
+const $ = (id) => document.getElementById(id);
+let h; // helpers from main.js
+let session = null;
+let queue = []; // files picked to send
+let transfers = []; // rows shown in the FILES list
+let received = []; // { name, blob }
+let sending = null; // offer id while sending
+let pendingOffer = null;
+let wakeLock = null;
+let rowSeq = 1;
+let lastPaint = 0;
+
+export function roomsActive() {
+  return !!session && session.state !== 'closed' && session.state !== 'idle';
+}
+
+/** Called when the Rooms page is shown; code comes from a shared link. */
+export function showRooms(code) {
+  if (code && !roomsActive()) {
+    $('room-code-input').value = normalizeCode(code);
+    setTimeout(() => $('room-join').focus(), 0);
+  }
+  render();
+}
+
+function banner(text) {
+  $('room-banner').hidden = !text;
+  $('room-banner-text').textContent = text || '';
+}
+
+async function holdWakeLock(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    /* not allowed; the transfer still works while the page is open */
+  }
+}
+
+// ---------------------------------------------------------------- session
+
+function newSession() {
+  const direct = localStorage.getItem(DIRECT_KEY) !== 'off' && 'RTCPeerConnection' in window;
+  const s = new RoomSession({
+    relayUrl: RELAY_URL,
+    RTCPeerConnection: direct ? window.RTCPeerConnection : null,
+    iceServers: ICE_SERVERS,
+    app: 'web',
+  });
+  s.on('state', (e) => {
+    if (s !== session) return;
+    if (e.state === 'closed') {
+      if (e.message) banner(e.message);
+      sending = null;
+      pendingOffer = null;
+      for (const t of transfers) if (t.status === 'working' || t.status === 'waiting') t.status = 'stopped';
+      holdWakeLock(false);
+    }
+    if (e.state === 'connected') holdWakeLock(true);
+    render();
+  });
+  s.on('offer', (o) => {
+    pendingOffer = o;
+    render();
+  });
+  s.on('progress', (p) => {
+    const row = transfers.find((t) => t.offer === p.id && t.dir === p.dir && t.status !== 'done');
+    if (row && p.phase !== 'offered') {
+      row.done = p.done;
+      row.total = p.total;
+      if (p.phase === 'sending' || p.phase === 'receiving') row.status = 'working';
+    }
+    const now = performance.now();
+    if (now - lastPaint > 120 || p.phase === 'done') {
+      lastPaint = now;
+      renderTransfers();
+    }
+  });
+  s.on('file', (f) => {
+    received.push({ name: f.name, blob: f.result });
+    transfers.unshift({ id: rowSeq++, dir: 'in', name: f.name, size: f.size, status: 'done', blob: f.result });
+    renderTransfers();
+  });
+  s.on('received', (r) => {
+    transfers = transfers.filter((t) => !(t.dir === 'in' && t.offer === r.id && t.summary));
+    renderTransfers();
+  });
+  s.on('cancelled', (c) => {
+    for (const t of transfers) if (t.offer === c.id && t.dir === c.dir && t.status !== 'done') t.status = 'stopped';
+    if (c.dir === 'in') banner('The other device stopped sending.');
+    renderTransfers();
+  });
+  return s;
+}
+
+async function startRoom() {
+  banner('');
+  resetLists();
+  session = newSession();
+  render();
+  try {
+    await session.host();
+  } catch (e) {
+    banner(e.message);
+  }
+  render();
+}
+
+async function joinRoom(e) {
+  e?.preventDefault();
+  const parsed = parseCode($('room-code-input').value);
+  const issue = $('room-code-issue');
+  issue.hidden = !parsed.error;
+  issue.textContent = parsed.error || '';
+  if (parsed.error) return;
+  banner('');
+  resetLists();
+  session = newSession();
+  render();
+  try {
+    await session.join(parsed.code);
+    $('room-code-input').value = '';
+  } catch (err) {
+    banner(err.message);
+  }
+  render();
+}
+
+function leave() {
+  if (!session) return;
+  if ((sending || transfers.some((t) => t.status === 'working')) && !confirm('Leave the room? Files still on their way will stop.')) return;
+  session.close();
+  session = null;
+  render();
+}
+
+function resetLists() {
+  queue = [];
+  transfers = [];
+  received = [];
+  sending = null;
+  pendingOffer = null;
+}
+
+// ---------------------------------------------------------------- sending
+
+function addFiles(files) {
+  const fresh = files.filter((f) => f.size >= 0 && !queue.some((q) => q.name === f.name && q.size === f.size && q.lastModified === f.lastModified));
+  queue.push(...fresh);
+  renderQueue();
+}
+
+async function send() {
+  if (!session || session.state !== 'connected' || !queue.length || sending) return;
+  const files = queue;
+  queue = [];
+  const total = files.reduce((n, f) => n + f.size, 0);
+  const row = {
+    id: rowSeq++,
+    dir: 'out',
+    name: files.length === 1 ? files[0].name : `${files.length} files`,
+    size: total,
+    status: 'waiting',
+    done: 0,
+    total,
+  };
+  transfers.unshift(row);
+  renderQueue();
+  renderTransfers();
+  const offerId = session.offerSeq + 1;
+  row.offer = offerId;
+  sending = offerId;
+  render();
+  let result;
+  try {
+    result = await session.send(files);
+  } catch (e) {
+    result = 'error';
+    banner(e.message);
+  }
+  row.status = result === 'sent' ? 'done' : result === 'declined' ? 'declined' : 'stopped';
+  sending = null;
+  render();
+}
+
+function stopSending() {
+  if (sending && session) session.cancel(sending);
+}
+
+// ---------------------------------------------------------------- receiving
+
+function acceptOffer() {
+  if (!pendingOffer || !session) return;
+  const o = pendingOffer;
+  pendingOffer = null;
+  transfers.unshift({
+    id: rowSeq++,
+    dir: 'in',
+    offer: o.id,
+    summary: true,
+    name: o.files.length === 1 ? o.files[0].name : `${o.files.length} files`,
+    size: o.total,
+    status: 'working',
+    done: 0,
+    total: o.total,
+  });
+  session.accept(o.id);
+  render();
+}
+
+function declineOffer() {
+  if (!pendingOffer || !session) return;
+  session.decline(pendingOffer.id);
+  pendingOffer = null;
+  render();
+}
+
+async function saveAll() {
+  if (!received.length) return;
+  const seen = new Set();
+  const entries = received.map(({ name, blob }) => {
+    let n = name;
+    for (let i = 2; seen.has(n.toLowerCase()); i++) n = name.replace(/(\.[^.]*)?$/, ` (${i})$1`);
+    seen.add(n.toLowerCase());
+    return { name: n, input: blob, lastModified: new Date() };
+  });
+  const blob = await downloadZip(entries).blob();
+  h.saveBlob(blob, 'Received files.zip');
+}
+
+// ---------------------------------------------------------------- drawing
+
+function render() {
+  const off = !RELAY_URL;
+  const state = session?.state ?? 'idle';
+  const live = ['verifying', 'linking', 'connected'].includes(state) || (state === 'connecting' && session?.role === 'guest');
+  $('room-off').hidden = !off;
+  $('room-start').hidden = off || (state !== 'idle' && state !== 'closed');
+  $('room-wait').hidden = off || state !== 'waiting';
+  $('room-live').hidden = off || !(live || (state === 'closed' && transfers.length));
+  if (state === 'waiting') $('room-code').textContent = session.code;
+
+  const connected = state === 'connected';
+  $('room-dot').classList.toggle('on', connected);
+  $('room-leave').hidden = state === 'closed';
+  let title = 'Connecting…';
+  let sub = 'Checking the code with the other device.';
+  if (state === 'linking') sub = 'Trying a direct connection…';
+  if (connected) {
+    title = 'Connected';
+    sub =
+      session.transport === 'direct'
+        ? 'Direct connection to the other device.'
+        : 'Through the room server, end-to-end encrypted.';
+  }
+  if (state === 'closed') {
+    title = 'Room closed';
+    sub = 'Files you received are still here to save.';
+  }
+  $('room-status-title').textContent = title;
+  $('room-status-sub').textContent = sub;
+
+  $('room-drop').hidden = !connected;
+  $('room-send').closest('.col-side').hidden = !connected;
+  const offer = connected ? pendingOffer : null;
+  $('room-offer').hidden = !offer;
+  if (offer) {
+    $('room-offer-text').textContent = `The other device wants to send you ${h.plural(offer.files.length, 'file')} (${h.human(offer.total)}).`;
+    const ul = $('room-offer-list');
+    ul.replaceChildren(...offer.files.slice(0, 50).map((f) => fileRow(f.name, h.human(f.size), 'file')));
+    if (offer.files.length > 50) ul.append(h.el('li', 'small', `and ${offer.files.length - 50} more`));
+  }
+  renderQueue();
+  renderTransfers();
+}
+
+function fileRow(name, sub, iconName, actions) {
+  const li = h.el('li', 'item');
+  const box = h.el('div', 'item-icon');
+  box.append(icon(iconName));
+  const body = h.el('div', 'item-body');
+  body.append(h.el('div', 'item-name', name), h.el('div', 'item-sub', sub));
+  li.append(box, body);
+  if (actions) li.append(actions);
+  return li;
+}
+
+function renderQueue() {
+  const ul = $('room-queue');
+  ul.replaceChildren(
+    ...queue.map((f, i) => {
+      const actions = h.el('div', 'item-actions');
+      const rm = h.el('button', 'icon-btn');
+      rm.setAttribute('aria-label', `Remove ${f.name}`);
+      rm.append(icon('x'));
+      rm.addEventListener('click', () => {
+        queue.splice(i, 1);
+        renderQueue();
+      });
+      actions.append(rm);
+      return fileRow(f.name, h.human(f.size), 'file', actions);
+    }),
+  );
+  const connected = session?.state === 'connected';
+  $('room-send').disabled = !connected || !queue.length || !!sending;
+  $('room-send-label').textContent = queue.length > 1 ? `Send ${queue.length} files` : 'Send';
+  $('room-send').hidden = !!sending;
+  $('room-stop').hidden = !sending;
+}
+
+function transferSub(t) {
+  const pct = t.total ? Math.floor((t.done / t.total) * 100) : 0;
+  const out = t.dir === 'out';
+  switch (t.status) {
+    case 'waiting':
+      return 'Waiting for the other device to accept…';
+    case 'working':
+      return `${out ? 'Sending' : 'Receiving'}… ${pct}% of ${h.human(t.total)}`;
+    case 'done':
+      return out ? `Sent · ${h.human(t.size)}` : `Received · ${h.human(t.size)}`;
+    case 'declined':
+      return 'The other device said no.';
+    default:
+      return 'Stopped';
+  }
+}
+
+function renderTransfers() {
+  const ul = $('room-transfers');
+  $('room-transfers-head').hidden = !transfers.length;
+  $('room-save-all').hidden = received.length < 2;
+  ul.replaceChildren(
+    ...transfers.map((t) => {
+      let actions = null;
+      if (t.dir === 'in' && t.status === 'done' && t.blob) {
+        actions = h.el('div', 'item-actions');
+        const dl = h.el('button', 'btn small-btn');
+        dl.append(icon('download'), document.createTextNode('Save'));
+        dl.addEventListener('click', () => h.saveBlob(t.blob, t.name));
+        actions.append(dl);
+      }
+      if (t.dir === 'in' && t.summary && t.status === 'working') {
+        actions = h.el('div', 'item-actions');
+        const stop = h.el('button', 'icon-btn');
+        stop.setAttribute('aria-label', 'Stop receiving');
+        stop.append(icon('x'));
+        stop.addEventListener('click', () => session?.cancel(t.offer));
+        actions.append(stop);
+      }
+      const li = fileRow(t.name, transferSub(t), t.dir === 'out' ? 'send' : 'download', actions);
+      li.classList.toggle('done', t.status === 'done');
+      li.classList.toggle('error', t.status === 'declined' || t.status === 'stopped');
+      if (t.status === 'working' || t.status === 'waiting') {
+        const bar = h.el('div', `item-progress${t.status === 'waiting' ? ' indeterminate' : ''}`);
+        const fill = h.el('div');
+        if (t.status === 'working' && t.total) fill.style.width = `${(t.done / t.total) * 100}%`;
+        bar.append(fill);
+        li.querySelector('.item-body').append(bar);
+      }
+      return li;
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- wiring
+
+async function copy(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const label = btn.lastChild.textContent;
+    btn.lastChild.textContent = 'Copied';
+    setTimeout(() => (btn.lastChild.textContent = label), 1500);
+  } catch {
+    /* clipboard not allowed: the code is on screen */
+  }
+}
+
+export function initRooms(helpers) {
+  h = helpers;
+  hydrateIcons($('rooms-page'));
+  const direct = $('room-direct');
+  direct.checked = localStorage.getItem(DIRECT_KEY) !== 'off';
+  direct.disabled = !('RTCPeerConnection' in window);
+  direct.addEventListener('change', () => localStorage.setItem(DIRECT_KEY, direct.checked ? 'on' : 'off'));
+
+  $('room-host').addEventListener('click', startRoom);
+  $('room-join-form').addEventListener('submit', joinRoom);
+  const input = $('room-code-input');
+  input.addEventListener('input', () => {
+    $('room-code-issue').hidden = true;
+    const last = normalizeCode(input.value).split('-');
+    const stem = last.slice(0, -1).join('-');
+    const list = last.length > 1 ? completions(last[last.length - 1]).map((w) => `${stem}-${w}`) : [];
+    $('room-words').replaceChildren(...list.map((v) => Object.assign(document.createElement('option'), { value: v })));
+  });
+  $('room-cancel-wait').addEventListener('click', leave);
+  $('room-leave').addEventListener('click', leave);
+  $('room-banner-close').addEventListener('click', () => banner(''));
+  $('room-copy-code').addEventListener('click', (e) => copy(session?.code ?? '', e.currentTarget));
+  $('room-copy-link').addEventListener('click', (e) =>
+    copy(`${location.origin}${location.pathname}#room=${session?.code ?? ''}`, e.currentTarget),
+  );
+  $('room-accept').addEventListener('click', acceptOffer);
+  $('room-decline').addEventListener('click', declineOffer);
+  $('room-send').addEventListener('click', send);
+  $('room-stop').addEventListener('click', stopSending);
+  $('room-save-all').addEventListener('click', saveAll);
+
+  $('room-add').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('room-file-input').click();
+  });
+  $('room-file-input').addEventListener('change', (e) => {
+    addFiles([...e.target.files]);
+    e.target.value = '';
+  });
+  const zone = $('room-drop');
+  zone.addEventListener('click', (e) => {
+    if (!e.target.closest('button, input')) $('room-file-input').click();
+  });
+  zone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      $('room-file-input').click();
+    }
+  });
+  let depth = 0;
+  zone.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    depth++;
+    zone.classList.add('active');
+  });
+  zone.addEventListener('dragleave', () => {
+    if (--depth <= 0) {
+      depth = 0;
+      zone.classList.remove('active');
+    }
+  });
+  zone.addEventListener('dragover', (e) => e.preventDefault());
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    depth = 0;
+    zone.classList.remove('active');
+    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.size > 0 || f.type);
+    addFiles(files);
+  });
+  render();
+}

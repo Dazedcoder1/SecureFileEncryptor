@@ -1,0 +1,737 @@
+// A room session: two devices joined by a room code, sending files to each
+// other end-to-end encrypted. The protocol is described in docs/ROOMS.md.
+//
+// Works in browsers and in Node 22 (tests). Pass RTCPeerConnection to try a
+// direct device-to-device link; without it everything goes through the relay,
+// still encrypted.
+import { makeCode, nameplateFor, parseCode } from './code.js';
+import { finish, passwordScalar, sameBytes, start, trafficKeys } from './spake2.js';
+import { safeFilename } from '../core/names.js';
+
+export const PROTOCOL = 1;
+export const CHUNK = 64 * 1024;
+const WINDOW = 4 * 1024 * 1024; // unacknowledged bytes in flight
+const ACK_EVERY = 1024 * 1024;
+const MAX_FILES = 1000;
+const FRAME_PAKE = 0x50; // 'P'
+const FRAME_CONFIRM = 0x43; // 'C'
+const FRAME_SEALED = 0x45; // 'E'
+const MSG_JSON = 0x01;
+const MSG_DATA = 0x02;
+const DIRECT_WAIT_MS = 8000;
+const DIRECT_FOLLOW_MS = 5000;
+const EXCHANGE_TIMEOUT_MS = 30_000;
+
+export const MESSAGES = {
+  'no-room': "There's no room with that code. Check the number, or ask for a new code.",
+  full: 'Someone has already joined that room. Ask the sender for a new code.',
+  'wrong-code':
+    "The code didn't match, so the room closed. If you typed it, check it with the other person. A new room is needed either way.",
+  'peer-left': 'The other device left the room.',
+  expired: 'The room closed because it was open too long.',
+  'too-large': 'The room closed: a message was too large.',
+  taken: 'Could not open a room right now. Try again.',
+  network: "Couldn't reach the room server. Check your internet connection and try again.",
+  timeout: 'The other device stopped responding.',
+  protocol: 'The other device sent something this version does not understand.',
+  'direct-lost': 'The direct connection to the other device dropped.',
+  'bad-request': 'The room server refused the request.',
+};
+
+const te = new TextEncoder();
+const td = new TextDecoder();
+
+class Emitter {
+  constructor() {
+    this.handlers = new Map();
+  }
+  on(type, fn) {
+    if (!this.handlers.has(type)) this.handlers.set(type, new Set());
+    this.handlers.get(type).add(fn);
+    return () => this.handlers.get(type)?.delete(fn);
+  }
+  emit(type, detail) {
+    for (const fn of this.handlers.get(type) ?? []) {
+      try {
+        fn(detail);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+}
+
+/** Collects a received file in memory as a Blob, letting the browser page it to disk. */
+export function blobSink(meta) {
+  let blob = new Blob([]);
+  let parts = [];
+  let held = 0;
+  return {
+    async write(chunk) {
+      parts.push(chunk);
+      held += chunk.length;
+      if (held >= 16 * 1024 * 1024) {
+        blob = new Blob([blob, ...parts]);
+        parts = [];
+        held = 0;
+      }
+    },
+    async close() {
+      return new Blob([blob, ...parts], { type: meta.type || 'application/octet-stream' });
+    },
+    async abort() {
+      parts = [];
+    },
+  };
+}
+
+const nonceFor = (n) => {
+  const iv = new Uint8Array(12);
+  new DataView(iv.buffer).setBigUint64(4, BigInt(n));
+  return iv;
+};
+
+export class RoomSession extends Emitter {
+  /**
+   * @param {object} opts
+   * @param {string} opts.relayUrl  https://… or wss://… address of the relay
+   * @param {typeof WebSocket} [opts.WebSocket]
+   * @param {typeof RTCPeerConnection|null} [opts.RTCPeerConnection] enables direct links
+   * @param {RTCIceServer[]} [opts.iceServers]
+   * @param {(meta) => {write, close, abort}} [opts.sink] where received files go
+   * @param {string} [opts.app] short label for the other device, e.g. "web"
+   */
+  constructor(opts) {
+    super();
+    this.opts = { WebSocket: globalThis.WebSocket, RTCPeerConnection: null, iceServers: [], sink: blobSink, app: 'web', ...opts };
+    this.state = 'idle';
+    this.code = null;
+    this.role = null;
+    this.transport = null; // 'relay' | 'direct'
+    this.peer = null; // the other device's hello
+    this.ws = null;
+    this.pc = null;
+    this.dc = null;
+    this.out = null; // where sealed frames go
+    this.sendCount = 0;
+    this.recvCount = 0;
+    this.sendChain = Promise.resolve();
+    this.recvChain = Promise.resolve();
+    this.directLive = false;
+    this.directInbox = [];
+    this.outgoing = null; // the transfer we are sending
+    this.incoming = null; // the transfer we are receiving
+    this.offerSeq = 0;
+    this.waiters = new Map();
+  }
+
+  setState(state, extra) {
+    this.state = state;
+    this.emit('state', { state, ...extra });
+  }
+
+  // ---------------------------------------------------------------- opening
+
+  /** Open a new room and wait for someone to join. Emits 'code'. */
+  async host() {
+    this.role = 'host';
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const nameplate = nameplateFor(attempt);
+      const result = await this.connect(nameplate, 'host');
+      if (result === 'taken') continue;
+      if (result !== 'ready') return this.fail(result);
+      this.code = makeCode(nameplate);
+      this.w = await passwordScalar(this.code);
+      this.setState('waiting');
+      this.emit('code', this.code);
+      return this.code;
+    }
+    return this.fail('taken');
+  }
+
+  /** Join the room for a code someone gave you. */
+  async join(text) {
+    const parsed = parseCode(text);
+    if (parsed.error) throw new Error(parsed.error);
+    this.role = 'guest';
+    this.code = parsed.code;
+    this.w = await passwordScalar(this.code);
+    this.setState('connecting');
+    const result = await this.connect(parsed.nameplate, 'guest');
+    if (result !== 'ready') return this.fail(result);
+    this.beginExchange();
+  }
+
+  relayBase() {
+    return this.opts.relayUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
+  }
+
+  /** Resolves with 'ready', or a relay error code. */
+  connect(nameplate, role) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (v) => {
+        if (!settled) {
+          settled = true;
+          resolve(v);
+        }
+      };
+      let ws;
+      try {
+        ws = new this.opts.WebSocket(`${this.relayBase()}/v1/rooms/${nameplate}?role=${role}`);
+      } catch {
+        settle('network');
+        return;
+      }
+      ws.binaryType = 'arraybuffer';
+      ws.onmessage = (e) => {
+        if (typeof e.data === 'string') {
+          if (e.data === 'pong') return;
+          let msg;
+          try {
+            msg = JSON.parse(e.data);
+          } catch {
+            return;
+          }
+          if (!settled) {
+            if (msg.t === 'ready') {
+              this.ws = ws;
+              this.out = ws;
+              this.keepAlive = setInterval(() => this.ws?.readyState === 1 && this.ws.send('ping'), 25_000);
+              settle('ready');
+            } else settle(msg.code || 'bad-request');
+            return;
+          }
+          this.onRelayNotice(msg);
+          return;
+        }
+        this.receive(new Uint8Array(e.data));
+      };
+      ws.onerror = () => settle('network');
+      ws.onclose = () => {
+        settle('network');
+        if (this.ws === ws) this.onRelayClosed();
+      };
+    });
+  }
+
+  onRelayNotice(msg) {
+    if (msg.t === 'peer' && this.role === 'host' && this.state === 'waiting') {
+      this.beginExchange();
+    } else if (msg.t === 'closed' || msg.t === 'error') {
+      this.fail(msg.code || 'peer-left');
+    }
+  }
+
+  onRelayClosed() {
+    if (this.state !== 'closed') this.fail(this.state === 'connected' ? 'peer-left' : 'network');
+  }
+
+  beginExchange() {
+    this.setState('verifying');
+    const { state, message } = start(this.role === 'host' ? 'A' : 'B', this.w);
+    this.pake = state;
+    this.sendRaw(new Uint8Array([FRAME_PAKE, ...message]));
+    this.exchangeTimer = setTimeout(() => this.state === 'verifying' && this.fail('timeout'), EXCHANGE_TIMEOUT_MS);
+  }
+
+  // ---------------------------------------------------------------- frames
+
+  sendRaw(frame) {
+    this.sendChain = this.sendChain.then(() => {
+      try {
+        this.out?.send(frame);
+      } catch {
+        this.fail('network');
+      }
+    });
+    return this.sendChain;
+  }
+
+  /** Encrypt and send one message, in order. */
+  seal(type, body, evenIfClosed = false) {
+    const n = this.sendCount++;
+    this.sendChain = this.sendChain.then(async () => {
+      if (this.state === 'closed' && !evenIfClosed) return;
+      const plain = new Uint8Array(body.length + 1);
+      plain[0] = type;
+      plain.set(body, 1);
+      const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonceFor(n) }, this.sendKey, plain));
+      const frame = new Uint8Array(ct.length + 1);
+      frame[0] = FRAME_SEALED;
+      frame.set(ct, 1);
+      const out = this.out;
+      if (!out) return;
+      try {
+        out.send(frame);
+      } catch {
+        this.fail(this.transport === 'direct' ? 'direct-lost' : 'peer-left');
+      }
+    });
+    return this.sendChain;
+  }
+
+  sendJson(msg, evenIfClosed = false) {
+    return this.seal(MSG_JSON, te.encode(JSON.stringify(msg)), evenIfClosed);
+  }
+
+  receive(frame, fromDirect = false) {
+    if (fromDirect && !this.directLive) {
+      this.directInbox.push(frame);
+      return;
+    }
+    this.recvChain = this.recvChain
+      .then(() => this.handleFrame(frame))
+      .catch((e) => {
+        console.error(e);
+        this.fail('protocol');
+      });
+  }
+
+  async handleFrame(frame) {
+    if (this.state === 'closed' || !frame.length) return;
+    const kind = frame[0];
+    if (kind === FRAME_PAKE && this.pake && !this.keys) {
+      const result = await finish(this.pake, frame.subarray(1));
+      this.keys = result;
+      const keys = await trafficKeys(result.Ke, result.TT);
+      const imp = (raw) => globalThis.crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+      this.sendKey = await imp(this.role === 'host' ? keys.hostToGuest : keys.guestToHost);
+      this.recvKey = await imp(this.role === 'host' ? keys.guestToHost : keys.hostToGuest);
+      await this.sendRaw(new Uint8Array([FRAME_CONFIRM, ...result.confirm]));
+      return;
+    }
+    if (kind === FRAME_CONFIRM && this.keys && !this.confirmed) {
+      if (!sameBytes(frame.subarray(1), this.keys.expect)) {
+        this.fail('wrong-code');
+        return;
+      }
+      this.confirmed = true;
+      clearTimeout(this.exchangeTimer);
+      this.pake = null;
+      this.sendJson({ t: 'hello', v: PROTOCOL, app: this.opts.app, rtc: !!this.opts.RTCPeerConnection });
+      return;
+    }
+    if (kind === FRAME_SEALED && this.confirmed) {
+      const n = this.recvCount++;
+      let plain;
+      try {
+        plain = new Uint8Array(
+          await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonceFor(n) }, this.recvKey, frame.subarray(1)),
+        );
+      } catch {
+        this.fail('protocol');
+        return;
+      }
+      if (plain[0] === MSG_JSON) await this.handleMessage(JSON.parse(td.decode(plain.subarray(1))));
+      else if (plain[0] === MSG_DATA) await this.handleData(plain.subarray(1));
+      return;
+    }
+    this.fail(kind === FRAME_PAKE || kind === FRAME_CONFIRM ? 'wrong-code' : 'protocol');
+  }
+
+  // ---------------------------------------------------------------- messages
+
+  async handleMessage(msg) {
+    switch (msg.t) {
+      case 'hello':
+        if (this.peer) return;
+        if (msg.v !== PROTOCOL) return this.fail('protocol');
+        this.peer = msg;
+        if (this.opts.RTCPeerConnection && msg.rtc) {
+          this.setState('linking');
+          // Not awaited: the answer and ICE candidates arrive as messages too.
+          if (this.role === 'host') this.offerDirect();
+        } else this.ready('relay');
+        return;
+      case 'rtc-offer':
+        return this.answerDirect(msg.sdp);
+      case 'rtc-answer':
+        return this.pc?.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+      case 'rtc-ice':
+        if (this.pc && msg.c) await this.pc.addIceCandidate(msg.c).catch(() => {});
+        return;
+      case 'rtc-ready':
+        if (this.role === 'host') this.switchToDirect();
+        else this.followDirect();
+        return;
+      case 'rtc-off':
+        this.dropDirect();
+        return this.ready('relay');
+      case 'offer':
+        return this.onOffer(msg);
+      case 'accept':
+      case 'decline':
+      case 'received':
+        this.resolveWaiter(`${msg.t}:${msg.id}`, msg);
+        if (msg.t === 'decline') this.resolveWaiter(`accept:${msg.id}`, msg);
+        return;
+      case 'ack':
+        if (this.outgoing?.id === msg.id) {
+          this.outgoing.acked = Math.max(this.outgoing.acked, msg.bytes);
+          this.outgoing.wake?.();
+        }
+        return;
+      case 'file':
+        return this.onFileStart(msg);
+      case 'file-end':
+        return this.onFileEnd(msg);
+      case 'offer-end':
+        return this.onOfferEnd(msg);
+      case 'cancel':
+        return this.onCancel(msg);
+      case 'bye':
+        return this.fail('peer-left');
+      default:
+        return; // newer message types are ignored
+    }
+  }
+
+  ready(transport) {
+    this.transport = transport;
+    this.setState('connected', { transport, peer: this.peer });
+  }
+
+  // ---------------------------------------------------------------- direct link
+
+  makePeerConnection() {
+    const pc = new this.opts.RTCPeerConnection({ iceServers: this.opts.iceServers });
+    pc.onicecandidate = (e) => {
+      if (e.candidate) this.sendJson({ t: 'rtc-ice', c: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate });
+    };
+    this.pc = pc;
+    return pc;
+  }
+
+  /** Returns a promise that says whether the channel opened. */
+  watchChannel(dc) {
+    dc.binaryType = 'arraybuffer';
+    this.dc = dc;
+    const opened = new Promise((resolve) => {
+      if (dc.readyState === 'open') resolve(true);
+      dc.addEventListener('open', () => resolve(true));
+      dc.addEventListener('close', () => resolve(false));
+    });
+    dc.bufferedAmountLowThreshold = 1024 * 1024;
+    dc.onmessage = (e) => this.receive(new Uint8Array(e.data), true);
+    dc.onclose = () => {
+      if (this.transport === 'direct' && this.state !== 'closed') this.fail('direct-lost');
+    };
+    return opened;
+  }
+
+  async offerDirect() {
+    try {
+      const pc = this.makePeerConnection();
+      this.dcOpen = this.watchChannel(pc.createDataChannel('sfe', { ordered: true }));
+      await pc.setLocalDescription(await pc.createOffer());
+      this.sendJson({ t: 'rtc-offer', sdp: pc.localDescription.sdp });
+      const open = await Promise.race([this.dcOpen, new Promise((r) => setTimeout(() => r(false), DIRECT_WAIT_MS))]);
+      if (open && this.state === 'linking') {
+        this.sendJson({ t: 'rtc-ready' });
+        return;
+      }
+    } catch (e) {
+      console.warn('direct link failed', e);
+    }
+    this.sendJson({ t: 'rtc-off' });
+    this.dropDirect();
+    this.ready('relay');
+  }
+
+  async answerDirect(sdp) {
+    if (this.role !== 'guest' || !this.opts.RTCPeerConnection) return;
+    try {
+      const pc = this.makePeerConnection();
+      this.dcOpen = new Promise((resolve) => {
+        pc.ondatachannel = (e) => this.watchChannel(e.channel).then(resolve);
+      });
+      await pc.setRemoteDescription({ type: 'offer', sdp });
+      await pc.setLocalDescription(await pc.createAnswer());
+      this.sendJson({ t: 'rtc-answer', sdp: pc.localDescription.sdp });
+    } catch (e) {
+      console.warn('direct link failed', e);
+    }
+  }
+
+  // Guest: the host says its side of the direct link is open.
+  async followDirect() {
+    const open = this.dcOpen
+      ? await Promise.race([this.dcOpen, new Promise((r) => setTimeout(() => r(false), DIRECT_FOLLOW_MS))])
+      : false;
+    if (open && this.dc?.readyState === 'open') {
+      await this.sendJson({ t: 'rtc-ready' });
+      this.switchToDirect();
+    } else {
+      await this.sendJson({ t: 'rtc-off' });
+      this.dropDirect();
+      this.ready('relay');
+    }
+  }
+
+  switchToDirect() {
+    this.sendChain = this.sendChain.then(() => {
+      this.out = this.dc;
+    });
+    this.directLive = true;
+    const queued = this.directInbox;
+    this.directInbox = [];
+    for (const f of queued) this.receive(f, true);
+    this.ready('direct');
+  }
+
+  dropDirect() {
+    try {
+      this.dc?.close();
+      this.pc?.close();
+    } catch {
+      /* ignore */
+    }
+    this.dc = null;
+    this.pc = null;
+  }
+
+  // ---------------------------------------------------------------- sending
+
+  waitFor(key) {
+    return new Promise((resolve) => this.waiters.set(key, resolve));
+  }
+  resolveWaiter(key, value) {
+    const fn = this.waiters.get(key);
+    if (fn) {
+      this.waiters.delete(key);
+      fn(value);
+    }
+  }
+
+  /** Wait until the transport has room for more, so memory stays bounded. */
+  async drain() {
+    const out = this.out;
+    const limit = 2 * 1024 * 1024;
+    while (out && out.bufferedAmount > limit && this.state === 'connected') {
+      if (out === this.dc) {
+        await new Promise((r) => {
+          const done = () => {
+            out.removeEventListener('bufferedamountlow', done);
+            r();
+          };
+          out.addEventListener('bufferedamountlow', done);
+          setTimeout(done, 500);
+        });
+      } else await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  /**
+   * Offer files to the other device and send them if it accepts.
+   * files: Blob/File-like objects with name, size and slice().
+   * Resolves with 'sent', 'declined' or 'cancelled'.
+   */
+  async send(files) {
+    if (this.state !== 'connected') throw new Error('Not connected');
+    if (this.outgoing) throw new Error('Already sending');
+    if (!files.length || files.length > MAX_FILES) throw new Error(`Send between 1 and ${MAX_FILES} files at a time.`);
+    const id = ++this.offerSeq;
+    const list = files.map((f) => ({ name: f.name, size: f.size, type: f.type || '' }));
+    const total = list.reduce((n, f) => n + f.size, 0);
+    const job = { id, files, total, sent: 0, acked: 0, cancelled: false, wake: null };
+    this.outgoing = job;
+    try {
+      await this.sendJson({ t: 'offer', id, files: list });
+      this.emit('progress', { dir: 'out', id, phase: 'offered', done: 0, total });
+      const reply = await Promise.race([this.waitFor(`accept:${id}`), this.closedPromise()]);
+      if (!reply || reply.t === 'decline') return reply ? 'declined' : 'cancelled';
+      for (let i = 0; i < files.length; i++) {
+        await this.sendJson({ t: 'file', id, i });
+        const f = files[i];
+        for (let off = 0; off < f.size; off += CHUNK) {
+          if (job.cancelled || this.state !== 'connected') return 'cancelled';
+          while (job.sent - job.acked > WINDOW && !job.cancelled && this.state === 'connected') {
+            await new Promise((r) => {
+              job.wake = r;
+              setTimeout(r, 1000);
+            });
+          }
+          await this.drain();
+          const chunk = new Uint8Array(await f.slice(off, Math.min(off + CHUNK, f.size)).arrayBuffer());
+          this.seal(MSG_DATA, chunk);
+          job.sent += chunk.length;
+          this.emit('progress', { dir: 'out', id, phase: 'sending', done: job.sent, total, file: i });
+        }
+        await this.sendJson({ t: 'file-end', id, i, size: f.size });
+      }
+      await this.sendJson({ t: 'offer-end', id });
+      const done = await Promise.race([this.waitFor(`received:${id}`), this.closedPromise()]);
+      if (!done || job.cancelled) return 'cancelled';
+      this.emit('progress', { dir: 'out', id, phase: 'done', done: total, total });
+      return 'sent';
+    } finally {
+      if (this.outgoing === job) this.outgoing = null;
+    }
+  }
+
+  closedPromise() {
+    if (!this._closed) this._closed = new Promise((r) => (this._closedResolve = () => r(null)));
+    return this._closed;
+  }
+
+  /** Stop the transfer with this id, in either direction. */
+  cancel(id) {
+    if (this.outgoing?.id === id) {
+      this.outgoing.cancelled = true;
+      this.outgoing.wake?.();
+      this.resolveWaiter(`accept:${id}`, { t: 'decline', id });
+      this.resolveWaiter(`received:${id}`, null);
+    }
+    if (this.incoming?.id === id) this.abortIncoming();
+    this.sendJson({ t: 'cancel', id });
+  }
+
+  // ---------------------------------------------------------------- receiving
+
+  onOffer(msg) {
+    this.discarding = undefined;
+    const files = Array.isArray(msg.files) ? msg.files.slice(0, MAX_FILES) : [];
+    const valid =
+      Number.isSafeInteger(msg.id) &&
+      files.length > 0 &&
+      files.every((f) => typeof f.name === 'string' && Number.isSafeInteger(f.size) && f.size >= 0);
+    if (!valid || this.incoming) {
+      this.sendJson({ t: 'decline', id: msg.id, why: this.incoming ? 'busy' : 'invalid' });
+      return;
+    }
+    const clean = files.map((f) => ({ name: safeFilename(f.name, 'file'), size: f.size, type: typeof f.type === 'string' ? f.type.slice(0, 100) : '' }));
+    const total = clean.reduce((n, f) => n + f.size, 0);
+    this.incoming = { id: msg.id, files: clean, total, accepted: false, index: -1, sink: null, fileBytes: 0, received: 0, lastAck: 0 };
+    this.emit('offer', { id: msg.id, files: clean, total });
+  }
+
+  accept(id) {
+    const job = this.incoming;
+    if (!job || job.id !== id || job.accepted) return;
+    job.accepted = true;
+    this.sendJson({ t: 'accept', id });
+    this.emit('progress', { dir: 'in', id, phase: 'receiving', done: 0, total: job.total });
+  }
+
+  decline(id) {
+    if (this.incoming?.id !== id) return;
+    this.incoming = null;
+    this.sendJson({ t: 'decline', id });
+  }
+
+  /** After a cancel, what the sender had already sent for that transfer is dropped. */
+  discarded(id) {
+    return this.discarding !== undefined && this.discarding === id;
+  }
+
+  async onFileStart(msg) {
+    if (this.discarded(msg.id)) return;
+    const job = this.incoming;
+    if (!job || !job.accepted || job.id !== msg.id || msg.i !== job.index + 1 || msg.i >= job.files.length) {
+      return this.fail('protocol');
+    }
+    job.index = msg.i;
+    job.fileBytes = 0;
+    job.sink = await this.opts.sink(job.files[msg.i]);
+  }
+
+  async handleData(chunk) {
+    const job = this.incoming;
+    if (!job && this.discarding !== undefined) return;
+    if (!job?.sink) return this.fail('protocol');
+    const meta = job.files[job.index];
+    if (job.fileBytes + chunk.length > meta.size) return this.fail('protocol');
+    await job.sink.write(chunk.slice());
+    job.fileBytes += chunk.length;
+    job.received += chunk.length;
+    if (job.received - job.lastAck >= ACK_EVERY) {
+      job.lastAck = job.received;
+      this.sendJson({ t: 'ack', id: job.id, bytes: job.received });
+    }
+    this.emit('progress', { dir: 'in', id: job.id, phase: 'receiving', done: job.received, total: job.total, file: job.index });
+  }
+
+  async onFileEnd(msg) {
+    if (this.discarded(msg.id)) return;
+    const job = this.incoming;
+    if (!job?.sink || msg.id !== job.id || msg.i !== job.index) return this.fail('protocol');
+    const meta = job.files[job.index];
+    if (job.fileBytes !== meta.size || msg.size !== meta.size) return this.fail('protocol');
+    const result = await job.sink.close();
+    job.sink = null;
+    this.sendJson({ t: 'ack', id: job.id, bytes: job.received });
+    this.emit('file', { id: job.id, index: job.index, name: meta.name, size: meta.size, type: meta.type, result });
+  }
+
+  onOfferEnd(msg) {
+    if (this.discarded(msg.id)) return;
+    const job = this.incoming;
+    if (!job || msg.id !== job.id || job.index !== job.files.length - 1 || job.sink) return this.fail('protocol');
+    this.incoming = null;
+    this.sendJson({ t: 'received', id: msg.id });
+    this.emit('progress', { dir: 'in', id: msg.id, phase: 'done', done: job.total, total: job.total });
+    this.emit('received', { id: msg.id, files: job.files, total: job.total });
+  }
+
+  onCancel(msg) {
+    if (this.incoming?.id === msg.id) {
+      this.abortIncoming();
+      this.emit('cancelled', { dir: 'in', id: msg.id });
+    }
+    if (this.outgoing?.id === msg.id) {
+      this.outgoing.cancelled = true;
+      this.outgoing.wake?.();
+      this.resolveWaiter(`accept:${msg.id}`, { t: 'decline', id: msg.id });
+      this.resolveWaiter(`received:${msg.id}`, null);
+      this.emit('cancelled', { dir: 'out', id: msg.id });
+    }
+  }
+
+  abortIncoming() {
+    const job = this.incoming;
+    this.incoming = null;
+    if (job) this.discarding = job.id;
+    job?.sink?.abort?.();
+  }
+
+  // ---------------------------------------------------------------- closing
+
+  fail(code) {
+    if (this.state === 'closed') return;
+    this.close(code);
+  }
+
+  /** Leave the room. code says why, for the 'state' event. */
+  close(code = null) {
+    if (this.state === 'closed') return;
+    const wasConnected = this.state === 'connected';
+    if (wasConnected && !code && this.out) {
+      // Leaving on purpose: tell the other device, then close.
+      this.sendJson({ t: 'bye' }, true).finally(() => this.teardown());
+    }
+    this.setState('closed', { code, message: code ? (MESSAGES[code] ?? MESSAGES.protocol) : null });
+    clearTimeout(this.exchangeTimer);
+    this.abortIncoming();
+    if (this.outgoing) {
+      this.outgoing.cancelled = true;
+      this.outgoing.wake?.();
+    }
+    this._closedResolve?.();
+    for (const fn of this.waiters.values()) fn(null);
+    this.waiters.clear();
+    if (!(wasConnected && !code)) this.teardown();
+  }
+
+  teardown() {
+    clearInterval(this.keepAlive);
+    this.dropDirect();
+    try {
+      this.ws?.close();
+    } catch {
+      /* ignore */
+    }
+    this.ws = null;
+    this.out = null;
+  }
+}

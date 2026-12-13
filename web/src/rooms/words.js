@@ -1,0 +1,28 @@
+// The 256 room code words, one per byte value. Same list as docs/room-words.txt
+// (test/rooms.test.js checks they match).
+export const WORDS = [
+  'acorn', 'actor', 'agent', 'alarm', 'album', 'amber', 'anchor', 'angle', 'apple', 'apron', 'arcade',
+  'arrow', 'aspen', 'atlas', 'attic', 'autumn', 'bacon', 'badge', 'bagel', 'baker', 'bamboo', 'banjo',
+  'barrel', 'basil', 'beach', 'beacon', 'beaver', 'berry', 'bicycle', 'bishop', 'blanket', 'blossom',
+  'bonsai', 'border', 'bottle', 'branch', 'bread', 'bridge', 'bronze', 'brush', 'bubble', 'bucket',
+  'buffalo', 'bugle', 'button', 'cabin', 'cactus', 'camel', 'camera', 'candle', 'canoe', 'canyon', 'carbon',
+  'carpet', 'castle', 'cedar', 'cello', 'chalk', 'cherry', 'chess', 'chimney', 'cider', 'circus', 'clover',
+  'cobalt', 'cocoa', 'comet', 'copper', 'coral', 'cotton', 'cowboy', 'crayon', 'cricket', 'crystal',
+  'cupcake', 'curtain', 'cycle', 'daisy', 'delta', 'denim', 'desert', 'diamond', 'dolphin', 'donkey',
+  'dragon', 'drum', 'eagle', 'easel', 'echo', 'eclipse', 'elbow', 'ember', 'engine', 'falcon', 'feather',
+  'ferry', 'fiddle', 'flute', 'forest', 'fossil', 'fountain', 'fox', 'galaxy', 'garden', 'garlic', 'gecko',
+  'ginger', 'glacier', 'globe', 'goblet', 'goose', 'granite', 'grape', 'guitar', 'hammer', 'harbor',
+  'harvest', 'hazel', 'helmet', 'heron', 'honey', 'hornet', 'iceberg', 'igloo', 'island', 'ivory', 'jacket',
+  'jaguar', 'jasmine', 'jelly', 'jigsaw', 'jungle', 'kayak', 'kettle', 'kitten', 'koala', 'ladder', 'lagoon',
+  'lantern', 'laptop', 'lemon', 'lilac', 'lizard', 'lobster', 'locket', 'lotus', 'magnet', 'mango', 'maple',
+  'marble', 'meadow', 'melon', 'meteor', 'mint', 'mirror', 'mitten', 'monkey', 'mosaic', 'muffin', 'nectar',
+  'needle', 'nickel', 'noodle', 'nugget', 'oasis', 'ocean', 'olive', 'onion', 'orbit', 'orchid', 'otter',
+  'oyster', 'paddle', 'palace', 'panda', 'paper', 'parrot', 'peach', 'pebble', 'pencil', 'pepper', 'piano',
+  'pickle', 'pigeon', 'pillow', 'planet', 'plum', 'pocket', 'pony', 'potato', 'prism', 'puffin', 'pumpkin',
+  'puppy', 'puzzle', 'quartz', 'quilt', 'rabbit', 'radar', 'radio', 'raisin', 'raven', 'ribbon', 'river',
+  'robin', 'rocket', 'saddle', 'salmon', 'sandal', 'satin', 'scarf', 'shadow', 'shell', 'silver', 'skate',
+  'sketch', 'sled', 'socket', 'spider', 'spoon', 'sprout', 'squash', 'stable', 'summit', 'sunset', 'swan',
+  'tablet', 'teapot', 'temple', 'tiger', 'timber', 'tomato', 'topaz', 'tractor', 'trumpet', 'tulip',
+  'tundra', 'tunnel', 'turtle', 'umbrella', 'valley', 'velvet', 'violin', 'volcano', 'waffle', 'wagon',
+  'walnut', 'walrus', 'whistle', 'willow', 'window', 'wizard', 'yacht', 'yogurt', 'zebra', 'zipper',
+];
