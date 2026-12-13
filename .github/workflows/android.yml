@@ -84,6 +84,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.SFE_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.SFE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.SFE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SFE_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             # Tolerate line breaks, spaces, Windows line endings and certutil-style
@@ -95,8 +96,24 @@ jobs:
               echo "::error::The SFE_KEYSTORE_BASE64 secret isn't valid base64 (${#clean} characters; unexpected characters: '${odd:-none, so it may be cut short}'). Copy release.jks as text again and replace the secret."
               exit 1
             fi
-            if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "${KEY_ALIAS:-sfe}" > /dev/null 2>&1; then
-              echo "::error::The keystore doesn't open with SFE_KEYSTORE_PASSWORD, or has no key named by SFE_KEY_ALIAS. Check those two secrets."
+            ks="$RUNNER_TEMP/release.jks"
+            alias="$(printf '%s' "${KEY_ALIAS:-sfe}" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            alias="${alias:-sfe}"
+            # keytool's own messages name no secret, so they are safe to print.
+            try() { keytool -list -keystore "$ks" -storepass "$1" ${2:+-alias "$2"} 2>&1 | grep -i 'error' | head -1; }
+            if [ -n "$(try "$KEYSTORE_PASSWORD" "$alias")" ]; then
+              why=$(try "$KEYSTORE_PASSWORD")
+              echo "::error::The signing key check failed. keytool says: ${why:-the store opens, but has no key named '$alias'}"
+              if [ -z "$why" ]; then
+                names=$(keytool -list -keystore "$ks" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -i 'PrivateKeyEntry' | cut -d, -f1 | tr '\n' ' ')
+                echo "::error::Keys in this keystore: ${names:-none}. Set SFE_KEY_ALIAS to one of these."
+              else
+                trimmed="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+                [ "$trimmed" != "$KEYSTORE_PASSWORD" ] && [ -z "$(try "$trimmed")" ] && \
+                  echo "::error::SFE_KEYSTORE_PASSWORD has an extra space or line break at the start or end. Save it again without it."
+                [ -n "$KEY_PASSWORD" ] && [ "$KEY_PASSWORD" != "$KEYSTORE_PASSWORD" ] && [ -z "$(try "$KEY_PASSWORD")" ] && \
+                  echo "::error::The keystore opens with SFE_KEY_PASSWORD but not with SFE_KEYSTORE_PASSWORD, so the two secrets differ. Save the same password in both."
+              fi
               exit 1
             fi
             echo "SFE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
