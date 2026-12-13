@@ -121,6 +121,7 @@ fun SecureFileApp(vm: MainViewModel) {
                 1 -> DecryptScreen(vm, chooseOutput)
                 2 -> RoomsScreen(vm) { chooseOutput(null) }
                 3 -> ActivityScreen(vm)
+                MainViewModel.KEYS_PAGE -> KeysScreen(vm)
                 else -> SettingsScreen(vm, chooseOutput)
             }
         }

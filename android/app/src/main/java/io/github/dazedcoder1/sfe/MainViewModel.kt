@@ -15,6 +15,10 @@ import io.github.dazedcoder1.sfe.core.Engine
 import io.github.dazedcoder1.sfe.core.Format
 import io.github.dazedcoder1.sfe.core.FolderItem
 import io.github.dazedcoder1.sfe.core.Kdf
+import io.github.dazedcoder1.sfe.core.KeyRing
+import io.github.dazedcoder1.sfe.core.Keys
+import io.github.dazedcoder1.sfe.core.PrivateKey
+import io.github.dazedcoder1.sfe.core.PublicKey
 import io.github.dazedcoder1.sfe.core.Names
 import io.github.dazedcoder1.sfe.core.NotEnoughMemoryException
 import io.github.dazedcoder1.sfe.core.Passwords
@@ -26,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -49,6 +54,8 @@ data class Item(
     val outputIsFolder: Boolean = false,
     /** For the decrypt list: false if the file is not a .sfep file. */
     val readable: Boolean = true,
+    /** For the decrypt list: encrypted for a public key (format v3), so it opens with your key. */
+    val publicKey: Boolean = false,
 )
 
 data class Work(val mode: Mode, val fraction: Float, val label: String)
@@ -96,6 +103,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var page by mutableStateOf(0)
 
+    // Keys: your key pairs and other people's public keys, kept in app-private storage.
+    internal val keyRing = KeyRing(File(app.filesDir, "keys"))
+    val myKeys = mutableStateListOf<KeyRing.MyKey>()
+    val contacts = mutableStateListOf<KeyRing.Contact>()
+    var lockWithKey by mutableStateOf(prefs.lockWithKey); private set
+    val ticked = mutableStateListOf<String>()
+    var decryptKeyId by mutableStateOf(prefs.decryptKeyId); private set
+    var keyPassphrase by mutableStateOf("")
+    var keysWorking by mutableStateOf<String?>(null); private set
+    /** The last result on the Keys page: text and whether it went well. */
+    var keysMessage by mutableStateOf<Pair<String, Boolean>?>(null)
+    private var keysReturnPage = 0
+
     init {
         Kdf.memoryGuard = { needed ->
             val rt = Runtime.getRuntime()
@@ -110,6 +130,114 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val busy: Boolean get() = _work.value != null
+
+    // ------------------------------------------------------------------ keys
+    fun refreshKeys() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val mine = keyRing.mine()
+            val people = keyRing.contacts()
+            withContext(Dispatchers.Main) {
+                myKeys.clear(); myKeys.addAll(mine)
+                contacts.clear(); contacts.addAll(people)
+                val known = (mine.map { it.id } + people.map { it.id }).toSet()
+                ticked.retainAll(known)
+                if (mine.none { it.id == decryptKeyId }) decryptKeyId = mine.firstOrNull()?.id
+            }
+        }
+    }
+
+    fun openKeys() {
+        if (page != KEYS_PAGE) keysReturnPage = page
+        keysMessage = null
+        page = KEYS_PAGE
+    }
+
+    fun closeKeys() { page = keysReturnPage }
+
+    fun setLockWith(key: Boolean) { lockWithKey = key; prefs.lockWithKey = key }
+
+    fun toggleRecipient(id: String) { if (id in ticked) ticked.remove(id) else ticked.add(id) }
+
+    fun chooseDecryptKey(id: String) { decryptKeyId = id; prefs.decryptKeyId = id }
+
+    /** The ticked people, your own keys first. */
+    fun chosenRecipients(): List<PublicKey> =
+        myKeys.filter { it.id in ticked }.map { it.public } + contacts.filter { it.id in ticked }.map { it.public }
+
+    private fun keysJob(label: String, job: () -> String) {
+        if (keysWorking != null) return
+        keysWorking = label
+        keysMessage = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching(job)
+            val keys = runCatching { keyRing.mine() to keyRing.contacts() }.getOrNull()
+            withContext(Dispatchers.Main) {
+                keysWorking = null
+                keysMessage = result.fold({ it to true }, { message(it) to false })
+                if (keys != null) {
+                    myKeys.clear(); myKeys.addAll(keys.first)
+                    contacts.clear(); contacts.addAll(keys.second)
+                    if (keys.first.none { it.id == decryptKeyId }) decryptKeyId = keys.first.firstOrNull()?.id
+                }
+            }
+        }
+    }
+
+    /** Problems with a new key's passphrase, in plain words. */
+    fun passphraseIssues(passphrase: String, confirm: String): List<String> =
+        Passwords.policyIssues(passphrase, confirm).map { it.replace("password", "passphrase").replace("Password", "Passphrase") }
+
+    fun createKey(name: String, passphrase: String, onCreated: () -> Unit) {
+        keysJob("Creating your key…") {
+            val key = keyRing.create(name, passphrase, SecurityLevel.STANDARD.params)
+            viewModelScope.launch(Dispatchers.Main) { onCreated() }
+            "Created your key “${key.name}”. Back it up and share your public key."
+        }
+    }
+
+    fun importKey(uri: Uri) {
+        keysJob("Importing…") {
+            val size = storage.describe(uri).size ?: 0L
+            if (size > 64 * 1024) throw IOException("This file is too big to be a key.")
+            val data = storage.open(uri).use { it.readBytes() }
+            when (val added = keyRing.importFile(data)) {
+                is KeyRing.MyKey -> "Added your key “${added.name}”. Its passphrase is the one it was made with."
+                is KeyRing.Contact -> "Added “${added.name}”. Check the fingerprint ${added.fingerprint} with them."
+                else -> "Added."
+            }
+        }
+    }
+
+    fun addContact(text: String, name: String, onAdded: () -> Unit) {
+        keysJob("Adding…") {
+            val added = keyRing.addContact(text, name.ifBlank { null })
+            viewModelScope.launch(Dispatchers.Main) { onAdded() }
+            "Added “${added.name}”."
+        }
+    }
+
+    fun deleteMine(id: String) = keysJob("Deleting…") { keyRing.deleteMine(id); "Deleted the key." }
+
+    fun removeContact(id: String) = keysJob("Removing…") { keyRing.removeContact(id); "Removed." }
+
+    fun publicKeyText(id: String): String? =
+        myKeys.firstOrNull { it.id == id }?.public?.toText() ?: contacts.firstOrNull { it.id == id }?.public?.toText()
+
+    /** Save a copy of one of your keys (still sealed with its passphrase) to [target]. */
+    fun backUpKey(id: String, target: Uri) {
+        val key = myKeys.firstOrNull { it.id == id } ?: return
+        keysJob("Saving…") {
+            val data = key.file.readBytes()
+            storage.write(target).use { it.write(data) }
+            "Saved a backup of “${key.name}”. It still needs its passphrase to open."
+        }
+    }
+
+    /** The file name for a backup or a shared public key. */
+    fun keyFileName(id: String, extension: String): String {
+        val name = myKeys.firstOrNull { it.id == id }?.name ?: contacts.firstOrNull { it.id == id }?.name ?: "key"
+        return Names.safeFilename(name, "key") + extension
+    }
 
     fun maxMemoryMiB(): Long = Runtime.getRuntime().maxMemory() / (1024 * 1024)
 
@@ -160,6 +288,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun needsOutputFolder(): Boolean = usableOutput() == null
 
+    init {
+        refreshKeys()
+    }
+
     // ------------------------------------------------------------------ adding items
     private fun size(bytes: Long?): String =
         if (bytes == null) "Unknown size" else Formatter.formatShortFileSize(getApplication(), bytes)
@@ -177,9 +309,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     Item(
                         ids.incrementAndGet(), uri, d.name, false, d.size,
                         details = info.fold(
-                            { "${size(d.size)} · " + if (it.formatVersion == 1) "Older format (v1)" else it.kdf.substringBefore(",") + " · format v${it.formatVersion}" },
+                            {
+                                "${size(d.size)} · " + when {
+                                    it.formatVersion == 1 -> "Older format (v1)"
+                                    it.isPublicKey -> "Public key · for ${plural(it.recipients, "person", "people")}"
+                                    else -> it.kdf.substringBefore(",") + " · format v${it.formatVersion}"
+                                }
+                            },
                             { size(d.size) },
                         ),
+                        publicKey = info.getOrNull()?.isPublicKey == true,
                         readable = info.isSuccess,
                         message = info.exceptionOrNull()?.let { (it as? SfeException)?.message ?: "This file can't be read." },
                         state = if (info.isSuccess) ItemState.READY else ItemState.FAILED,
@@ -284,14 +423,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Problems that stop encryption, in plain words. */
-    fun encryptIssues(): List<String> = Passwords.policyIssues(password, confirm)
+    fun encryptIssues(): List<String> =
+        if (lockWithKey) {
+            if (chosenRecipients().isEmpty()) listOf("Choose at least one person to encrypt for.") else emptyList()
+        } else {
+            Passwords.policyIssues(password, confirm)
+        }
 
     fun startEncrypt() {
         if (busy) return
         val tree = usableOutput() ?: return
         val todo = encryptItems.filter { it.readable && it.state != ItemState.DONE && !(it.isFolder && it.files == null) }
         if (todo.isEmpty() || encryptIssues().isNotEmpty()) return
-        val pw = password
+        val recipients = if (lockWithKey) chosenRecipients() else emptyList()
+        val pw = if (lockWithKey) null else password
         val hide = hideNames
         val packing = pack && todo.size >= 2
         val bundleName = Names.safeFilename(packName.trim(), "My files")
@@ -318,7 +463,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (items.any { it.isFolder && storage.isInside(tree, it.uri) }) {
                         throw IOException("Choose a save folder outside the folder being encrypted.")
                     }
-                    _work.value = Work(Mode.ENCRYPT, base.toFloat() / total, "Deriving key for $name…")
+                    _work.value = Work(Mode.ENCRYPT, base.toFloat() / total, if (pw == null) "Encrypting $name" else "Deriving key for $name…")
                     val (uri, outName) = storage.newOutputFile(tree, outDir, Names.encryptedName(name, hide), replace, "application/octet-stream")
                     created = uri
                     val progress = { done: Long, _: Long ->
@@ -329,7 +474,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val d = storage.describe(single.uri)
                             val size = d.size ?: storage.sizeOf(single.uri)
                             storage.open(single.uri).use { input ->
-                                Engine.encryptFile(input, size, single.name, d.mtimeMillis?.let { it / 1000.0 }, out, pw, params, progress = progress, cancel = cancelFlag::get)
+                                Engine.encryptFile(input, size, single.name, d.mtimeMillis?.let { it / 1000.0 }, out, pw, params, progress = progress, cancel = cancelFlag::get, recipients = recipients)
                             }
                         } else {
                             val entries = if (single != null) {
@@ -337,7 +482,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             } else {
                                 bundle(items)
                             }
-                            Engine.encryptFolder(name, entries, out, pw, params, progress = progress, cancel = cancelFlag::get)
+                            Engine.encryptFolder(name, entries, out, pw, params, progress = progress, cancel = cancelFlag::get, recipients = recipients)
                         }
                     }
                     if (cancelFlag.get()) throw CancelledException()
@@ -399,8 +544,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (busy) return
         val tree = usableOutput() ?: return
         val todo = decryptItems.filter { it.readable && it.state != ItemState.DONE }
-        if (todo.isEmpty() || decryptPassword.isEmpty()) return
-        val pw = decryptPassword
+        if (todo.isEmpty() || decryptIssue(todo) != null) return
+        val pw = decryptPassword.ifEmpty { null }
+        val key = myKeys.firstOrNull { it.id == decryptKeyId }
+        val phrase = keyPassphrase
+        // Unlock the key once per run, and only if a file needs it.
+        var unlocked: Result<PrivateKey>? = null
+        val identities: () -> List<PrivateKey> = {
+            if (key == null) {
+                emptyList()
+            } else {
+                val r = unlocked ?: runCatching { key.unlock(phrase) }.also { unlocked = it }
+                listOf(r.getOrThrow())
+            }
+        }
         val replace = replaceExisting
         cancelFlag.set(false)
         decryptSummary = null
@@ -417,13 +574,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 update(Mode.DECRYPT, item.id) { it.copy(state = ItemState.WORKING, message = null) }
                 val base = doneBytes
                 val sink = SafSink(storage, tree, outDir, replace)
-                _work.value = Work(Mode.DECRYPT, base.toFloat() / total, "Checking the password for ${item.name}…")
+                _work.value = Work(
+                    Mode.DECRYPT, base.toFloat() / total,
+                    if (item.publicKey) "Unlocking your key for ${item.name}…" else "Checking the password for ${item.name}…",
+                )
                 val result = runCatching {
                     val size = item.size ?: storage.sizeOf(item.uri)
                     storage.open(item.uri).use { input ->
                         Engine.decrypt(input, size, item.name, pw, sink, { done, _ ->
                             _work.value = Work(Mode.DECRYPT, ((base + done).toFloat() / total).coerceIn(0f, 1f), "Decrypting ${item.name}")
-                        }, cancelFlag::get)
+                        }, cancelFlag::get, identities)
                     }
                 }
                 doneBytes = base + (item.size ?: 0L)
@@ -449,10 +609,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 _work.value = null
                 decryptSummary = Summary(Mode.DECRYPT, ok, failed, outputLabel ?: "the save folder")
-                if (failed == 0 && ok > 0) decryptPassword = ""
+                if (failed == 0 && ok > 0) {
+                    decryptPassword = ""
+                    keyPassphrase = ""
+                }
                 if (cancelFlag.get()) notice = "Cancelled. Nothing was left half-written."
             }
         }
+    }
+
+    /** What stops decrypting [todo], in plain words, or null. */
+    fun decryptIssue(todo: List<Item> = decryptItems.filter { it.readable && it.state != ItemState.DONE }): String? = when {
+        todo.isEmpty() -> "Add an encrypted file first."
+        todo.any { !it.publicKey } && decryptPassword.isEmpty() -> "Type the password used to encrypt it."
+        todo.any { it.publicKey } && myKeys.isEmpty() -> "Add your key on the Keys page to open files encrypted for you."
+        todo.any { it.publicKey } && keyPassphrase.isEmpty() -> "Type your key's passphrase."
+        else -> null
     }
 
     /** Files from the last run that can be shared (folders can't). */
@@ -463,4 +635,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .distinct()
 
     fun mimeFor(name: String) = storage.mimeFor(name)
+
+    companion object {
+        /** The Keys page, opened from Encrypt, Decrypt and Settings (it has no tab of its own). */
+        const val KEYS_PAGE = 5
+    }
 }
+
+private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"

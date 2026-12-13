@@ -31,6 +31,7 @@ These are outside what any file-encryption app can promise:
 - **Public keys must be checked.** The app cannot know that a public key really belongs to the person it is named after. Compare fingerprints with them by phone or in person before you encrypt anything sensitive for them.
 - **Files do not say who sent them.** Anyone who has your public key can encrypt a file for you, and the app does not sign files, so a file you can open is not proof of who made it. Everyone a file was encrypted for gets exactly the same contents.
 - **A lost private key cannot be recovered.** Back it up; files encrypted only for that key are gone without it.
+- **Keys on Android live in the app.** The Android app keeps your private keys in its private storage, encrypted with their passphrase, and leaves them out of Android backups. Uninstalling the app deletes them, so save a backup of each key you create there.
 - **Keys on the website live in the browser.** The website keeps your private keys in the browser's own storage, encrypted with their passphrase. Anyone who can copy that browser profile can try to guess the passphrase, and clearing the site's data deletes the keys.
 - **Rooms show who is talking to whom.** The room server sees both devices' IP addresses, when the room was open and roughly how much was sent. A direct link also shows each device's IP address to the other and to Cloudflare's STUN server; turn off *Direct connection* on the Rooms page to always use the server. Read the code to the other person in a way you trust, and don't post it publicly.
 - **What is visible:** that a file is a `.sfep` file, its approximate size (to the nearest segment), and either the password-hashing settings or how many people it was encrypted for (never who).
@@ -45,6 +46,7 @@ All primitives come from the [`cryptography`](https://cryptography.io) library (
 - HKDF-SHA256 for key separation and key commitment
 - STREAM online authenticated encryption (Hoang, Reyhanitabar, Rogaway, Vizár, 2015)
 - On the website: AES-256-GCM and HKDF from WebCrypto, Argon2id from [hash-wasm](https://github.com/Daninet/hash-wasm), and X-Wing from [@noble/post-quantum](https://github.com/paulmillr/noble-post-quantum) (`ml_kem768_x25519`), checked against the same X-Wing test vectors
+- On Android: AES-256-GCM and HKDF from `javax.crypto`, and Argon2id, scrypt, ML-KEM-768 and X25519 from [Bouncy Castle](https://www.bouncycastle.org/), with the same X-Wing combiner as the desktop app, checked against the same test vectors
 - Rooms: SPAKE2 (RFC 9382, P-256) from [@noble/curves](https://github.com/paulmillr/noble-curves) on the website and Bouncy Castle on Android, checked against the RFC's test vectors; AES-256-GCM and HKDF from WebCrypto and `javax.crypto`
 
 The byte layout is in [docs/FORMAT.md](docs/FORMAT.md).

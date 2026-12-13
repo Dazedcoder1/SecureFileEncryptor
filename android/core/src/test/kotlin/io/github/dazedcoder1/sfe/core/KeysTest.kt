@@ -206,3 +206,41 @@ class KeysTest {
         assertEquals(64, Engine.newHeaderV3(many.take(64), 4096).first.recipients.size)
     }
 }
+
+class KeyRingTest {
+    @Test
+    fun keepsKeysAndContacts(@TempDir tmp: File) {
+        val ring = KeyRing(File(tmp, "keys"))
+        assertEquals(0, ring.mine().size)
+        val mine = ring.create("Phone", "a passphrase", FAST)
+        assertEquals(listOf("Phone"), ring.mine().map { it.name })
+        assertContentEquals(Xwing.publicKey(mine.unlock("a passphrase").seed), mine.info.publicKey)
+        assertThrows<InvalidKeyException> { ring.importPrivate(mine.file.readBytes()) }
+        assertThrows<InvalidKeyException> { ring.addContact(mine.public.toText()) }
+
+        val bob = PublicKey(Xwing.publicKey(ByteArray(32) { 7 }), "Bob")
+        val contact = ring.addContact(bob.toText(), name = "Bob (work)")
+        assertEquals("Bob (work)", contact.name)
+        assertThrows<InvalidKeyException> { ring.addContact(bob.toText()) }
+        assertEquals(listOf("Bob (work)"), KeyRing(File(tmp, "keys")).contacts().map { it.name })
+
+        // Import picks the right kind from the file.
+        val other = Keys.create("Laptop", "x", FAST).second
+        assertTrue(ring.importFile(other) is KeyRing.MyKey)
+        assertTrue(ring.importFile(PublicKey(Xwing.publicKey(ByteArray(32) { 9 }), "Carol").toText().toByteArray()) is KeyRing.Contact)
+        assertThrows<InvalidKeyException> { ring.importFile(byteArrayOf(-1, -2, -3)) }
+        assertEquals(2, ring.mine().size)
+        assertEquals(2, ring.contacts().size)
+
+        // Damaged files are skipped, never deleted.
+        File(tmp, "keys/mine/broken.sfekey").writeBytes(byteArrayOf(1, 2, 3))
+        assertEquals(2, ring.mine().size)
+        assertTrue(File(tmp, "keys/mine/broken.sfekey").exists())
+
+        ring.removeContact(contact.id)
+        ring.deleteMine(mine.id)
+        assertEquals(listOf("Laptop"), ring.mine().map { it.name })
+        assertEquals(listOf("Carol"), ring.contacts().map { it.name })
+        assertThrows<InvalidKeyException> { ring.deleteMine(mine.id) }
+    }
+}

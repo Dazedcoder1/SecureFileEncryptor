@@ -189,7 +189,7 @@ shared secret = SHA3-256(ss_ML-KEM || ss_X25519 || X25519 ephemeral public key |
 label = the 6 bytes 5c 2e 2f 2f 5e 5c (ASCII \.//^\)
 ```
 
-ML-KEM and X25519 come from the `cryptography` library (`cryptography` 48 or later); only this combiner is written in the app, and it is checked against the draft's published test vectors in `tests/test_pq.py`. The website uses X-Wing whole from @noble/post-quantum (`ml_kem768_x25519`), checked against the same vectors in `web/test/pubkey.test.js`.
+ML-KEM and X25519 come from the `cryptography` library (`cryptography` 48 or later); only this combiner is written in the app, and it is checked against the draft's published test vectors in `tests/test_pq.py`. The website uses X-Wing whole from @noble/post-quantum (`ml_kem768_x25519`), checked against the same vectors in `web/test/pubkey.test.js`. The Android app takes ML-KEM-768 and X25519 from Bouncy Castle and has the same short combiner, checked against the same vectors in `android/core/src/test/.../KeysTest.kt`.
 
 # Version 1 (read only)
 
