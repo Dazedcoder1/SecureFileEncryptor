@@ -14,6 +14,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 - **Send with a code.** On the desktop app, the website and the Android app, start a room, read out a code like `7-guitar-orbit`, and send files straight to the other device, end-to-end encrypted. See [docs/ROOMS.md](docs/ROOMS.md).
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
 - **Drag and drop.** Drop anything on the window: encrypted files go to Decrypt, everything else to Encrypt.
+- **Right-click menu.** *Encrypt with SFE* and *Decrypt with SFE* in Explorer, Finder (Quick Actions) and Linux file managers. They open the app with the files in its list.
 - **Strong by default.** AES-256-GCM with Argon2id, a memory-hard password hash that makes guessing expensive.
 - **Nothing leaks.** File names, sizes and contents are all inside the encryption. Turn on *Hide file names* and even the output file gets a random name.
 - **Tamper-proof.** Any change, truncation or reordering of an encrypted file is detected, and a wrong password is told apart from a damaged file.
@@ -95,6 +96,16 @@ To decrypt, drop the `.sfep` files on the window, type the password and press **
 
 > **There is no password recovery.** If the password is lost, the data is gone. Keep it in a password manager.
 
+### Right-click menu
+
+Turn it on in **Settings → Right-click menu** (or run `sfe menu add`). Right-click files or folders and choose **Encrypt with SFE**, or right-click `.sfep` files and choose **Decrypt with SFE**. The app opens with them in its list; nothing happens until you type the password and press the button. If the app is already open, the files join that window.
+
+- **Windows:** Explorer's right-click menu. On Windows 11 it is under **Show more options**. The installer can add the items for everyone (it asks); `sfe menu add` adds them for your user only.
+- **macOS:** two Quick Actions, under **Quick Actions** in Finder's right-click menu. Move the app to Applications before turning this on, because the items point to where the app is.
+- **Linux:** Files (Nautilus) and Caja list them under **Scripts**; Nemo and Dolphin show them directly. Restart the file manager once if they don't appear (`nautilus -q`). If you run the AppImage, turn this on from the AppImage and keep it in the same place.
+
+`sfe menu remove` (or **Remove** in Settings) takes them away again. Both only touch the items this app added.
+
 ### Sharing with public keys
 
 1. Open **Keys** and press **Create key**. Give it a name and a passphrase; the passphrase protects the key on this computer.
@@ -121,6 +132,7 @@ sfe encrypt report.pdf photos/              # prompts for the password
 sfe encrypt -o ~/vault --hide-names *.pdf   # random output names, into ~/vault
 sfe decrypt photos.sfep                     # restores the photos/ folder
 sfe info photos.sfep                        # format and settings, no password needed
+sfe menu add                                # "Encrypt with SFE" in the right-click menu (menu remove / status)
 
 # in scripts: read the password from stdin
 printf '%s\n' "$PASS" | sfe encrypt --password-stdin backup.tar

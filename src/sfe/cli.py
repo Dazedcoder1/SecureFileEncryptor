@@ -1,4 +1,4 @@
-"""Command-line interface: ``sfe encrypt|decrypt|info|keys|room``.
+"""Command-line interface: ``sfe encrypt|decrypt|info|keys|room|menu|gui``.
 
 Examples::
 
@@ -17,6 +17,8 @@ Examples::
     sfe room send photo.jpg notes.txt         # prints a code for the other device
     sfe room send Trip/                       # a whole folder
     sfe room receive --code 7-guitar-orbit    # join their room and save what they send
+
+    sfe menu add                              # "Encrypt with SFE" in the right-click menu
 """
 
 from __future__ import annotations
@@ -426,9 +428,44 @@ def build_parser() -> argparse.ArgumentParser:
     )
     room_common(r)
 
+    mp = sub.add_parser(
+        "menu",
+        help='add "Encrypt with SFE" and "Decrypt with SFE" to your file manager\'s right-click menu',
+        description="Adds right-click menu items for your user only: Explorer on Windows, Quick Actions in "
+        "Finder on macOS, and Files (Nautilus), Nemo, Caja and Dolphin on Linux. They open the app with the "
+        "files in its list; nothing is encrypted until you press the button.",
+    )
+    mp.add_argument("action", choices=["add", "remove", "status"])
+
     gui = sub.add_parser("gui", help="open the desktop app")
+    how = gui.add_mutually_exclusive_group()
+    how.add_argument("--encrypt", action="store_true", help="put the files in the Encrypt list")
+    how.add_argument("--decrypt", action="store_true", help="put the files in the Decrypt list")
     gui.add_argument("paths", nargs="*")
     return parser
+
+
+def _menu(action: str) -> int:
+    from sfe import menus
+
+    try:
+        if action == "add":
+            places = menus.add()
+            print("Added the right-click menu items:")
+        elif action == "remove":
+            places = menus.remove()
+            print("Removed the right-click menu items:" if places else "There were no menu items to remove.")
+        else:
+            places = menus.installed()
+            print("Right-click menu items are added:" if places else "Right-click menu items are not added.")
+    except (OSError, menus.MenuError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for place in places:
+        print(f"  {place}")
+    if action == "add" and sys.platform.startswith("linux"):
+        print("Restart your file manager if they don't show yet (for Files: nautilus -q).")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -443,10 +480,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.room_command == "send":
             return room_cli.send(args.files, args.code, args.relay, args.quiet)
         return room_cli.receive(args.code, args.output, args.relay, args.yes, args.quiet, args.discard_unfinished)
+    if args.command == "menu":
+        return _menu(args.action)
     if args.command == "gui":
         from sfe.gui.app import main as gui_main
 
-        return gui_main([sys.argv[0], *args.paths])
+        flags = ["--encrypt"] if args.encrypt else ["--decrypt"] if args.decrypt else []
+        return gui_main([sys.argv[0], *flags, "--", *args.paths])
     return _run(jobs.ENCRYPT if args.command == "encrypt" else jobs.DECRYPT, args)
 
 

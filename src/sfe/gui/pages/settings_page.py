@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
@@ -146,6 +148,25 @@ class SettingsPage(QScrollArea):
         self.updates.failed.connect(self._update_failed)
         self._show_update_state()
 
+        # Right-click menu
+        card = self._card(root, "RIGHT-CLICK MENU")
+        card.body.addWidget(
+            w.label(
+                'Add "Encrypt with SFE" and "Decrypt with SFE" to the right-click menu of your file manager. '
+                "They open this app with the files in its list. Only for your user.",
+                "Small",
+                wrap=True,
+            )
+        )
+        row = QHBoxLayout()
+        self.menu_status = w.label("", "Small", wrap=True)
+        row.addWidget(self.menu_status, 1)
+        self.menu_button = QPushButton()
+        self.menu_button.clicked.connect(self._toggle_menus)
+        row.addWidget(self.menu_button)
+        card.body.addLayout(row)
+        self._show_menu_state()
+
         # About
         card = self._card(root, "ABOUT")
         card.body.addWidget(w.label(f"{APP_NAME} {__version__}"))
@@ -166,6 +187,38 @@ class SettingsPage(QScrollArea):
         self.settings.update(**changes)
         self._refresh_output()
         self.settings_changed.emit()
+
+    # ---------------------------------------------------------- right-click menu
+    def _show_menu_state(self, message: str | None = None) -> None:
+        from sfe import menus
+
+        try:
+            added = bool(menus.installed())
+        except OSError:
+            added = False
+        self.menu_button.setText("Remove" if added else "Add to menu")
+        if message is None:
+            message = "Added." if added else "Not added."
+            if added and sys.platform == "darwin":
+                message = "Added. Find them under Quick Actions when you right-click in Finder."
+        self.menu_status.setText(message)
+
+    def _toggle_menus(self) -> None:
+        from sfe import menus
+
+        try:
+            if menus.installed():
+                menus.remove()
+                self._show_menu_state("Removed.")
+            else:
+                menus.add()
+                self._show_menu_state(None)
+        except (OSError, menus.MenuError) as exc:
+            self._show_menu_state(
+                str(exc) if isinstance(exc, menus.MenuError) else "That didn't work. Details were saved in the app log."
+            )
+            if not isinstance(exc, menus.MenuError):
+                logging.getLogger("sfe").warning("Right-click menu change failed: %s", exc)
 
     # ---------------------------------------------------------------- updates
     def _updates_toggled(self, on: bool) -> None:

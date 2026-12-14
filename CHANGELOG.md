@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Opening a `.sfep` file from Explorer or Finder (double-click or *Open with*) now opens it in the app, ready to decrypt. Before, the Windows app started its command line instead, and the Mac app ignored the file.
 - The website now really works offline. After the first visit it keeps a copy of itself (a service worker), so it opens and encrypts or decrypts with no connection. A new version downloads in the background, and the site shows "A new version of this site is ready" with a *Reload* button instead of changing in the middle of your work. Room traffic is never stored.
 - The room server now limits how often one network can open (30) and join (20) rooms in 10 minutes, so a script can no longer close everyone's waiting rooms by joining them all. Past the limit the website and the Android app say "Too many attempts from this network. Try again later."
 - The website can now handle very large files in Chrome and Edge on a computer: *Save straight to a folder* writes each result to disk as it is made instead of holding it in memory, and never replaces a file that is already there. It comes on by itself for files over 1 GB. Other browsers keep downloading as before and show a note when a file may be too large for them.
@@ -11,6 +12,7 @@
 
 ### New
 
+- **Right-click menu.** *Encrypt with SFE* and *Decrypt with SFE* in Windows Explorer, in Finder as Quick Actions, and in Files (Nautilus), Nemo, Caja and Dolphin on Linux. Turn them on in Settings, with `sfe menu add`, or in the Windows installer. They open the app with the files in its list, and a file opened while the app is running joins the window that is already open.
 - **Update notices, if you want them.** *Tell me about new versions* in Settings is off by default. When on, the desktop app, and the Android app when it was installed from the APK, ask GitHub once a day for the newest version number and show a notice with a link to the release page. Nothing about you or your files is sent, and nothing is downloaded. See SECURITY.md.
 - **Rooms send folders.** *Send folder* on the desktop, *Add folder* on the website and in the Android app, and `sfe room send FOLDER` send a whole folder, and it arrives with the same folders inside. The website saves a received folder as a `.zip`. Up to 10,000 files at a time.
 - **A transfer that stopped part way can continue.** If a room closes before everything arrived (the connection dropped, or someone left), the desktop and Android app keep what arrived for 24 hours. Send the same files again in a new room and only the rest travels. *Discard* (or `sfe room receive --discard-unfinished`) deletes what was kept.

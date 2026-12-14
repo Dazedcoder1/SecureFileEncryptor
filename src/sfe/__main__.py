@@ -1,10 +1,20 @@
-"""``python -m sfe`` opens the app; ``python -m sfe <command>`` runs the CLI."""
+"""``python -m sfe`` opens the app; ``python -m sfe <command>`` runs the CLI.
+
+Anything that isn't a command or an option (a file the system asked us to open)
+goes to the app, so "Open with" and double-clicking a .sfep file work.
+"""
 
 import sys
 
+COMMANDS = {"encrypt", "decrypt", "info", "keys", "room", "menu", "gui"}
+
+
+def wants_cli(args: list[str]) -> bool:
+    return bool(args) and (args[0] in COMMANDS or args[0].startswith("-"))
+
 
 def main() -> int:
-    if len(sys.argv) > 1:
+    if wants_cli(sys.argv[1:]):
         from sfe.cli import main as cli_main
 
         return cli_main()
