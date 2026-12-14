@@ -187,6 +187,10 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 
 The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
 
+### Security review
+
+[docs/REVIEW.md](docs/REVIEW.md) is a pack for an outside reviewer: what to look at, the threat model, where the code is and how to run every test.
+
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
