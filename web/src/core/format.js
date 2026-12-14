@@ -1,5 +1,5 @@
 /**
- * The `.sfep` container, format version 2. See docs/FORMAT.md.
+ * The `.sfep` container, format version 2 (and 4, the same with a signature). See docs/FORMAT.md.
  *
  * HEADER (74 bytes, also the AAD of every segment)
  *   magic 4 | version 1 | kdf_id 1 | time_cost 4 | memory 4 | parallelism 1 |
@@ -11,6 +11,15 @@ export const MAGIC = new Uint8Array([0x53, 0x46, 0x45, 0x50]); // "SFEP"
 export const VERSION = 2;
 export const LEGACY_VERSION = 1;
 export const PUBKEY_VERSION = 3;
+export const SIGNED_VERSION = 4; // version 2 + signature
+export const SIGNED_PUBKEY_VERSION = 5; // version 3 + signature
+export const KNOWN_VERSIONS = [LEGACY_VERSION, VERSION, PUBKEY_VERSION, SIGNED_VERSION, SIGNED_PUBKEY_VERSION];
+export const isSignedVersion = (v) => v === SIGNED_VERSION || v === SIGNED_PUBKEY_VERSION;
+export const isPubkeyVersion = (v) => v === PUBKEY_VERSION || v === SIGNED_PUBKEY_VERSION;
+
+// Signed files end with a signature segment: kem_id 1 | encryption key 1216 | signing key 1984 | signature 3373.
+export const SIGNATURE_SEGMENT_SIZE = 1 + 1216 + 1984 + 3373;
+export const SIGNED_FILE_DOMAIN = new TextEncoder().encode('SFEP signed file v1');
 export const EXTENSION = '.sfep';
 
 export const SALT_SIZE = 16;
@@ -67,12 +76,12 @@ export function validateParams(p) {
   if (!ok) throw invalidFormat("The file's key-derivation settings are out of range.");
 }
 
-/** @returns {Uint8Array} the 74-byte header */
-export function packHeader({ params, salt, noncePrefix, chunkSize, commitment }) {
+/** @returns {Uint8Array} the 74-byte header (version 4 when `signed`) */
+export function packHeader({ params, salt, noncePrefix, chunkSize, commitment, signed = false }) {
   const out = new Uint8Array(HEADER_SIZE);
   const dv = new DataView(out.buffer);
   out.set(MAGIC, 0);
-  out[4] = VERSION;
+  out[4] = signed ? SIGNED_VERSION : VERSION;
   out[5] = params.kdfId;
   dv.setUint32(6, params.timeCost);
   dv.setUint32(10, params.memory);
@@ -87,7 +96,7 @@ export function packHeader({ params, salt, noncePrefix, chunkSize, commitment })
 export function unpackHeader(raw) {
   if (raw.length !== HEADER_SIZE) throw invalidFormat('The file is too short to be an encrypted file.');
   if (!hasMagic(raw)) throw invalidFormat();
-  if (raw[4] !== VERSION) {
+  if (raw[4] !== VERSION && raw[4] !== SIGNED_VERSION) {
     throw unsupported(`This file uses format version ${raw[4]}, which this version of the app cannot open.`);
   }
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
@@ -108,6 +117,7 @@ export function unpackHeader(raw) {
     noncePrefix: raw.slice(31, 38),
     chunkSize,
     commitment: raw.slice(42, 74),
+    signed: raw[4] === SIGNED_VERSION,
   };
 }
 
@@ -119,7 +129,7 @@ export function hasMagic(raw) {
 export function peekVersion(prefix) {
   if (prefix.length < 5 || !hasMagic(prefix)) throw invalidFormat();
   const v = prefix[4];
-  if (v !== LEGACY_VERSION && v !== VERSION && v !== PUBKEY_VERSION) {
+  if (!KNOWN_VERSIONS.includes(v)) {
     throw unsupported(`This file uses format version ${v}, which this version of the app cannot open.`);
   }
   return v;

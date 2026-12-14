@@ -91,9 +91,11 @@ class EngineTest {
             assertFailsWith<InvalidFileFormatException> { decryptBytes(withInt(6, 1000)) } // passes
             assertFailsWith<InvalidFileFormatException> { decryptBytes(withInt(38, 100)) } // chunk
             assertFailsWith<InvalidFileFormatException> { decryptBytes(enc.copyOf().also { it[5] = 9 }) } // kdf id
-            assertFailsWith<UnsupportedVersionException> { decryptBytes(enc.copyOf().also { it[4] = 4 }) }
+            assertFailsWith<UnsupportedVersionException> { decryptBytes(enc.copyOf().also { it[4] = 9 }) }
             assertFailsWith<InvalidFileFormatException> { decryptBytes("hello world, not encrypted".toByteArray()) }
             assertTrue(!guardCalled)
+            // An unsigned file relabelled as signed (version 4): the header is authenticated, so it is damaged.
+            assertFailsWith<CorruptedFileException> { decryptBytes(enc.copyOf().also { it[4] = 4 }) }
         } finally {
             Kdf.memoryGuard = {}
         }

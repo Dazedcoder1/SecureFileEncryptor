@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
             page.busy_changed.connect(self._busy_changed)
             page.batch_finished.connect(self._record)
             page.manage_keys.connect(lambda: self.go(PAGE_KEYS))
+            page.save_signer.connect(self._save_signer)
             self.keys_page.keys_changed.connect(page.reload_keys)
         self.activity_page.open_settings.connect(lambda: self.go(PAGE_SETTINGS))
         self.settings_page.theme_changed.connect(self.apply_theme)
@@ -107,6 +108,10 @@ class MainWindow(QMainWindow):
         self.go(PAGE_ENCRYPT)
         # The optional update check (off by default) waits until the window is up.
         QTimer.singleShot(3000, self.updates.check_if_due)
+
+    def _save_signer(self, text: str) -> None:
+        self.go(PAGE_KEYS)
+        self.keys_page.add_contact_from(text)
 
     # ---------------------------------------------------------------- sidebar
     def _build_sidebar(self) -> QWidget:

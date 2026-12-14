@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sfe.core import engine, jobs, passwords, pq
+from sfe.core import engine, jobs, keys, passwords, pq, sig
 from sfe.core.kdf import SecurityLevel, default_params
 from sfe.gui import widgets as w
 from sfe.gui import worker as bg
@@ -55,6 +55,7 @@ class CryptoPage(QWidget):
     busy_changed = Signal(bool)
     batch_finished = Signal(str, object)  # mode, BatchSummary
     manage_keys = Signal()
+    save_signer = Signal(str)  # public key text of a signer to add as a contact
 
     def __init__(self, mode: str, settings: SettingsStore, keyring: Keyring | None = None) -> None:
         super().__init__()
@@ -67,6 +68,7 @@ class CryptoPage(QWidget):
         self._worker: bg.BatchWorker | None = None
         self._output_override: Path | None = None
         self._last_output: Path | None = None
+        self._unknown_signer: str | None = None  # key text, offered as "Save signer's key"
 
         root = QVBoxLayout(self)
         root.setContentsMargins(36, 30, 36, 28)
@@ -78,7 +80,7 @@ class CryptoPage(QWidget):
         root.addLayout(head)
 
         self.banner = w.Banner()
-        self.banner.action.connect(self._open_output)
+        self.banner.action.connect(self._banner_action)
         root.addWidget(self.banner)
 
         body = QHBoxLayout()
@@ -209,6 +211,23 @@ class CryptoPage(QWidget):
         self.key_card.body.addWidget(manage, 0, Qt.AlignLeft)
         side.addWidget(self.key_card)
 
+        # Sign as (Encrypt): optionally sign with one of your keys
+        self.sign_card: w.Card | None = None
+        self.sign_combo: QComboBox | None = None
+        self.sign_passphrase: w.PasswordField | None = None
+        if mode == jobs.ENCRYPT:
+            self.sign_card = w.Card(spacing=10)
+            self.sign_card.body.addWidget(w.label("SIGN AS", "SectionTitle"))
+            self.sign_combo = QComboBox()
+            self.sign_combo.setToolTip("Signing shows the people who open the files that they came from your key.")
+            self.sign_combo.activated.connect(self._sign_chosen)
+            self.sign_card.body.addWidget(self.sign_combo)
+            self.sign_passphrase = w.PasswordField("Passphrase of the key to sign with")
+            self.sign_passphrase.textChanged.connect(self._validate)
+            self.sign_passphrase.returnPressed.connect(self._submit)
+            self.sign_card.body.addWidget(self.sign_passphrase)
+            side.addWidget(self.sign_card)
+
         opt_card = w.Card()
         opt_card.body.addWidget(w.label("OPTIONS", "SectionTitle"))
         opt_card.body.addWidget(w.label("Save to"))
@@ -283,8 +302,35 @@ class CryptoPage(QWidget):
             index = self.key_combo.findData(current)
             if index >= 0:
                 self.key_combo.setCurrentIndex(index)
+        if self.mode == jobs.ENCRYPT:
+            self._fill_sign_combo()
         if hasattr(self, "submit_btn"):
             self._refresh()
+
+    def _fill_sign_combo(self) -> None:
+        if self.sign_combo is None or self.sign_card is None:
+            return
+        wanted = self.sign_combo.currentData() if self.sign_combo.count() else self.settings.settings.sign_with
+        self.sign_combo.clear()
+        self.sign_combo.addItem("Don't sign", "")
+        mine = self.keyring.my_keys() if sig.available() else []
+        for key in mine:
+            self.sign_combo.addItem(key.name, key.id)
+            self.sign_combo.setItemData(self.sign_combo.count() - 1, f"Fingerprint: {key.fingerprint}", Qt.ToolTipRole)
+        index = self.sign_combo.findData(wanted or "")
+        self.sign_combo.setCurrentIndex(max(index, 0))
+        self.sign_card.setVisible(bool(mine))
+
+    def _sign_chosen(self, _index: int = 0) -> None:
+        key_id = self.signing_key_id()
+        if key_id != self.settings.settings.sign_with:
+            self.settings.update(sign_with=key_id)
+        self._refresh()
+
+    def signing_key_id(self) -> str:
+        if self.sign_combo is None or self.sign_card is None or self.sign_card.isHidden():
+            return ""
+        return self.sign_combo.currentData() or ""
 
     def _set_lock(self, lock: str, save: bool = False) -> None:
         if self.lock_group is None:
@@ -447,6 +493,10 @@ class CryptoPage(QWidget):
         if self.confirm is not None:
             self.confirm.set_error(bool(self.confirm.text()) and self.confirm.text() != self.password.text())
         ready = bool(self._pending_paths()) and not issues and not self.is_busy()
+        if self.sign_passphrase is not None:
+            signing = bool(self.signing_key_id())
+            self.sign_passphrase.setVisible(signing)
+            ready = ready and (not signing or bool(self.sign_passphrase.text()))
         if need_pw:
             ready = ready and bool(self.password.text())
             if self.mode == jobs.ENCRYPT and self.confirm is not None:
@@ -481,6 +531,14 @@ class CryptoPage(QWidget):
             phrase = passwords.to_bytes(self.key_passphrase.text())
             if key is not None:
                 identities = jobs.unlock_once(lambda k=key, p=phrase: [k.unlock(p)])
+        signer = None
+        sign_with = self.signing_key_id()
+        if sign_with and self.sign_passphrase is not None:
+            sign_key = self.keyring.find_mine(sign_with)
+            sign_phrase = passwords.to_bytes(self.sign_passphrase.text())
+            if sign_key is not None:
+                once = jobs.unlock_once(lambda k=sign_key, p=sign_phrase: [k.unlock(p)])
+                signer = lambda: once()[0]  # noqa: E731 - unlocked on the worker thread, once
         options = jobs.BatchOptions(
             output_dir=self._output_override,
             overwrite=s.overwrite,
@@ -488,6 +546,7 @@ class CryptoPage(QWidget):
             params=default_params(SecurityLevel(s.security_level)) if self.mode == jobs.ENCRYPT else None,
             recipients=recipients,
             identities=identities,
+            signer=signer,
         )
         secret = passwords.to_bytes(self.password.text()) if need_pw else b""
         paths = self._pending_paths()
@@ -495,6 +554,7 @@ class CryptoPage(QWidget):
             self._rows[path.resolve()].set_state("pending")
             self._rows[path.resolve()].set_busy(True)
         self._last_output = None
+        self._unknown_signer = None
         self._worker = bg.BatchWorker(self.mode, paths, secret, options)
         self._worker.progress.connect(self.progress.update_progress)
         self._worker.item_done.connect(self._item_done)
@@ -516,6 +576,7 @@ class CryptoPage(QWidget):
             self.drop,
             self.password,
             self.confirm,
+            self.sign_card,
             self.output_combo,
             self.hide_names,
             self.key_card,
@@ -538,9 +599,18 @@ class CryptoPage(QWidget):
             note = f"Saved as {outcome.destination.name}" if outcome.destination else "Done"
             if outcome.legacy_format:
                 note += " · old format: re-encrypt to upgrade"
+            if outcome.signer is not None:
+                note += " · " + self.describe_signer(outcome.signer)
             row.set_state("done", note)
         else:
             row.set_state("failed", outcome.message)
+
+    def describe_signer(self, signer: keys.PublicKey) -> str:
+        known = self.keyring.who_signed(signer)
+        if known is not None:
+            return f"Signed by {known.name}"
+        self._unknown_signer = signer.to_text()
+        return f"Signed by a key you haven't saved ({signer.fingerprint})"
 
     def _finished(self, summary: jobs.BatchSummary) -> None:
         self._worker = None
@@ -569,6 +639,13 @@ class CryptoPage(QWidget):
                 "The failed items are marked in the list.",
                 "Show in folder" if self._last_output else None,
             )
+        elif self._unknown_signer is not None:
+            self.banner.show_message(
+                "success",
+                f"{ok} item{'s' if ok != 1 else ''} {self.text['done']}",
+                "Signed by a key you haven't saved. Compare its fingerprint with the sender before you save it.",
+                "Save signer's key…",
+            )
         else:
             self.banner.show_message(
                 "success",
@@ -582,9 +659,17 @@ class CryptoPage(QWidget):
                 self.confirm.clear()
             if self.key_passphrase is not None:
                 self.key_passphrase.clear()
+            if self.sign_passphrase is not None:
+                self.sign_passphrase.clear()
         self.busy_changed.emit(False)
         self.batch_finished.emit(self.mode, summary)
         self._refresh()
+
+    def _banner_action(self) -> None:
+        if self._unknown_signer is not None and self.banner.button.text().startswith("Save signer"):
+            self.save_signer.emit(self._unknown_signer)
+        else:
+            self._open_output()
 
     def _open_output(self) -> None:
         if self._last_output is not None:

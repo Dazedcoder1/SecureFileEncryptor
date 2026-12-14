@@ -30,7 +30,7 @@ from sfe import APP_NAME, __version__
 from sfe.core import engine, jobs, keys, passwords
 from sfe.core.errors import CryptoError, InvalidKeyError
 from sfe.core.kdf import SecurityLevel, default_params
-from sfe.storage.keyring import Keyring
+from sfe.storage.keyring import Keyring, MyKey
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
 
@@ -112,10 +112,43 @@ def _identity_loader(args):
             phrase = _read_password(
                 args, False, f"Passphrase for key \u201c{name}\u201d ({fingerprint}): ", "passphrase"
             )
-            unlocked.append(keys.unlock(data, passwords.to_bytes(phrase)))
+            mine = next((k for k in ring.my_keys() if k.path.read_bytes() == data), None)
+            unlocked.append(
+                mine.unlock(passwords.to_bytes(phrase)) if mine else keys.unlock(data, passwords.to_bytes(phrase))
+            )
         return unlocked
 
     return jobs.unlock_once(load)
+
+
+def _signer(args) -> keys.PrivateKey | None:
+    """Unlock the key named by --sign (a saved key, or a .sfekey file)."""
+    if not getattr(args, "sign", None):
+        return None
+    ring = Keyring()
+    path = Path(args.sign)
+    if path.is_file():
+        data, mine = path.read_bytes(), None
+        if not keys.is_private_key_file(data):
+            raise InvalidKeyError("--sign needs one of your keys (a .sfekey file), not a public key.")
+    else:
+        mine = ring.find_mine(args.sign)
+        if mine is None:
+            raise InvalidKeyError(f"You have no key called \u201c{args.sign}\u201d to sign with. See 'sfe keys list'.")
+        data = mine.path.read_bytes()
+    info = keys.read_key_file_info(data)
+    phrase = _read_password(
+        args, False, f"Passphrase to sign with \u201c{info.name}\u201d ({info.public.fingerprint}): ", "passphrase"
+    )
+    secret = passwords.to_bytes(phrase)
+    return mine.unlock(secret) if mine else keys.unlock(data, secret)
+
+
+def _describe_signer(ring: Keyring, signer: keys.PublicKey) -> str:
+    known = ring.who_signed(signer)
+    if known is not None:
+        return f"signed by \u201c{known.name}\u201d ({signer.fingerprint})"
+    return f"signed by a key you haven't saved ({signer.fingerprint})"
 
 
 def _fail(message: str, code: int = EXIT_FAILED) -> int:
@@ -154,6 +187,7 @@ def _run(mode: str, args) -> int:
 
     recipients: tuple[keys.PublicKey, ...] = ()
     identities = None
+    signer = None
     pw = ""
     try:
         if mode == jobs.ENCRYPT and args.to:
@@ -170,6 +204,8 @@ def _run(mode: str, args) -> int:
                 issues = passwords.policy_issues(pw)
                 if issues:
                     return _fail(" ".join(issues) + " Use --allow-weak to override.", EXIT_USAGE)
+        if mode == jobs.ENCRYPT:
+            signer = _signer(args)  # after the password, so stdin holds the password first
     except (CryptoError, OSError) as exc:
         return _fail(jobs.friendly_error(exc), EXIT_USAGE)
 
@@ -180,14 +216,18 @@ def _run(mode: str, args) -> int:
         params=default_params(SecurityLevel.HIGH if getattr(args, "strong", False) else SecurityLevel.STANDARD),
         recipients=recipients,
         identities=identities,
+        signer=signer,
     )
     bar = _Bar(not args.quiet)
+    ring = Keyring()
 
     def on_item(o: jobs.ItemOutcome) -> None:
         bar.done()
         if o.ok:
             if not args.quiet:
                 print(f"ok    {o.source} -> {o.destination}")
+                if o.signer is not None:
+                    print(f"      {_describe_signer(ring, o.signer)}")
         else:
             print(f"FAIL  {o.source}: {o.message}", file=sys.stderr)
 
@@ -220,6 +260,8 @@ def _info(args) -> int:
             print(
                 f"  lock     password\n  cipher   AES-256-GCM\n  kdf      {info.kdf}\n  size     {_human(info.size_bytes)}"
             )
+        if info.signed:
+            print("  signed   yes (who signed it shows when the file is opened)")
     return code
 
 
@@ -268,7 +310,15 @@ def _find_any(ring: Keyring, query: str):
 
 
 def _keys_export(ring: Keyring, args) -> int:
-    text = _find_any(ring, args.name).public.to_text()
+    found = _find_any(ring, args.name)
+    if isinstance(found, MyKey) and not found.public.can_sign:
+        # A key imported from a backup learns its signing part when it is first unlocked.
+        phrase = _read_password(
+            args, False, f"Passphrase for \u201c{found.name}\u201d (to include its signing key): ", "passphrase"
+        )
+        found.unlock(passwords.to_bytes(phrase))
+        found = ring.find_mine(found.id) or found
+    text = found.public.to_text()
     if args.output:
         args.output.write_text(text, encoding="utf-8")
         print(f"Saved the public key to {args.output}", file=sys.stderr)
@@ -365,6 +415,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="KEY",
         help="encrypt for a public key instead of a password: a saved key's name or fingerprint, "
         "a .sfepub file, or 'me' for your own keys (repeat for several people)",
+    )
+    enc.add_argument(
+        "--sign",
+        metavar="KEY",
+        help="sign the files with one of your keys (name, fingerprint or .sfekey file), "
+        "so people who open them see they came from you",
     )
     enc.add_argument("--hide-names", action="store_true", help="give output files random names")
     enc.add_argument("--strong", action="store_true", help="slower, more memory-hard key derivation (256 MiB)")

@@ -212,6 +212,7 @@ fun EncryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 }
             }
         }
+        item { SignCard(vm, busy) }
         item {
             SfeCard {
                 SectionTitle("Options")
@@ -308,6 +309,11 @@ fun DecryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                     { context.openOutput(item, vm.mimeFor(item.outputName ?: "")) }
                 } else null
                 ItemRow(item, busy, onRemove = { vm.remove(Mode.DECRYPT, item.id) }, onOpen = open)
+                if (item.signerKeyText != null) {
+                    TextButton(onClick = { vm.saveSignerKey(item) }, enabled = !busy, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text("Save the signer's key", color = p.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
         val needsKey = ready.any { it.publicKey }
