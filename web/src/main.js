@@ -4,6 +4,7 @@ import { estimate, generate, policyIssues } from './core/passwords.js';
 import { safeFilename } from './core/names.js';
 import { initRooms, roomsActive, showRooms } from './rooms/ui.js';
 import { BIG, canSaveToFolder } from './save.js';
+import { initKeys, loadKeys, showKeys } from './keys/ui.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -34,11 +35,14 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
 
-async function looksEncrypted(file) {
-  if (file.size < 5) return false;
-  const b = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  return b[0] === 0x53 && b[1] === 0x46 && b[2] === 0x45 && b[3] === 0x50;
+/** The format version of an encrypted file (1, 2 or 3), or 0 for any other file. */
+async function encryptedVersion(file) {
+  if (file.size < 5) return 0;
+  const b = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  return b[0] === 0x53 && b[1] === 0x46 && b[2] === 0x45 && b[3] === 0x50 ? b[4] || 0 : 0;
 }
+const looksEncrypted = async (file) => (await encryptedVersion(file)) > 0;
+const PUBKEY_VERSION = 3;
 
 // ------------------------------------------------------------------ theme
 const THEME_KEY = 'sfe-theme';
@@ -82,7 +86,7 @@ function runJob(message, onProgress) {
 const PAGES = {
   encrypt: {
     title: 'Encrypt',
-    subtitle: 'Lock files and folders with a password. Only someone with the password can open them.',
+    subtitle: "Lock files and folders with a password, or for someone's public key. Only the password, or the matching private key, opens them.",
     dropIcon: 'lock',
     dropTitle: 'Drop files or folders to encrypt',
     dropTitleTouch: 'Choose files to encrypt',
@@ -94,7 +98,7 @@ const PAGES = {
   },
   decrypt: {
     title: 'Decrypt',
-    subtitle: 'Open .sfep files with the password they were encrypted with.',
+    subtitle: 'Open .sfep files with their password, or with your key if they were encrypted for you.',
     dropIcon: 'unlock',
     dropTitle: 'Drop .sfep files to decrypt',
     dropTitleTouch: 'Choose .sfep files to decrypt',
@@ -108,6 +112,13 @@ const passwords = { encrypt: ['', ''], decrypt: ['', ''] };
 let page = 'encrypt';
 let running = null; // { mode, cancelled, jobId }
 let itemSeq = 1;
+// Public keys: how Encrypt locks files, the people ticked, and the keys this browser holds.
+const LOCK_KEY = 'sfe-lock';
+let lockWith = localStorage.getItem(LOCK_KEY) === 'key' ? 'key' : 'password';
+let keyring = { mine: [], contacts: [], error: '' };
+const ticked = new Set();
+let tickedOnce = false;
+let runSeq = 1;
 const touchOnly = window.matchMedia('(hover: none)').matches;
 const folderPickerSupported = 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
 
@@ -118,8 +129,8 @@ function showPage(name) {
     showRooms(decodeURIComponent(name.slice(5)));
     name = 'rooms';
   }
-  if (!['encrypt', 'decrypt', 'rooms', 'about'].includes(name)) name = 'encrypt';
-  if (page !== 'about' && PAGES[page]) passwords[page] = [$('pw').value, $('pw2').value];
+  if (!['encrypt', 'decrypt', 'keys', 'rooms', 'about'].includes(name)) name = 'encrypt';
+  if (PAGES[page]) passwords[page] = [$('pw').value, $('pw2').value];
   page = name;
   for (const b of document.querySelectorAll('.nav-btn')) {
     if (b.dataset.page === name) b.setAttribute('aria-current', 'page');
@@ -127,10 +138,12 @@ function showPage(name) {
   }
   $('about-page').hidden = name !== 'about';
   $('rooms-page').hidden = name !== 'rooms';
-  $('crypto-page').hidden = name === 'about' || name === 'rooms';
+  $('keys-page').hidden = name !== 'keys';
+  $('crypto-page').hidden = !PAGES[name];
   if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
   if (name === 'rooms') showRooms();
-  if (name === 'about' || name === 'rooms') return;
+  if (name === 'keys') showKeys();
+  if (!PAGES[name]) return;
 
   const cfg = PAGES[name];
   const enc = name === 'encrypt';
@@ -144,6 +157,7 @@ function showPage(name) {
   $('suggest').hidden = !enc;
   $('pw-note').hidden = !enc;
   $('options-card').hidden = !enc;
+  $('lock-card').hidden = !enc;
   $('pw').autocomplete = enc ? 'new-password' : 'current-password';
   $('pw').placeholder = 'Password';
   [$('pw').value, $('pw2').value] = passwords[name];
@@ -288,10 +302,10 @@ async function itemsFromDrop(dataTransfer) {
 async function addToDecrypt(files) {
   const items = [];
   for (const file of files) {
-    const ok = await looksEncrypted(file);
+    const version = await encryptedVersion(file);
     items.push(
-      ok
-        ? { kind: 'file', name: file.name, size: file.size, file }
+      version
+        ? { kind: 'file', name: file.name, size: file.size, file, version }
         : { kind: 'file', name: file.name, size: file.size, file, status: 'error', error: 'This is not a file encrypted by Secure File Encryptor.', invalid: true },
     );
   }
@@ -329,7 +343,8 @@ async function handleDropped(dropped) {
 
 // ------------------------------------------------------------------ list
 function renderList() {
-  if (page === 'about') return;
+  if (!PAGES[page]) return;
+  updateKeyCards();
   const list = lists[page];
   const ul = $('items');
   ul.replaceChildren();
@@ -476,7 +491,7 @@ function packItems(items, name) {
 }
 
 function updateRunButton() {
-  if (page === 'about') return;
+  if (!PAGES[page]) return;
   updatePackRow();
   const cfg = PAGES[page];
   const todo = lists[page].filter((i) => i.status !== 'done' && !i.invalid).length;
@@ -490,7 +505,95 @@ function updateRunButton() {
   }
   $('cancel').hidden = true;
   $('run-label').textContent = packing() ? 'Encrypt into one file' : todo ? `${cfg.verb} ${plural(todo, 'item')}` : cfg.verb;
-  runBtn.disabled = !!running || todo === 0 || !$('pw').value;
+  runBtn.disabled = !!running || todo === 0 || !ready();
+}
+
+/** Whether what the run needs (password, people or key) has been given. */
+function ready() {
+  if (page === 'encrypt') return lockWith === 'key' ? chosenRecipients().length > 0 : !!$('pw').value;
+  const { needKey, needPassword } = needs();
+  return (!needPassword || !!$('pw').value) && (!needKey || (!!chosenKey() && !!$('key-pass').value));
+}
+
+// ------------------------------------------------------------------ public keys
+/** Which Decrypt needs: a password, a key, or both, from the versions of the files listed. */
+function needs() {
+  const items = todoItems('decrypt');
+  const needKey = items.some((i) => i.version === PUBKEY_VERSION);
+  return { needKey, needPassword: !needKey || items.some((i) => i.version !== PUBKEY_VERSION) };
+}
+
+const chosenRecipients = () => [...keyring.mine, ...keyring.contacts].filter((k) => ticked.has(k.id));
+const chosenKey = () => keyring.mine.find((k) => k.id === $('key-select').value) || null;
+
+async function refreshKeys() {
+  keyring = await loadKeys();
+  const ids = new Set([...keyring.mine, ...keyring.contacts].map((k) => k.id));
+  for (const id of [...ticked]) if (!ids.has(id)) ticked.delete(id);
+  // With just one key of your own, it is ticked the first time, so you can open the files too.
+  if (!tickedOnce && keyring.mine.length === 1) ticked.add(keyring.mine[0].id);
+  if (keyring.mine.length || keyring.contacts.length) tickedOnce = true;
+  renderRecipients();
+  renderKeySelect();
+  updateKeyCards();
+  updateRunButton();
+}
+
+function renderRecipients() {
+  const box = $('recipient-list');
+  box.replaceChildren();
+  const all = [...keyring.mine.map((k) => ({ ...k, yours: true })), ...keyring.contacts];
+  if (!all.length) {
+    box.append(el('div', 'small', keyring.error || "No keys yet. Create your own key, or add someone's public key, on the Keys page."));
+    return;
+  }
+  for (const k of all) {
+    const label = el('label');
+    const box2 = el('input');
+    box2.type = 'checkbox';
+    box2.checked = ticked.has(k.id);
+    box2.addEventListener('change', () => {
+      if (box2.checked) ticked.add(k.id);
+      else ticked.delete(k.id);
+      updateRunButton();
+    });
+    label.title = `Fingerprint: ${k.fingerprint}`;
+    label.append(box2, el('span', '', k.yours ? `${k.name} (you)` : k.name), el('span', 'fp', k.fingerprint.slice(0, 9)));
+    box.append(label);
+  }
+}
+
+function renderKeySelect() {
+  const select = $('key-select');
+  const before = select.value;
+  select.replaceChildren();
+  for (const k of keyring.mine) {
+    const opt = el('option', '', k.name);
+    opt.value = k.id;
+    opt.title = `Fingerprint: ${k.fingerprint}`;
+    select.append(opt);
+  }
+  if (keyring.mine.some((k) => k.id === before)) select.value = before;
+}
+
+function updateKeyCards() {
+  const enc = page === 'encrypt';
+  const byKey = enc && lockWith === 'key';
+  for (const b of document.querySelectorAll('[data-lock]')) b.setAttribute('aria-checked', String(b.dataset.lock === lockWith));
+  $('lock-note').textContent = lockWith === 'key'
+    ? "Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). No password to share: only their private keys open the files."
+    : 'Anyone with the password can open the files.';
+  $('recipients-card').hidden = !byKey;
+  $('level-wrap').hidden = byKey;
+  const { needKey, needPassword } = enc ? { needKey: false, needPassword: !byKey } : needs();
+  $('pw-card').hidden = !needPassword;
+  $('key-card').hidden = !needKey;
+  const noKeys = !keyring.mine.length;
+  $('key-select-wrap').hidden = noKeys;
+  $('key-pass-wrap').hidden = noKeys;
+  $('key-note').textContent = noKeys
+    ? keyring.error || 'Some files here were encrypted for a public key, and you have no key yet. Import your key backup on the Keys page.'
+    : 'Some files here were encrypted for a public key. Choose your key and enter its passphrase.';
 }
 
 // ------------------------------------------------------------------ banner
@@ -511,7 +614,9 @@ function hideBanner() {
 async function run() {
   const mode = page;
   const pw = $('pw').value;
-  if (mode === 'encrypt') {
+  const byKey = mode === 'encrypt' && lockWith === 'key';
+  if (!ready()) return;
+  if (mode === 'encrypt' && !byKey) {
     const issues = policyIssues(pw, $('pw2').value);
     if (issues.length) {
       $('pw-issue').textContent = issues[0];
@@ -520,7 +625,12 @@ async function run() {
     }
   }
   let todo = todoItems(mode);
-  if (!todo.length || !pw) return;
+  if (!todo.length) return;
+  const recipients = byKey ? chosenRecipients().map((k) => k.publicKey) : null;
+  const { needKey } = mode === 'decrypt' ? needs() : { needKey: false };
+  const myKey = needKey ? chosenKey() : null;
+  const key = myKey ? { id: myKey.id, file: myKey.file, passphrase: $('key-pass').value } : null;
+  const runId = runSeq++;
   // The folder is asked for first, while the click still counts as the user's.
   const folder = folderSaving && $('to-folder').checked ? await pickFolder() : null;
   if (folderSaving && $('to-folder').checked && !folder) return;
@@ -546,6 +656,7 @@ async function run() {
   let ok = 0;
   let failed = 0;
   let wrongPassword = 0;
+  let wrongMessage = '';
   for (const item of todo) {
     if (running.cancelled) break;
     item.status = 'working';
@@ -555,12 +666,13 @@ async function run() {
       mode === 'encrypt'
         ? {
             type: 'encrypt',
-            password: pw,
+            password: byKey ? null : pw,
+            recipients,
             level,
             hideName,
             item: item.kind === 'folder' ? { kind: 'folder', name: item.name, entries: item.entries } : { kind: 'file', file: item.file },
           }
-        : { type: 'decrypt', password: pw, file: item.file };
+        : { type: 'decrypt', password: pw, key, run: runId, file: item.file };
     if (folder) message.folder = folder;
     const job = runJob(message, (p) => {
       item.phase = p.phase;
@@ -581,19 +693,23 @@ async function run() {
         item.status = 'error';
         item.error = err.message;
         failed++;
-        if (err.code === 'wrong-password') wrongPassword++;
+        if (err.code === 'wrong-password') {
+          wrongPassword++;
+          wrongMessage = err.message;
+        }
       }
     }
     if (page === mode) updateItem(item);
   }
   const cancelled = running.cancelled;
   running = null;
+  if (key) worker.postMessage({ type: 'forget', run: runId });
   if (page === mode) {
     renderList();
     const verb = mode === 'encrypt' ? 'encrypted' : 'decrypted';
     const where = !ok ? '' : folder ? `They are in the folder ${folder.name}.` : 'Your browser saved the results to your downloads.';
     if (cancelled) showBanner(`Stopped. ${plural(ok, 'item')} ${verb}.`, where, false);
-    else if (failed && wrongPassword === failed && !ok) showBanner('The password is incorrect.', 'Check it and try again.', true);
+    else if (failed && wrongPassword === failed && !ok) showBanner(wrongMessage || 'The password is incorrect.', 'Check it and try again.', true);
     else if (failed) showBanner(`${plural(ok, 'item')} ${verb}, ${failed} failed.`, where, true);
     else showBanner(`${plural(ok, 'item')} ${verb}`, where, false);
   }
@@ -619,6 +735,18 @@ function init() {
   window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
 
   for (const id of ['pw', 'pw2']) $(id).addEventListener('input', updatePassword);
+  $('key-pass').addEventListener('input', updateRunButton);
+  $('key-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
+  $('key-select').addEventListener('change', updateRunButton);
+  for (const b of document.querySelectorAll('[data-lock]')) {
+    b.addEventListener('click', () => {
+      lockWith = b.dataset.lock;
+      localStorage.setItem(LOCK_KEY, lockWith);
+      updateKeyCards();
+      updateRunButton();
+    });
+  }
+  for (const b of document.querySelectorAll('.manage-keys')) b.addEventListener('click', () => showPage('keys'));
   $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
   $('pw2').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
   for (const b of document.querySelectorAll('.eye')) b.addEventListener('click', () => toggleEye(b));
@@ -673,6 +801,8 @@ function init() {
   $('cancel').addEventListener('click', cancel);
   window.addEventListener('beforeunload', (e) => { if (running || roomsActive()) { e.preventDefault(); e.returnValue = ''; } });
   initRooms({ human, plural, saveBlob, el });
+  initKeys({ el, saveBlob, runJob: (message) => runJob(message, () => {}).promise, onChange: refreshKeys });
+  refreshKeys();
 
   showPage(location.hash.slice(1) || 'encrypt');
 }

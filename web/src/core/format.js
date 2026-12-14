@@ -10,6 +10,7 @@ import { invalidFormat, unsupported } from './errors.js';
 export const MAGIC = new Uint8Array([0x53, 0x46, 0x45, 0x50]); // "SFEP"
 export const VERSION = 2;
 export const LEGACY_VERSION = 1;
+export const PUBKEY_VERSION = 3;
 export const EXTENSION = '.sfep';
 
 export const SALT_SIZE = 16;
@@ -118,7 +119,7 @@ export function hasMagic(raw) {
 export function peekVersion(prefix) {
   if (prefix.length < 5 || !hasMagic(prefix)) throw invalidFormat();
   const v = prefix[4];
-  if (v !== LEGACY_VERSION && v !== VERSION) {
+  if (v !== LEGACY_VERSION && v !== VERSION && v !== PUBKEY_VERSION) {
     throw unsupported(`This file uses format version ${v}, which this version of the app cannot open.`);
   }
   return v;

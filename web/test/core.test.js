@@ -93,7 +93,7 @@ describe('tampering', () => {
   });
   it('a future format version', async () => {
     const data = await setup();
-    data[4] = 3;
+    data[4] = 4;
     await expectCode(data, 'unsupported');
   });
   it('out-of-range KDF memory is refused before running the KDF', async () => {
