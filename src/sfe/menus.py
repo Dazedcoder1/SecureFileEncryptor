@@ -302,7 +302,8 @@ def _refresh_services() -> None:
 # ------------------------------------------------------------------ Windows
 def windows_entries(cmd: list[str]) -> dict[str, tuple[str, str]]:
     """Registry key (under Software\\Classes) -> (menu text, command)."""
-    run = subprocess.list2cmdline(cmd)
+    # Always quote the program, so a path with spaces can't be read as a different program.
+    run = " ".join([f'"{cmd[0]}"', subprocess.list2cmdline(cmd[1:])]).strip()
     encrypt = f'{run} gui --encrypt -- "%1"'
     decrypt = f'{run} gui --decrypt -- "%1"'
     return {

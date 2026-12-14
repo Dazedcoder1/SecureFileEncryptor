@@ -154,6 +154,9 @@ def test_windows_commands():
         '"C:\\Program Files\\SFE\\SecureFileEncryptor.exe" gui --encrypt -- "%1"',
     )
     assert entries["SystemFileAssociations\\.sfep\\shell\\SFE.Decrypt"][1].endswith('gui --decrypt -- "%1"')
+    # The program is quoted even without spaces, and extra arguments follow it.
+    plain = menus.windows_entries(["C:\\Python\\python.exe", "-m", "sfe"])
+    assert plain["*\\shell\\SFE.Encrypt"][1] == '"C:\\Python\\python.exe" -m sfe gui --encrypt -- "%1"'
 
 
 def test_installer_matches():
