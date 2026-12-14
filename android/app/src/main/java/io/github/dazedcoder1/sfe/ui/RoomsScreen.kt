@@ -311,7 +311,7 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                                     SecondaryButton(tr(R.string.decline), null, { rooms.decline() })
                                 }
                             } else {
-                                Text(tr(R.string.they_go_to, vm.outputLabel), color = p.muted, fontSize = 12.sp)
+                                Text(tr(R.string.they_go_to, vm.outputLabel.orEmpty()), color = p.muted, fontSize = 12.sp)
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     PrimaryButton(tr(R.string.accept), null, enabled = true, onClick = { rooms.accept() })
