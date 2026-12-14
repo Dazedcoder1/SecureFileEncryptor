@@ -111,6 +111,7 @@
                   <input type="password" id="key-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
                   <button class="eye" data-target="key-pass" aria-label="Show password"><span data-icon="eye"></span></button>
                 </div>
+                <button class="btn" id="key-passkey" type="button" hidden><span data-icon="shield"></span>Use passkey instead</button>
                 <p class="small" id="key-note"></p>
                 <button class="link-btn accent manage-keys"><span data-icon="key"></span>Manage keys</button>
               </div>
@@ -408,6 +409,19 @@
         <video id="scan-video" class="scan-video" muted playsinline aria-label="Camera"></video>
         <p class="small" id="scan-note" role="status"></p>
         <div class="sheet-actions"><button class="btn" id="scan-close" type="button">Close</button></div>
+      </dialog>
+      <dialog class="sheet" id="passkey-dialog" aria-labelledby="passkey-title">
+        <h2 id="passkey-title">Unlock with a passkey</h2>
+        <p class="small">Open this key with your fingerprint, face or device PIN instead of typing its passphrase. It works only in this browser. Your passphrase and backups still work as before.</p>
+        <div class="pw-field">
+          <input type="password" id="passkey-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
+          <button class="eye" data-target="passkey-pass" aria-label="Show password" type="button"><span data-icon="eye"></span></button>
+        </div>
+        <p class="small danger" id="passkey-issue" hidden></p>
+        <div class="sheet-actions">
+          <button class="btn" id="passkey-cancel" type="button">Cancel</button>
+          <button class="btn primary" id="passkey-on" type="button">Turn on</button>
+        </div>
       </dialog>
       <dialog class="sheet" id="qr-dialog" aria-labelledby="qr-title">
         <h2 id="qr-title">Fingerprint QR code</h2>

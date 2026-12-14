@@ -161,6 +161,29 @@ The name and public key are readable without the passphrase, so the app can list
 
 The app keeps your keys in its data folder under `keys/mine/` (owner-only permissions) and other people's public keys under `keys/contacts/`. The website keeps the same `.sfekey` bytes and public key text in the browser's IndexedDB (database `sfe-keys`), and nowhere else.
 
+### Unlock copies (stored on one device only)
+
+A key can also be opened with a passkey (website) or a FIDO2 security key (desktop app and `sfe`). Turning that on stores a second copy of the seed, sealed with the authenticator's PRF output. The `.sfekey` file is not changed, an unlock copy never leaves the device it was made on, and it is not part of a backup.
+
+```
+key id = the key's version 1 fingerprint, 20 lower-case hex digits (ASCII)
+input  = SHA-256("SFE unlock v1" ‖ key id)                 # the PRF input, 32 bytes
+output = PRF(credential, input)                             # WebAuthn PRF "first" result, 32 bytes
+wrap   = HKDF-SHA256(output, salt = 32 random bytes, info = "SFE unlock wrap v1" ‖ key id, 32)
+copy   = AES-256-GCM(wrap, 12-byte random nonce, seed, aad = "SFE unlock v1" ‖ key id ‖ credential id)
+```
+
+The WebAuthn PRF extension asks the authenticator's `hmac-secret` for HMAC-SHA-256 over SHA-256(`"WebAuthn PRF"` ‖ 0x00 ‖ input), so the same security key gives the same output in a browser and in the desktop app. User verification (PIN, fingerprint or face) is required both when the credential is made and every time it is used; an answer without it is refused.
+
+Stored as JSON, binary values in base64url without padding:
+
+```json
+{"v": 1, "kind": "passkey" | "security-key", "key": "<key id>", "credential": "<credential id>",
+ "salt": "<32 bytes>", "nonce": "<12 bytes>", "copy": "<48 bytes>", "added": <Unix time>}
+```
+
+After opening `copy`, the reader recomputes the public key from the seed and checks that it matches the key's, as with the passphrase. A copy with a higher `v` is refused with "set up by a newer version of the app". Where it is kept: the website in IndexedDB (`sfe-keys`, store `unlock`), the desktop app in `keys/unlock/<key id>.json` (owner-only). Desktop credentials use the relying party id `sfe-desktop`; website passkeys belong to the site's own domain. Test vectors are in `tests/data/unlock.json`.
+
 ## Public keys (`.sfepub`)
 
 A public key is shared as a few lines of text:

@@ -7,6 +7,7 @@ ROOT = Path(SPECPATH).parent
 ICONS = ROOT / "build" / "icons"
 sys.path.insert(0, str(ROOT / "src"))
 from sfe import APP_NAME, __version__  # noqa: E402
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules  # noqa: E402
 
 icon = None
 if sys.platform == "win32" and (ICONS / "icon.ico").exists():
@@ -30,7 +31,12 @@ EXCLUDES = [
 a = Analysis(
     [str(ROOT / "packaging" / "launch.py")],
     pathex=[str(ROOT / "src")],
-    hiddenimports=["PySide6.QtSvg", "PySide6.QtNetwork", "sfe.gui.single", "sfe.menus", "segno", "cryptography.hazmat.primitives.asymmetric.mlkem"],
+    # fido2 (security key unlock) picks its USB backend per system at run time and reads a data file.
+    hiddenimports=[
+        "PySide6.QtSvg", "PySide6.QtNetwork", "sfe.gui.single", "sfe.menus", "segno",
+        "cryptography.hazmat.primitives.asymmetric.mlkem", *collect_submodules("fido2"),
+    ],
+    datas=collect_data_files("fido2"),
     excludes=EXCLUDES,
     noarchive=False,
 )

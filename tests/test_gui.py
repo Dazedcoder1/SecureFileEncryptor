@@ -321,3 +321,82 @@ def test_sign_as_and_signed_by_through_ui(keys_window, qtbot, tmp_path, fast_par
     assert dpage.banner.button.text() == "Save signer's key…"
     dpage.banner.button.click()
     assert keys.PublicKey.from_text(shown[0]).same_signer(stranger.public)
+
+
+def test_security_key_unlock_through_ui(keys_window, qtbot, tmp_path, fast_params, monkeypatch):
+    from sfe import security_key
+    from sfe.gui import security_key_ui
+    from sfe.gui.pages import keys_page
+    from sfe.storage.settings import LOCK_PUBLIC_KEY
+    from test_security_key import FakeClient
+
+    if not security_key.available():
+        pytest.skip("fido2 not installed")
+    ring = keys_window.keyring
+    me = ring.create("Me", KEY_PHRASE.encode(), fast_params)
+    page = keys_window.keys_page
+    page._changed()
+
+    client = FakeClient()
+    pins = []
+
+    def open_client(ask_pin=lambda: None, on_touch=lambda: None):
+        pins.append(ask_pin())  # asked on the worker thread, shown on the GUI thread
+        return client
+
+    monkeypatch.setattr(security_key, "open_client", open_client)
+    assert security_key_ui.QInputDialog is keys_page.QInputDialog
+
+    def get_text(parent, title, prompt, *args, **kwargs):
+        return ("1234" if prompt.startswith("Enter your security key's PIN") else KEY_PHRASE), True
+
+    monkeypatch.setattr(keys_page.QInputDialog, "getText", staticmethod(get_text))
+
+    page._security_key_on(ring.find_mine(me.id))
+    qtbot.waitUntil(lambda: "security key" in page.banner.title.text() and page.banner.property("kind") == "success")
+    assert ring.unlock_copy(me) is not None and pins == ["1234"]
+
+    f = tmp_path / "note.txt"
+    f.write_text("touch to open")
+    epage = keys_window.encrypt_page
+    epage.add_paths([f])
+    epage._set_lock(LOCK_PUBLIC_KEY, save=True)
+    with qtbot.waitSignal(epage.batch_finished, timeout=20000):
+        epage.submit_btn.click()
+    f.unlink()
+
+    keys_window.route_paths([tmp_path / "note.txt.sfep"])
+    dpage = keys_window.decrypt_page
+    assert dpage.use_security_key.isVisible() and dpage.key_passphrase.isVisible()
+    dpage.use_security_key.setChecked(True)
+    assert not dpage.key_passphrase.isVisible() and dpage.submit_btn.isEnabled()
+    with qtbot.waitSignal(dpage.batch_finished, timeout=20000) as blocker:
+        dpage.submit_btn.click()
+    assert len(blocker.args[1].succeeded) == 1
+    assert f.read_text() == "touch to open" and pins == ["1234", "1234"]
+
+    monkeypatch.setattr(page, "_confirm", lambda title, text: True)
+    page._security_key_off(ring.find_mine(me.id))
+    assert ring.unlock_copy(me) is None
+    dpage.clear()
+    keys_window.route_paths([tmp_path / "note.txt.sfep"])
+    assert not dpage.use_security_key.isVisible() and dpage.key_passphrase.isVisible()
+
+
+def test_security_key_wrong_passphrase_through_ui(keys_window, qtbot, fast_params, monkeypatch):
+    from sfe import security_key
+    from sfe.gui import security_key_ui
+    from sfe.gui.pages import keys_page
+
+    if not security_key.available():
+        pytest.skip("fido2 not installed")
+    ring = keys_window.keyring
+    me = ring.create("Me", KEY_PHRASE.encode(), fast_params)
+    page = keys_window.keys_page
+    page._changed()
+    monkeypatch.setattr(security_key, "open_client", lambda **kw: object())
+    monkeypatch.setattr(keys_page.QInputDialog, "getText", staticmethod(lambda *a, **k: ("wrong one", True)))
+    assert security_key_ui  # the runner shows nothing when the passphrase is wrong
+    page._security_key_on(ring.find_mine(me.id))
+    qtbot.waitUntil(lambda: page.banner.property("kind") == "error")
+    assert "not set up" in page.banner.title.text() and ring.unlock_copy(me) is None
