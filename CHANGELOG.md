@@ -4,6 +4,7 @@
 
 ### New
 
+- **Privacy policy.** A plain-words page on the website says what the apps keep on your device, what the room server and Cloudflare's STUN server see, and that there are no accounts or analytics. Settings in the desktop and Android apps, the website's About page and the README link to it.
 - **Update notices, if you want them.** *Tell me about new versions* in Settings is off by default. When on, the desktop app, and the Android app when it was installed from the APK, ask GitHub once a day for the newest version number and show a notice with a link to the release page. Nothing about you or your files is sent, and nothing is downloaded. See SECURITY.md.
 
 ### Fixed

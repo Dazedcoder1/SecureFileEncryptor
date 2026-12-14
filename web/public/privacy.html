@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="What Secure File Encryptor stores, what the room server and STUN server see, and what it never collects." />
+    <title>Privacy policy · Secure File Encryptor</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./privacy.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="./icon.svg" alt="" width="40" height="40" />
+        <h1>Privacy policy</h1>
+      </header>
+      <p class="muted">For the Secure File Encryptor desktop app, Android app, website and command line. Last changed 14 December 2026.</p>
+
+      <section>
+        <h2>The short version</h2>
+        <ul>
+          <li>Your files are encrypted and decrypted on your own device. They are never uploaded.</li>
+          <li>There are no accounts, no analytics, no ads and no tracking.</li>
+          <li>The apps only go online when you use <strong>Rooms</strong> to send files to another device, or when you turn on <strong>Tell me about new versions</strong>. Both are explained below.</li>
+          <li>We can't see your files, your passwords or what you do with the apps.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>What the apps keep on your device</h2>
+        <p>Everything below stays on your device. None of it is sent anywhere.</p>
+        <ul>
+          <li><strong>Settings</strong>, like the theme, the security level and where to save files.</li>
+          <li><strong>Activity list</strong>, only if you turn it on (it is off by default). It holds the time, whether you encrypted or decrypted, the file name, its size and whether it worked. Passwords are never saved.</li>
+          <li><strong>Keys</strong>, if you make or add public keys. Your private key is encrypted with your passphrase. Other people's public keys are saved as you added them.</li>
+          <li><strong>Unfinished room transfers.</strong> If a room closes part way, the desktop and Android apps keep what arrived for 24 hours so it can continue, then delete it. <em>Discard</em> deletes it sooner.</li>
+          <li>The website keeps only your theme and the <em>Direct connection</em> choice, in your browser's storage.</li>
+          <li>The Android app turns off Android's cloud backup for its data.</li>
+        </ul>
+        <p>Your passwords and decrypted files are never written anywhere except the files you choose to save.</p>
+      </section>
+
+      <section>
+        <h2>Rooms: what the room server sees</h2>
+        <p>Rooms send files to another device with a short code. Every file and message is encrypted on your device with a key that only the two devices know, so the room server passes on data it cannot read.</p>
+        <p>Like any server, the room server sees:</p>
+        <ul>
+          <li>both devices' IP addresses,</li>
+          <li>when the room was open,</li>
+          <li>roughly how much data was sent.</li>
+        </ul>
+        <p>To stop one network from opening or joining too many rooms, it counts recent room attempts for each IP address (for IPv6, each /64 network). That count is deleted once 10 minutes pass without a new attempt. The room server's code keeps no other logs, and a room is deleted when it closes. The server runs on Cloudflare, which carries the connections under its own privacy policy.</p>
+      </section>
+
+      <section>
+        <h2>Rooms: what the STUN server sees</h2>
+        <p>On the website, Rooms first try to connect the two devices directly. To find a way through your router, the browser asks Cloudflare's STUN server (<code>stun.cloudflare.com</code>) for your public IP address. The STUN server sees that request and your IP address, and nothing else. A direct link also shows each device's IP address to the other.</p>
+        <p>Turn off <em>Direct connection</em> on the Rooms page to always go through the room server instead. The desktop and Android apps always use the room server.</p>
+      </section>
+
+      <section>
+        <h2>Update notices</h2>
+        <p><strong>Tell me about new versions</strong> in Settings is off by default. It is in the desktop app, and in the Android app when it was installed from the APK file. When you turn it on, the app asks GitHub once a day for the newest version number. GitHub sees your IP address and the time. The request carries no version number, settings or anything about your files. The app never downloads or installs anything by itself. Copies from an app store don't offer this, because the store updates them.</p>
+      </section>
+
+      <section>
+        <h2>This website</h2>
+        <p>The website is hosted on GitHub Pages. GitHub receives your IP address when your browser loads the page, under its own privacy policy. The page loads nothing from other sites, uses no cookies and sends nothing anywhere unless you use Rooms.</p>
+      </section>
+
+      <section>
+        <h2>Children</h2>
+        <p>The apps collect no personal information from anyone, including children.</p>
+      </section>
+
+      <section>
+        <h2>Changes and questions</h2>
+        <p>If this policy changes, the new version will be on this page with a new date, and the change will be listed in the project's changelog. The full technical details are in <a href="https://github.com/Dazedcoder1/SecureFileEncryptor/blob/main/SECURITY.md">SECURITY.md</a>. Questions can go in an issue on <a href="https://github.com/Dazedcoder1/SecureFileEncryptor/issues">GitHub</a>.</p>
+      </section>
+
+      <footer><a href="./">Back to Secure File Encryptor</a></footer>
+    </main>
+  </body>
+</html>
