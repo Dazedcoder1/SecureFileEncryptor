@@ -38,6 +38,8 @@ These are outside what any file-encryption app can promise:
 - **Unfinished room transfers stay on disk for a day.** When a room closes part way, the desktop and Android apps keep what arrived, unencrypted like any received file, in the save folder: finished files where they belong, the file that was arriving under a hidden name (`.sfe-….partial`), and a small record in the hidden `.sfe-unfinished` folder listing the files' names, sizes and dates. All of it is deleted after 24 hours, when the transfer finishes, or when you press *Discard*. Cancelling a transfer keeps nothing.
 - **What is visible:** that a file is a `.sfep` file, its approximate size (to the nearest segment), and either the password-hashing settings or how many people it was encrypted for (never who).
 
+For a full review, [docs/REVIEW.md](docs/REVIEW.md) sets out the scope, the threat model, where the code is and how to run the tests.
+
 ## Cryptography used
 
 All primitives come from the [`cryptography`](https://cryptography.io) library (OpenSSL); nothing is home-made.
