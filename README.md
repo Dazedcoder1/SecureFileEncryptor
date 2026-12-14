@@ -161,8 +161,8 @@ src/sfe/
   rooms/       sending files with a code: SPAKE2, the room engine, sfe room
   cli.py       the sfe command
 tests/         pytest suite (core, CLI, storage and GUI)
-packaging/     PyInstaller spec, Windows installer, Linux desktop entry
-scripts/       build.py, make_icons.py, screenshots.py
+packaging/     PyInstaller spec, Windows installer, macOS entitlements, Linux desktop entry
+scripts/       build.py, make_icons.py, screenshots.py, signing.py
 web/           the browser version, including rooms (web/src/rooms/)
 android/       the Android app
 relay/         the room server (Cloudflare Worker)
@@ -186,6 +186,8 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
 
 The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+
+The Windows and macOS downloads are signed (and the macOS app notarized) when the signing secrets are set; without them they are built unsigned. What to buy and which secrets to create: [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Changes
 

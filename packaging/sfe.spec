@@ -1,5 +1,6 @@
 # PyInstaller spec for Secure File Encryptor Pro.
 # Build with:  python scripts/build.py   (renders icons first, then runs PyInstaller)
+import os
 import sys
 from pathlib import Path
 
@@ -7,6 +8,12 @@ ROOT = Path(SPECPATH).parent
 ICONS = ROOT / "build" / "icons"
 sys.path.insert(0, str(ROOT / "src"))
 from sfe import APP_NAME, __version__  # noqa: E402
+
+# macOS signing (docs/SIGNING.md): the build workflow sets SFE_MACOS_SIGN_IDENTITY to the
+# "Developer ID Application" identity from its temporary keychain. PyInstaller then signs
+# every binary and the .app with the hardened runtime and a timestamp. Unset: ad-hoc signed.
+sign_identity = os.environ.get("SFE_MACOS_SIGN_IDENTITY") or None
+entitlements = str(ROOT / "packaging" / "macos" / "entitlements.plist") if sign_identity else None
 
 icon = None
 if sys.platform == "win32" and (ICONS / "icon.ico").exists():
@@ -61,6 +68,8 @@ exe = EXE(
     console=False,
     icon=icon,
     upx=False,
+    codesign_identity=sign_identity,
+    entitlements_file=entitlements,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="SecureFileEncryptor", upx=False)
 
