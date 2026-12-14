@@ -37,7 +37,9 @@ F-Droid update check and the manifest script below don't understand.
   builders can't set environment variables.
 - Permissions, as the listing explains them: internet access, used only by rooms, and the
   fingerprint permission (`USE_BIOMETRIC`), used only when someone turns on fingerprint or face
-  unlock for a key. The app never receives fingerprint data.
+  unlock for a key. The app never receives fingerprint data. The camera (`CAMERA`) is used only
+  to scan a public key's QR code, asked for the first time someone chooses *Scan*; frames stay on
+  the phone and are never kept or sent.
 
 **What you need to do**
 

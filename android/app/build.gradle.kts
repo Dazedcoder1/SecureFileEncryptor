@@ -102,6 +102,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // WebSockets to the room server, for sending files by room code.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // The camera, only for scanning QR codes of room codes and key fingerprints (ZXing reads them, in :core).
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 

@@ -16,6 +16,8 @@ kotlin {
 dependencies {
     // Argon2id, scrypt, HKDF and PBKDF2. AES-GCM comes from the platform (javax.crypto).
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    // QR codes for room codes and key fingerprints: drawing them and reading camera frames.
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
     testImplementation("org.json:json:20240303")

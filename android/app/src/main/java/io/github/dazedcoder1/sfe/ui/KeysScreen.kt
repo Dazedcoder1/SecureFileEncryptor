@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import io.github.dazedcoder1.sfe.BiometricAsk
 import io.github.dazedcoder1.sfe.MainViewModel
 import io.github.dazedcoder1.sfe.core.Keys
+import io.github.dazedcoder1.sfe.core.Qr
 
 // ---------------------------------------------------------------- pieces used on Encrypt and Decrypt
 
@@ -290,6 +293,21 @@ fun KeysScreen(vm: MainViewModel) {
     var pasted by rememberSaveable { mutableStateOf("") }
     var pastedName by rememberSaveable { mutableStateOf("") }
     val parsed = remember(pasted) { if (pasted.isBlank()) null else runCatching { Keys.parsePublicKey(pasted) } }
+    var showQr by remember { mutableStateOf<Pair<String, String>?>(null) } // name, fingerprint
+    var scanning by remember { mutableStateOf(false) }
+    showQr?.let { (name, fp) -> FingerprintQrDialog(name, fp) { showQr = null } }
+    if (scanning) {
+        ScanDialog(
+            ScanKind.FINGERPRINT, "Scan a key fingerprint",
+            onFound = { found ->
+                scanning = false
+                if (found is Qr.Scan.Fingerprint) {
+                    vm.keysMessage = matchFingerprint(found.fingerprint, vm, parsed?.getOrNull()?.fingerprint)
+                }
+            },
+            onDismiss = { scanning = false },
+        )
+    }
     // A file's unknown signer, sent here with "Save key": put it in the "Add someone's key" box.
     LaunchedEffect(vm.pendingContact) {
         vm.pendingContact?.let { pasted = it; pastedName = "" }
@@ -356,6 +374,7 @@ fun KeysScreen(vm: MainViewModel) {
                             Action("Copy", Icons.Outlined.ContentCopy, !working) {
                                 vm.publicKeyText(key.id)?.let { context.copyText("Public key", it) }
                             }
+                            Action("QR", Icons.Outlined.QrCode, !working) { showQr = key.name to key.fingerprint }
                             Action("Back up", Icons.Outlined.Save, !working) {
                                 backupId = key.id
                                 saveBackup.launch(vm.keyFileName(key.id, Keys.PRIVATE_EXTENSION))
@@ -471,6 +490,13 @@ fun KeysScreen(vm: MainViewModel) {
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton("Scan fingerprint", Icons.Outlined.QrCodeScanner, { scanning = true }, enabled = !working)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "To check a key, ask the person to show its QR code (Keys, then QR, on their phone or computer) and scan it. It's compared with the keys you saved and the one you are adding.",
+                    color = p.muted, fontSize = 12.sp, lineHeight = 16.sp,
+                )
             }
         }
     }
@@ -522,4 +548,12 @@ fun KeysScreen(vm: MainViewModel) {
             dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** What a scanned fingerprint matches: a saved contact, one of your keys, the key being added, or nothing. */
+private fun matchFingerprint(found: String, vm: MainViewModel, pending: String?): Pair<String, Boolean> {
+    vm.contacts.firstOrNull { it.fingerprint == found }?.let { return "It matches the key you saved for ${it.name}." to true }
+    vm.myKeys.firstOrNull { it.fingerprint == found }?.let { return "It's your own key “${it.name}”." to true }
+    if (pending != null && pending == found) return "It matches the key you are adding. You can add it." to true
+    return "No key you saved has the fingerprint $found. Don't rely on a key until its fingerprint matches." to false
 }

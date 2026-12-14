@@ -14,7 +14,7 @@ The same .sfep files open in the Windows, macOS and Linux app and on the website
 <b>Private by default</b>
 • No account, no ads, no analytics.
 • No storage permission: you choose each file through Android's own file picker.
-• Internet access is used only by rooms. The fingerprint permission only lets the app ask Android to check your fingerprint or face, when you turn that on for a key; the app never sees your fingerprints.
+• Internet access is used only by rooms. The fingerprint permission only lets the app ask Android to check your fingerprint or face, when you turn that on for a key; the app never sees your fingerprints. The camera is used only to scan QR codes, when you choose Scan; nothing it sees is kept or sent.
 • Passwords are never saved. The activity list is off unless you turn it on.
 • You can block screenshots of the app in Settings.
 
