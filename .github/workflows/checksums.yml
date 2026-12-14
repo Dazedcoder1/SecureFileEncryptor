@@ -1,0 +1,44 @@
+name: Release checksums
+
+# Called by "Build apps" and "Android app" after they attach files to a release.
+# Downloads every file on the release and replaces SHA256SUMS with their hashes.
+# Both callers share one concurrency group per tag, so they run one after the
+# other and the last one lists everything.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to (re)write SHA256SUMS for
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sums:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-checksums-${{ inputs.tag }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hash every file on the release
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          gh release download "$TAG" --pattern '*' --dir "$RUNNER_TEMP/assets" --repo "$GITHUB_REPOSITORY"
+          rm -f "$RUNNER_TEMP/assets/SHA256SUMS"
+          python3 scripts/checksums.py write "$RUNNER_TEMP/assets"
+          python3 scripts/checksums.py check "$RUNNER_TEMP/assets"
+          gh release upload "$TAG" "$RUNNER_TEMP/assets/SHA256SUMS" --clobber --repo "$GITHUB_REPOSITORY"

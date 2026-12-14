@@ -5,6 +5,10 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /** One entry of a folder to encrypt. [path] is relative to the folder, using "/" (no leading folder name). */
 class FolderItem(
@@ -34,7 +38,10 @@ data class Metadata(val kind: String, val name: String, val size: Long?, val fil
 
 data class DecryptResult(val kind: String, val name: String, val sizeBytes: Long, val formatVersion: Int)
 
-data class FileInfo(val formatVersion: Int, val kdf: String, val chunkSize: Int?)
+/** [kdf] is the password hashing for password files, or the public-key method for key files (then [recipients] > 0). */
+data class FileInfo(val formatVersion: Int, val kdf: String, val chunkSize: Int?, val recipients: Int = 0) {
+    val isPublicKey: Boolean get() = formatVersion == Format.PUBKEY_VERSION
+}
 
 typealias Progress = (done: Long, total: Long) -> Unit
 
@@ -42,6 +49,12 @@ typealias Progress = (done: Long, total: Long) -> Unit
 object Engine {
     const val KIND_FILE = "file"
     const val KIND_FOLDER = "folder"
+    const val FILE_KEY_SIZE = 32
+
+    private val INFO_WRAP = "SFEP v3 file key wrap".toByteArray()
+    private val INFO_ENC = "SFEP v3 encryption key".toByteArray()
+    private val INFO_COMMIT = "SFEP v3 key commitment".toByteArray()
+    private val ZERO_NONCE = ByteArray(12)
 
     private val random = SecureRandom()
 
@@ -55,9 +68,63 @@ object Engine {
         return Header(params, salt, randomBytes(Format.NONCE_PREFIX_SIZE), chunkSize, commitment) to encKey
     }
 
+    /** Make a random file key and seal it to every recipient's public key (format v3). */
+    internal fun newHeaderV3(recipients: List<PublicKey>, chunkSize: Int): Pair<HeaderV3, ByteArray> {
+        require(chunkSize in Format.MIN_CHUNK_SIZE..Format.MAX_CHUNK_SIZE) { "chunk_size out of range" }
+        val unique = LinkedHashMap<String, PublicKey>()
+        for (r in recipients) unique.putIfAbsent(r.key.joinToString("") { "%02x".format(it) }, r)
+        if (unique.isEmpty()) throw RecipientsException("Choose at least one person to encrypt for.")
+        if (unique.size > HeaderV3.MAX_RECIPIENTS) {
+            throw RecipientsException("A file can be encrypted for at most ${HeaderV3.MAX_RECIPIENTS} people.")
+        }
+        val fileKey = randomBytes(FILE_KEY_SIZE)
+        val noncePrefix = randomBytes(Format.NONCE_PREFIX_SIZE)
+        val prelude = HeaderV3.prelude(HeaderV3.KEM_XWING, noncePrefix, chunkSize, unique.size)
+        val stanzas = unique.values.map { pk ->
+            val (shared, capsule) = Xwing.encapsulate(pk.key)
+            // Each wrapping key comes from a fresh KEM secret and is used once, so a fixed nonce is safe.
+            val wrapped = gcm(Cipher.ENCRYPT_MODE, Kdf.hkdf(shared, INFO_WRAP), prelude).doFinal(fileKey)
+            HeaderV3.Recipient(capsule, wrapped)
+        }
+        val header = HeaderV3(HeaderV3.KEM_XWING, noncePrefix, chunkSize, stanzas, Kdf.hkdf(fileKey, INFO_COMMIT))
+        return header to Kdf.hkdf(fileKey, INFO_ENC)
+    }
+
+    private fun gcm(mode: Int, key: ByteArray, aad: ByteArray): Cipher =
+        Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, ZERO_NONCE))
+            updateAAD(aad)
+        }
+
+    /**
+     * Find the recipient entry one of [identities] can open; return the file key.
+     * Entries carry no key ids, so every entry is tried with every key. The file key
+     * must also match the header's commitment, so every recipient sees the same content.
+     */
+    fun unwrapFileKey(header: HeaderV3, identities: List<PrivateKey>): ByteArray {
+        val prelude = header.prelude()
+        for (identity in identities) {
+            for (stanza in header.recipients) {
+                val shared = Xwing.decapsulate(identity.seed, stanza.capsule)
+                val fileKey = try {
+                    gcm(Cipher.DECRYPT_MODE, Kdf.hkdf(shared, INFO_WRAP), prelude).doFinal(stanza.wrappedKey)
+                } catch (e: AEADBadTagException) {
+                    continue
+                }
+                if (fileKey.size != FILE_KEY_SIZE || !MessageDigest.isEqual(Kdf.hkdf(fileKey, INFO_COMMIT), header.commitment)) {
+                    throw CorruptedFileException("The file is damaged or was modified after it was encrypted.")
+                }
+                return fileKey
+            }
+        }
+        if (identities.size == 1) throw NotRecipientException("This file was not encrypted for your key.")
+        throw NotRecipientException("This file was not encrypted for any of your keys.")
+    }
+
     private fun encrypt(
         output: OutputStream,
-        password: String,
+        password: String?,
+        recipients: List<PublicKey>,
         params: KdfParams,
         chunkSize: Int,
         metadata: String,
@@ -66,10 +133,17 @@ object Engine {
         cancel: (() -> Boolean)?,
         body: (OutputStream) -> Unit,
     ) {
-        val (header, key) = newHeader(Passwords.toBytes(password), params, chunkSize)
-        val raw = header.pack()
+        val (raw, noncePrefix, key) = if (recipients.isNotEmpty()) {
+            require(password == null) { "give a password or recipients, not both" }
+            val (header, key) = newHeaderV3(recipients, chunkSize)
+            Triple(header.pack(), header.noncePrefix, key)
+        } else {
+            require(!password.isNullOrEmpty()) { "give a password or recipients" }
+            val (header, key) = newHeader(Passwords.toBytes(password), params, chunkSize)
+            Triple(header.pack(), header.noncePrefix, key)
+        }
         output.write(raw)
-        val segments = SegmentWriter(output, key, header.noncePrefix, raw)
+        val segments = SegmentWriter(output, key, noncePrefix, raw)
         segments.writeSegment(metadata.toByteArray(Charsets.UTF_8), final = false)
         val writer = EncryptingOutputStream(segments, chunkSize, progress?.let { p -> { n: Long -> p(minOf(n, total), total) } }, cancel)
         body(writer)
@@ -85,11 +159,12 @@ object Engine {
         name: String,
         mtimeSeconds: Double?,
         output: OutputStream,
-        password: String,
+        password: String?,
         params: KdfParams = SecurityLevel.STANDARD.params,
         chunkSize: Int = Format.DEFAULT_CHUNK_SIZE,
         progress: Progress? = null,
         cancel: (() -> Boolean)? = null,
+        recipients: List<PublicKey> = emptyList(),
     ) {
         val meta = Json.obj(
             "v" to 1,
@@ -98,7 +173,7 @@ object Engine {
             "size" to size,
             "mtime" to (mtimeSeconds ?: (System.currentTimeMillis() / 1000.0)),
         )
-        encrypt(output, password, params, chunkSize, meta, size, progress, cancel) { w ->
+        encrypt(output, password, recipients, params, chunkSize, meta, size, progress, cancel) { w ->
             val buf = ByteArray(chunkSize.coerceAtMost(1024 * 1024))
             while (true) {
                 val n = input.read(buf)
@@ -116,18 +191,19 @@ object Engine {
         name: String,
         items: List<FolderItem>,
         output: OutputStream,
-        password: String,
+        password: String?,
         params: KdfParams = SecurityLevel.STANDARD.params,
         chunkSize: Int = Format.DEFAULT_CHUNK_SIZE,
         mtimeSeconds: Long = System.currentTimeMillis() / 1000,
         progress: Progress? = null,
         cancel: (() -> Boolean)? = null,
+        recipients: List<PublicKey> = emptyList(),
     ) {
         val files = items.count { !it.isDirectory }
         val size = items.filter { !it.isDirectory }.sumOf { it.size }
         val total = size + 1024L * (files + 1)
         val meta = Json.obj("v" to 1, "kind" to KIND_FOLDER, "name" to name, "files" to files, "size" to size)
-        encrypt(output, password, params, chunkSize, meta, total, progress, cancel) { w ->
+        encrypt(output, password, recipients, params, chunkSize, meta, total, progress, cancel) { w ->
             val tar = TarWriter(w)
             tar.directory(name, mtimeSeconds)
             val buf = ByteArray(256 * 1024)
@@ -159,13 +235,44 @@ object Engine {
         val (key, commitment) = Kdf.splitMasterKey(master)
         if (!MessageDigest.isEqual(commitment, header.commitment)) throw WrongPasswordException()
         val segments = SegmentReader(input, key, header.noncePrefix, raw, header.chunkSize)
+        return segments to readMetadata(segments)
+    }
+
+    private fun readMetadata(segments: SegmentReader): Metadata {
         val meta = try {
             Json.parseMetadata(String(segments.readMetadata(), Charsets.UTF_8))
         } catch (e: IllegalArgumentException) {
             throw CorruptedFileException("The file's metadata is damaged.", e)
         }
         if (meta.kind != KIND_FILE && meta.kind != KIND_FOLDER) throw CorruptedFileException("The file's metadata is damaged.")
-        return segments to meta
+        return meta
+    }
+
+    private fun wrongModePassword() =
+        WrongModeException("This file was locked with a password, not a key. Enter its password to open it.")
+
+    private fun openV3(input: InputStream, identities: (() -> List<PrivateKey>)?): Pair<SegmentReader, Metadata> {
+        val prelude = readExactly(input, HeaderV3.PRELUDE_SIZE)
+        val count = HeaderV3.checkPrelude(prelude)
+        val rest = ByteArray(HeaderV3.sizeFor(count) - HeaderV3.PRELUDE_SIZE)
+        var off = 0
+        while (off < rest.size) {
+            val r = input.read(rest, off, rest.size - off)
+            if (r < 0) throw CorruptedFileException("The file is incomplete (it may have been cut off).")
+            off += r
+        }
+        val raw = prelude + rest
+        val header = HeaderV3.unpack(raw)
+        if (identities == null) {
+            throw WrongModeException(
+                "This file was encrypted for a public key, so it opens with the matching private key, not a password.",
+            )
+        }
+        val keys = identities()
+        if (keys.isEmpty()) throw NotRecipientException("This file was encrypted for a public key. Create or import your key first.")
+        val fileKey = unwrapFileKey(header, keys)
+        val segments = SegmentReader(input, Kdf.hkdf(fileKey, INFO_ENC), header.noncePrefix, raw, header.chunkSize)
+        return segments to readMetadata(segments)
     }
 
     private fun readExactly(input: InputStream, n: Int): ByteArray {
@@ -187,16 +294,18 @@ object Engine {
         input: InputStream,
         totalSize: Long,
         sourceName: String,
-        password: String,
+        password: String?,
         sink: DecryptSink,
         progress: Progress? = null,
         cancel: (() -> Boolean)? = null,
+        identities: (() -> List<PrivateKey>)? = null,
     ): DecryptResult {
         val stream = BufferedInputStream(input, 256 * 1024)
         stream.mark(8)
         val version = Format.peekVersion(readExactly(stream, 5))
         stream.reset()
-        val pw = Passwords.toBytes(password)
+        val pw = if (version == Format.PUBKEY_VERSION || password.isNullOrEmpty()) null else Passwords.toBytes(password)
+        if (version != Format.PUBKEY_VERSION && pw == null) throw wrongModePassword()
         val onBytes = progress?.let { p -> { n: Long -> p(minOf(n, totalSize), totalSize) } }
         val result = if (version == Format.LEGACY_VERSION) {
             val name = Names.safeFilename(Names.legacyOriginalName(sourceName))
@@ -210,11 +319,11 @@ object Engine {
                 override fun write(b: Int) = target().write(b)
                 override fun write(b: ByteArray, off: Int, len: Int) = target().write(b, off, len)
             }
-            val size = LegacyV1.decrypt(stream, lazyOut, pw, onBytes, cancel)
+            val size = LegacyV1.decrypt(stream, lazyOut, pw!!, onBytes, cancel)
             (out ?: sink.file(name)).close()
             DecryptResult(KIND_FILE, name, size, version)
         } else {
-            val (segments, meta) = openV2(stream, pw)
+            val (segments, meta) = if (version == Format.PUBKEY_VERSION) openV3(stream, identities) else openV2(stream, pw!!)
             val name = Names.safeFilename(meta.name)
             val reader = DecryptingInputStream(segments, onBytes, cancel)
             if (meta.kind == KIND_FILE) {
@@ -270,6 +379,13 @@ object Engine {
             val it = LegacyV1.iterations(prefix.copyOf(LegacyV1.HEADER_SIZE).takeIf { prefix.size >= LegacyV1.HEADER_SIZE }
                 ?: throw InvalidFileFormatException("The file is too short to be an encrypted file."))
             FileInfo(version, "PBKDF2-HMAC-SHA256, %,d iterations".format(it), null)
+        } else if (version == Format.PUBKEY_VERSION) {
+            val count = HeaderV3.checkPrelude(
+                prefix.copyOf(HeaderV3.PRELUDE_SIZE).takeIf { prefix.size >= HeaderV3.PRELUDE_SIZE }
+                    ?: throw InvalidFileFormatException("The file is too short to be an encrypted file."),
+            )
+            val chunk = java.nio.ByteBuffer.wrap(prefix, 13, 4).int
+            FileInfo(version, HeaderV3.KEM_NAME, chunk, count)
         } else {
             if (prefix.size < Format.HEADER_SIZE) throw InvalidFileFormatException("The file is too short to be an encrypted file.")
             val header = Header.unpack(prefix.copyOf(Format.HEADER_SIZE))

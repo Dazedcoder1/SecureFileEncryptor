@@ -4,6 +4,9 @@
     <!-- Only for rooms: sending encrypted files to another device through the room server. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Only for the optional fingerprint or face unlock of your keys. Granted without asking; it can't read fingerprints. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

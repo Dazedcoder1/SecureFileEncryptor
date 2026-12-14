@@ -58,7 +58,8 @@ export async function deriveMasterKey(password, salt, params) {
   throw new SfeError('kdf', 'The file uses an unknown key-derivation method.');
 }
 
-async function hkdf(master, info) {
+/** HKDF-SHA256 with no salt, 32 bytes out. */
+export async function hkdf(master, info) {
   const key = await subtle().importKey('raw', master, 'HKDF', false, ['deriveBits']);
   const bits = await subtle().deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info }, key, 256);
   return new Uint8Array(bits);

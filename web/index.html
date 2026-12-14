@@ -30,6 +30,7 @@
         <nav class="nav" aria-label="Pages">
           <button class="nav-btn" data-page="encrypt" aria-current="page"><span data-icon="lock"></span>Encrypt</button>
           <button class="nav-btn" data-page="decrypt"><span data-icon="unlock"></span>Decrypt</button>
+          <button class="nav-btn" data-page="keys"><span data-icon="key"></span>Keys</button>
           <button class="nav-btn" data-page="rooms"><span data-icon="send"></span>Rooms</button>
           <button class="nav-btn" data-page="about"><span data-icon="shield"></span>About</button>
         </nav>
@@ -72,7 +73,34 @@
             </div>
 
             <div class="col-side">
-              <div class="card">
+              <div class="card" id="lock-card" hidden>
+                <div class="section-title">LOCK WITH</div>
+                <div class="segmented" role="radiogroup" aria-label="Lock with">
+                  <button role="radio" data-lock="password" aria-checked="true">Password</button>
+                  <button role="radio" data-lock="key" aria-checked="false">Public key</button>
+                </div>
+                <p class="small" id="lock-note"></p>
+              </div>
+
+              <div class="card" id="recipients-card" hidden>
+                <div class="section-title">ENCRYPT FOR</div>
+                <div class="checks" id="recipient-list"></div>
+                <p class="small">Only the people you tick can open the files, with their private keys. Tick your own key to open them yourself later.</p>
+                <button class="link-btn accent manage-keys"><span data-icon="key"></span>Manage keys</button>
+              </div>
+
+              <div class="card" id="key-card" hidden>
+                <div class="section-title">YOUR KEY</div>
+                <div class="select-wrap" id="key-select-wrap"><select id="key-select" aria-label="Your key"></select></div>
+                <div class="pw-field" id="key-pass-wrap">
+                  <input type="password" id="key-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
+                  <button class="eye" data-target="key-pass" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <p class="small" id="key-note"></p>
+                <button class="link-btn accent manage-keys"><span data-icon="key"></span>Manage keys</button>
+              </div>
+
+              <div class="card" id="pw-card">
                 <div class="section-title">PASSWORD</div>
                 <div class="pw-field">
                   <input type="password" id="pw" autocomplete="new-password" placeholder="Password" spellcheck="false" />
@@ -94,14 +122,16 @@
 
               <div class="card" id="options-card">
                 <div class="section-title">OPTIONS</div>
-                <label class="field-label" for="level">Security level</label>
-                <div class="select-wrap">
-                  <select id="level">
-                    <option value="standard">Standard (Argon2id, 64 MB)</option>
-                    <option value="high">High (Argon2id, 256 MB)</option>
-                  </select>
+                <div id="level-wrap">
+                  <label class="field-label" for="level">Security level</label>
+                  <div class="select-wrap">
+                    <select id="level">
+                      <option value="standard">Standard (Argon2id, 64 MB)</option>
+                      <option value="high">High (Argon2id, 256 MB)</option>
+                    </select>
+                  </div>
+                  <p class="small" id="level-note">Works well on phones and computers.</p>
                 </div>
-                <p class="small" id="level-note">Works well on phones and computers.</p>
                 <div class="toggle-row">
                   <div>
                     <div>Hide file names</div>
@@ -137,6 +167,69 @@
               <button class="btn primary big" id="run"><span data-icon="lock"></span><span id="run-label">Encrypt</span></button>
               <button class="btn big" id="cancel" hidden><span data-icon="x"></span>Cancel</button>
               <p class="small center" id="local-note"><span data-icon="shield"></span> Everything happens on this device. Nothing is uploaded.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="keys-page" hidden>
+          <header class="page-head">
+            <h1>Keys</h1>
+            <p class="muted">Share files without sharing a password. Give people your public key: files they encrypt for it open only with your private key. Keys use ML-KEM-768 together with X25519, so they stay safe even against future quantum computers.</p>
+          </header>
+          <div class="banner" id="keys-banner" hidden>
+            <span class="banner-icon" data-icon="check"></span>
+            <div class="banner-text" id="keys-banner-text"></div>
+            <button class="icon-btn" id="keys-banner-close" aria-label="Dismiss"><span data-icon="x"></span></button>
+          </div>
+          <div class="grid">
+            <div class="col-main">
+              <div class="list-head first">
+                <span class="section-title">MY KEYS</span>
+              </div>
+              <ul class="items" id="my-keys"></ul>
+              <div class="key-actions">
+                <button class="btn" id="key-new"><span data-icon="plus"></span>Create a key</button>
+                <button class="btn" id="key-import"><span data-icon="download"></span>Import a key file</button>
+                <input type="file" id="key-import-input" accept=".sfekey,.sfepub,.txt" hidden />
+              </div>
+              <p class="small">Keys are kept only in this browser. Clearing the site's data, or a private window, loses them, so save a backup of each key you create.</p>
+
+              <div class="list-head">
+                <span class="section-title">PEOPLE</span>
+              </div>
+              <ul class="items" id="contacts"></ul>
+            </div>
+
+            <div class="col-side">
+              <div class="card" id="create-card" hidden>
+                <div class="section-title">CREATE YOUR KEY</div>
+                <p class="small">Name it so people recognise it, for example your name and this device. The passphrase protects the private key in this browser.</p>
+                <input type="text" id="new-key-name" class="text-input" placeholder="Key name, e.g. Alice laptop" maxlength="64" autocomplete="off" />
+                <div class="pw-field">
+                  <input type="password" id="new-key-pass" autocomplete="new-password" placeholder="Passphrase" spellcheck="false" />
+                  <button class="eye" data-target="new-key-pass" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <div class="pw-field">
+                  <input type="password" id="new-key-pass2" autocomplete="new-password" placeholder="Repeat passphrase" spellcheck="false" />
+                  <button class="eye" data-target="new-key-pass2" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <div class="small danger" id="new-key-issue" hidden></div>
+                <p class="small">There is no way to recover a forgotten passphrase. Save a backup of the key after creating it.</p>
+                <button class="btn primary" id="new-key-create"><span data-icon="key"></span><span id="new-key-label">Create key</span></button>
+              </div>
+
+              <div class="card">
+                <div class="section-title">ADD SOMEONE'S PUBLIC KEY</div>
+                <p class="small">Paste the public key they sent you, or open their .sfepub file.</p>
+                <textarea id="contact-text" class="text-input key-text" rows="5" spellcheck="false" placeholder="sfepub1…"></textarea>
+                <input type="text" id="contact-name" class="text-input" placeholder="Their name (optional)" maxlength="64" autocomplete="off" />
+                <p class="small" id="contact-check">The fingerprint will show here. Check it with the person before you rely on the key.</p>
+                <div class="key-actions">
+                  <button class="btn" id="contact-open"><span data-icon="file"></span>Open file</button>
+                  <button class="btn primary" id="contact-add" disabled><span data-icon="plus"></span>Add</button>
+                  <input type="file" id="contact-input" accept=".sfepub,.txt" hidden />
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -260,7 +353,7 @@
         <section class="page" id="about-page" hidden>
           <header class="page-head">
             <h1>About</h1>
-            <p class="muted">Password encryption for files and folders, in your browser.</p>
+            <p class="muted">Encryption for files and folders with a password or a public key, in your browser.</p>
           </header>
           <div class="about">
             <div class="card">
@@ -277,8 +370,9 @@
               <ul class="plain">
                 <li><strong>AES-256-GCM</strong> encrypts the content in 1 MB pieces, each one sealed so that any change is detected.</li>
                 <li><strong>Argon2id</strong> turns your password into the key, which makes guessing passwords slow and costly.</li>
+                <li><strong>ML-KEM-768 + X25519</strong> protect files shared with public keys, so they stay safe even against a future quantum computer.</li>
                 <li><strong>Hidden names and sizes:</strong> the original file name is stored inside the encryption.</li>
-                <li><strong>No recovery:</strong> without the password, nobody can open the file, including us.</li>
+                <li><strong>No recovery:</strong> without the password or the private key, nobody can open the file, including us.</li>
               </ul>
             </div>
             <div class="card">

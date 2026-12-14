@@ -24,11 +24,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from sfe.core import engine, passwords
+from sfe.core import keys as keys_module
+from sfe.core.errors import NotARecipientError
 from sfe.core.kdf import KDF_ARGON2ID, KDF_SCRYPT, KdfParams, SecurityLevel, default_params
+from sfe.core.keys import PrivateKey, PublicKey
 
 FAST = KdfParams(KDF_ARGON2ID, 1, 8 * 1024, 1)
 SCRYPT = KdfParams(KDF_SCRYPT, 14, 8, 1)
 PASSWORD = "correct horse battery staple"
+KEY_PASSPHRASE = unicodedata.normalize("NFD", "kéy passphrase ✓")
 UNICODE_PASSWORD = unicodedata.normalize("NFD", "pässwörd ünïcode ✓")  # decomposed on purpose
 
 STRENGTH_SAMPLES = [
@@ -163,13 +167,74 @@ def make(out: Path) -> None:
         }
     )
 
+    # Version 3: encrypted for public keys. ``seed`` opens it, ``others`` must not.
+    alice = PrivateKey(content(32, 20), "Alice")
+    bob = PrivateKey(content(32, 21), "Bob")
+    carol = PrivateKey(content(32, 22), "Carol")
+
+    def add_v3(label, name, data, recipients, opener, chunk=4096):
+        path = src / label
+        path.mkdir()
+        f = path / name
+        f.write_bytes(data)
+        target = out / f"{label}.sfep"
+        engine.encrypt_file(f, target, recipients=[k.public for k in recipients], chunk_size=chunk)
+        cases.append(
+            {
+                "file": target.name,
+                "seed": opener.seed.hex(),
+                "others": [carol.seed.hex()],
+                "kind": "file",
+                "name": name,
+                "size": len(data),
+                "sha256": sha(data),
+                "version": 3,
+            }
+        )
+
+    add_v3("v3-alice", "for alice.txt", b"Only Alice can read this.\n", [alice], alice)
+    add_v3("v3-two-bob", "shared.bin", content(4096 * 2 + 9, 23), [alice, bob], bob)
+    add_v3("v3-empty", "empty.bin", b"", [bob], bob)
+
+    v3_folder = src / "v3-folder" / "Photos"
+    v3_folder.mkdir(parents=True)
+    (v3_folder / "a.jpg").write_bytes(content(5000, 24))
+    engine.encrypt_folder(v3_folder, out / "v3-folder.sfep", recipients=[alice.public], chunk_size=4096)
+    cases.append(
+        {
+            "file": "v3-folder.sfep",
+            "seed": alice.seed.hex(),
+            "others": [bob.seed.hex()],
+            "kind": "folder",
+            "name": "Photos",
+            "files": [{"path": "Photos/a.jpg", "sha256": sha(content(5000, 24))}],
+            "dirs": ["Photos"],
+            "version": 3,
+        }
+    )
+
+    keys = []
+    for key, params in ((alice, FAST), (bob, SCRYPT)):
+        file = f"{key.name.lower()}.sfekey"
+        (out / file).write_bytes(key.seal(passwords.to_bytes(KEY_PASSPHRASE), params))
+        keys.append(
+            {
+                "file": file,
+                "passphrase": KEY_PASSPHRASE,
+                "name": key.name,
+                "seed": key.seed.hex(),
+                "fingerprint": key.public.fingerprint,
+                "text": key.public.to_text(),
+            }
+        )
+
     strength = [
         {"password": pw, "strength": int(r.strength), "hint": r.hint}
         for pw in STRENGTH_SAMPLES
         for r in [passwords.estimate(pw)]
     ]
     (out / "manifest.json").write_text(
-        json.dumps({"cases": cases, "strength": strength}, ensure_ascii=False, indent=1), "utf-8"
+        json.dumps({"cases": cases, "keys": keys, "strength": strength}, ensure_ascii=False, indent=1), "utf-8"
     )
     print(f"wrote {len(cases)} vectors to {out}")
 
@@ -181,7 +246,17 @@ def check(src: Path) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             try:
-                result = engine.decrypt(src / case["file"], out, passwords.to_bytes(case["password"]))
+                if "seed" in case:
+                    others = [PrivateKey(bytes.fromhex(seed)) for seed in case.get("others", [])]
+                    try:
+                        engine.decrypt(src / case["file"], out / "not-for-me", identities=others)
+                        raise AssertionError("opened with a key it was not encrypted for")
+                    except NotARecipientError:
+                        pass
+                    me = [*others, PrivateKey(bytes.fromhex(case["seed"]))]
+                    result = engine.decrypt(src / case["file"], out, identities=me)
+                else:
+                    result = engine.decrypt(src / case["file"], out, passwords.to_bytes(case["password"]))
                 assert result.kind == case["kind"], f"kind {result.kind}"
                 assert result.destination.name == case["name"], f"name {result.destination.name!r}"
                 if case["kind"] == "file":
@@ -203,6 +278,19 @@ def check(src: Path) -> None:
             except Exception as exc:  # noqa: BLE001
                 failures += 1
                 print(f"FAIL  {case['file']}: {exc!r}")
+    for key in manifest.get("keys", []):
+        try:
+            data = (src / key["file"]).read_bytes()
+            info = keys_module.read_key_file_info(data)
+            assert info.name == key["name"], f"name {info.name!r}"
+            unlocked = keys_module.unlock(data, passwords.to_bytes(key["passphrase"]))
+            assert unlocked.seed.hex() == key["seed"], "seed differs"
+            assert unlocked.public.fingerprint == key["fingerprint"], "fingerprint differs"
+            assert PublicKey.from_text(key["text"]).fingerprint == key["fingerprint"], "public key text differs"
+            print(f"ok    {key['file']}")
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            print(f"FAIL  {key['file']}: {exc!r}")
     if failures:
         raise SystemExit(f"{failures} web vector(s) failed")
     print(f"all {len(manifest['cases'])} web vectors decrypt with the Python core")

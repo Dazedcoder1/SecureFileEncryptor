@@ -6,7 +6,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 
 **Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
 
-**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone. See [android/README.md](android/README.md).
+**On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone, with a password or public keys, and optional fingerprint or face unlock for your keys. See [android/README.md](android/README.md).
 
 ## Features
 
@@ -38,9 +38,10 @@ The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entir
 
 - Folders you decrypt in the browser download as a `.zip`.
 - **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
+- **Public keys:** the *Keys* page creates keys, imports a key backup (`.sfekey`) from the desktop app, and keeps the public keys of people you send files to. Your keys stay in that browser only, encrypted with their passphrase. Clearing the site's data or using a private window loses them, so save a backup of each key.
 - **Very large files:** in Chrome and Edge on a computer, turn on *Save straight to a folder* (it comes on by itself for files over 1 GB) and pick a folder; results are written to disk as they are made. Other browsers, and all phone browsers, hold each result in memory until it is saved, so files over about 2 GB may not work there; use the desktop app or the Android app for those. Folders you decrypt are still unpacked in memory before they are zipped.
 
-The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, and [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
+The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id, and [@noble/post-quantum](https://github.com/paulmillr/noble-post-quantum) for ML-KEM-768 + X25519. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
 
 ```bash
 cd web && npm ci
@@ -50,7 +51,7 @@ npm test         # unit tests
 
 ## Install
 
-**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest).
+**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest). See [Verify your download](#verify-your-download) to check them.
 
 **From source** (Python 3.11.4 or newer):
 
@@ -64,6 +65,23 @@ sfe --help                   # the command line
 ```
 
 Only need the command line? `pip install .` skips the GUI toolkit.
+
+## Verify your download
+
+Each release lists the SHA-256 of every download in a file called `SHA256SUMS`, and GitHub keeps a signed record (an *attestation*) that each download was built by this repository's workflows from the release's source. Releases published after this change have both.
+
+1. **Check the file wasn't changed.** Download `SHA256SUMS` next to your download, then:
+   - Linux: `sha256sum -c SHA256SUMS --ignore-missing`
+   - macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`
+   - Windows (PowerShell): `(Get-FileHash .\SecureFileEncryptor-Setup-2.1.1.exe).Hash` and compare it with that file's line in `SHA256SUMS` (case doesn't matter).
+2. **Check where it was built** (needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify SecureFileEncryptor-Android.apk --repo Dazedcoder1/SecureFileEncryptor`. It prints the workflow and commit that built the file, and fails for a file this repository didn't build.
+3. **Android:** every APK is signed with the project's own key. Its SHA-256 certificate fingerprint is:
+
+   ```
+   1D:44:E4:5B:56:B4:2F:08:AB:E2:FF:9A:FA:FA:58:FB:AC:18:43:25:7B:BB:3C:CC:C4:16:2A:16:F4:D1:05:E2
+   ```
+
+   Check it with `apksigner verify --print-certs SecureFileEncryptor-Android.apk` (from the Android SDK build tools). Android also refuses to install an update signed with any other key over the app you have.
 
 ## Using the app
 
@@ -162,7 +180,7 @@ src/sfe/
   cli.py       the sfe command
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry
-scripts/       build.py, make_icons.py, screenshots.py
+scripts/       build.py, checksums.py, make_icons.py, screenshots.py
 web/           the browser version, including rooms (web/src/rooms/)
 android/       the Android app
 relay/         the room server (Cloudflare Worker)
@@ -185,7 +203,7 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
 2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
 
-The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag, attach their files to the release with a GitHub attestation for each, and then refresh `SHA256SUMS` on the release (the *Release checksums* workflow, which can also be run by hand for a tag). The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
 
 ### Security review
 
