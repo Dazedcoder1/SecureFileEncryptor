@@ -2,12 +2,14 @@
  * Version 3 headers: files encrypted for people's public keys, matching
  * sfe/core/format.py (HeaderV3) and sfe/core/engine.py. See docs/FORMAT.md.
  *
- *   prelude (19)   magic "SFEP", version 3, kem_id, nonce_prefix (7), chunk_size (4), count (2)
+ *   prelude (19)   magic "SFEP", version 3 (5 when signed), kem_id, nonce_prefix (7), chunk_size (4), count (2)
  *   recipients     count x (capsule 1120 || AES-256-GCM(wrap_key, zero nonce, file_key, aad = prelude) 48)
  *   commitment 32  HKDF(file_key, "SFEP v3 key commitment")
  */
 import { corrupted, invalidFormat, notRecipient, SfeError, unsupported } from './errors.js';
-import { COMMITMENT_SIZE, MAGIC, MAX_CHUNK_SIZE, MIN_CHUNK_SIZE, NONCE_PREFIX_SIZE, PUBKEY_VERSION } from './format.js';
+import {
+  COMMITMENT_SIZE, isPubkeyVersion, MAGIC, MAX_CHUNK_SIZE, MIN_CHUNK_SIZE, NONCE_PREFIX_SIZE, PUBKEY_VERSION, SIGNED_PUBKEY_VERSION,
+} from './format.js';
 import { equalBytes, hkdf, importAesKey, subtle } from './kdf.js';
 import { CAPSULE_SIZE, decapsulate, encapsulate } from './pq.js';
 
@@ -27,11 +29,11 @@ const ZERO_NONCE = new Uint8Array(12);
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
-function prelude(noncePrefix, chunkSize, count) {
+function prelude(noncePrefix, chunkSize, count, signed) {
   const out = new Uint8Array(PRELUDE_SIZE);
   const dv = new DataView(out.buffer);
   out.set(MAGIC, 0);
-  out[4] = PUBKEY_VERSION;
+  out[4] = signed ? SIGNED_PUBKEY_VERSION : PUBKEY_VERSION;
   out[5] = KEM_XWING;
   out.set(noncePrefix, 6);
   dv.setUint32(13, chunkSize);
@@ -50,7 +52,7 @@ async function aes(rawKey, mode, data, aad) {
  * @param {Uint8Array[]} recipients public keys
  * @returns {Promise<{header: Uint8Array, noncePrefix: Uint8Array, encKey: Uint8Array}>}
  */
-export async function newHeaderV3(recipients, chunkSize) {
+export async function newHeaderV3(recipients, chunkSize, signed = false) {
   const unique = new Map();
   for (const pk of recipients) if (!unique.has(hex(pk))) unique.set(hex(pk), pk);
   if (!unique.size) throw new SfeError('invalid-key', 'Choose at least one person to encrypt for.');
@@ -59,7 +61,7 @@ export async function newHeaderV3(recipients, chunkSize) {
   }
   const fileKey = globalThis.crypto.getRandomValues(new Uint8Array(FILE_KEY_SIZE));
   const noncePrefix = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_PREFIX_SIZE));
-  const head = prelude(noncePrefix, chunkSize, unique.size);
+  const head = prelude(noncePrefix, chunkSize, unique.size, signed);
   const header = new Uint8Array(PRELUDE_SIZE + unique.size * RECIPIENT_SIZE + COMMITMENT_SIZE);
   header.set(head, 0);
   let at = PRELUDE_SIZE;
@@ -79,7 +81,7 @@ export async function newHeaderV3(recipients, chunkSize) {
 export function headerV3Size(head) {
   if (head.length < PRELUDE_SIZE) throw invalidFormat('The file is too short to be an encrypted file.');
   if (!MAGIC.every((b, i) => head[i] === b)) throw invalidFormat();
-  if (head[4] !== PUBKEY_VERSION) {
+  if (!isPubkeyVersion(head[4])) {
     throw unsupported(`This file uses format version ${head[4]}, which this version of the app cannot open.`);
   }
   if (head[5] !== KEM_XWING) throw unsupported('This file uses a kind of public-key encryption this app does not know.');
@@ -109,6 +111,7 @@ export function readHeaderV3(raw) {
     prelude: raw.subarray(0, PRELUDE_SIZE),
     recipients,
     commitment: raw.subarray(size - COMMITMENT_SIZE),
+    signed: raw[4] === SIGNED_PUBKEY_VERSION,
   };
 }
 

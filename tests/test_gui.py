@@ -238,3 +238,52 @@ def test_encrypt_for_key_then_decrypt_through_ui(keys_window, qtbot, tmp_path, f
         dpage.submit_btn.click()
     assert f.read_text() == "for my key only"
     assert dpage.key_passphrase.text() == ""
+
+
+def test_sign_as_and_signed_by_through_ui(keys_window, qtbot, tmp_path, fast_params, monkeypatch):
+    from sfe.core import engine, keys
+    from sfe.storage.settings import LOCK_PUBLIC_KEY
+
+    ring = keys_window.keyring
+    me = ring.create("Me", KEY_PHRASE.encode(), fast_params)
+    stranger = keys.PrivateKey.generate("Stranger")
+    keys_window.keys_page._changed()
+    page = keys_window.encrypt_page
+    assert page.sign_card.isVisibleTo(page) and page.sign_combo.currentData() == ""  # off by default
+    assert not page.sign_passphrase.isVisibleTo(page)
+
+    f = tmp_path / "note.txt"
+    f.write_text("signed by me")
+    page.add_paths([f])
+    page._set_lock(LOCK_PUBLIC_KEY, save=True)
+    page.sign_combo.setCurrentIndex(page.sign_combo.findData(me.id))
+    page._sign_chosen()
+    assert keys_window.settings.settings.sign_with == me.id  # remembered
+    assert page.sign_passphrase.isVisibleTo(page) and not page.submit_btn.isEnabled()
+    page.sign_passphrase.setText(KEY_PHRASE)
+    assert page.submit_btn.isEnabled()
+    with qtbot.waitSignal(page.batch_finished, timeout=20000) as blocker:
+        page.submit_btn.click()
+    assert len(blocker.args[1].succeeded) == 1
+    enc = tmp_path / "note.txt.sfep"
+    assert engine.inspect(enc).signed
+
+    # A file from someone not saved yet: the banner offers to save their key.
+    other = tmp_path / "other.txt"
+    other.write_text("from a stranger")
+    engine.encrypt_file(other, tmp_path / "other.sfep", recipients=[me.public], signer=stranger)
+    other.unlink()
+    f.unlink()
+    keys_window.route_paths([enc, tmp_path / "other.sfep"])
+    dpage = keys_window.decrypt_page
+    dpage.key_passphrase.setText(KEY_PHRASE)
+    with qtbot.waitSignal(dpage.batch_finished, timeout=20000):
+        dpage.submit_btn.click()
+    notes = [row.detail.text() for row in dpage._rows.values()]
+    assert any("Signed by Me" in n for n in notes)
+    assert any("Signed by a key you haven't saved" in n for n in notes)
+    shown = []
+    monkeypatch.setattr(keys_window.keys_page, "add_contact_from", shown.append)
+    assert dpage.banner.button.text() == "Save signer's key…"
+    dpage.banner.button.click()
+    assert keys.PublicKey.from_text(shown[0]).same_signer(stranger.public)
