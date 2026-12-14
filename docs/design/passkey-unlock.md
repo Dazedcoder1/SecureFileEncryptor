@@ -1,6 +1,6 @@
 # Design note: unlock with a passkey or a security key
 
-Roadmap item 20. Status: **proposal, waiting for approval.** Nothing is built yet.
+Roadmap item 20. Status: **approved ("Build as proposed") and built** for the website and the desktop app. Android keeps fingerprint unlock until the `Dazedcoder1.github.io` repository exists.
 
 ## What it adds
 
@@ -117,7 +117,9 @@ its fingerprint unlock, which already covers the phone.
 - RFC 5869 HKDF vectors; seal/open round trips; wrong credential, wrong key id
   and changed bytes are refused.
 - Website: a fake authenticator in the tests stands in for `navigator.credentials`.
-- Desktop: `fido2`'s software authenticator for tests, so CI needs no hardware.
+- Desktop: a pretend security key in the tests stands in for `fido2`'s client
+  (`fido2` ships no software authenticator), so CI needs no hardware. The
+  options the app builds are checked with `fido2`'s own parser.
 - Shared test vectors (`tests/data/unlock.json`): a fixed PRF output, salt and
   nonce give the same `copy` in Python, JavaScript and Kotlin.
 - Not testable in CI: a real passkey and a real YubiKey. I'll say so in the PR.

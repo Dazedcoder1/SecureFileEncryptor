@@ -104,6 +104,8 @@ To decrypt, drop the `.sfep` files on the window, type the password and press **
 
 To show people a file came from you, pick your key under **Sign as** before you encrypt; it asks for the key's passphrase. Whoever opens the file sees **Signed by** and your name if they saved your public key, or your key's fingerprint if they didn't. Signing works with a password or with public keys, on the desktop, the website and Android.
 
+To skip typing the passphrase, turn on **Unlock with a security key** for your key on **Keys** (a FIDO2 security key such as a YubiKey, with its PIN). On **Decrypt**, tick **Use my security key instead** and touch it. The website does the same with a passkey (**Passkey** on its Keys page, then **Use passkey instead**), and Android with your fingerprint. The passphrase always still works. On Linux, your user needs access to the security key; most systems set that up with the `libfido2` package.
+
 Before you rely on someone's public key, check its fingerprint with them by phone or in person. Back up your private key with **Back up private key**: without it, files encrypted for you cannot be opened.
 
 ### Sending files with a code
@@ -135,6 +137,8 @@ sfe encrypt --to Bob --to me report.pdf         # for Bob and for you
 sfe encrypt --to Bob --sign "Alice laptop" a.pdf # signed, so Bob sees it came from you
 sfe decrypt report.pdf.sfep                     # asks for your key's passphrase
 sfe keys list                                   # your keys, contacts and fingerprints
+sfe keys security-key "Alice laptop" on         # open it with a FIDO2 security key too
+sfe decrypt --security-key report.pdf.sfep      # touch the key instead of typing the passphrase
 
 # send files to another device with a code
 sfe room send report.pdf photo.jpg              # prints a code like 7-guitar-orbit
