@@ -1,0 +1,32 @@
+# Draft F-Droid metadata. It goes to https://gitlab.com/fdroid/fdroiddata as
+# metadata/io.github.dazedcoder1.sfe.yml in a merge request (see docs/STORE.md).
+# Before sending it: add a LICENSE file to the repository and set License below,
+# and replace the commit with the release's full commit hash.
+# The store text, icon and pictures come from fastlane/metadata/android in this repo.
+Categories:
+  - Security
+License: TODO-SPDX-licence
+AuthorName: Dazedcoder
+SourceCode: https://github.com/Dazedcoder1/SecureFileEncryptor
+IssueTracker: https://github.com/Dazedcoder1/SecureFileEncryptor/issues
+Changelog: https://github.com/Dazedcoder1/SecureFileEncryptor/blob/main/CHANGELOG.md
+
+AutoName: Secure File Encryptor
+
+RepoType: git
+Repo: https://github.com/Dazedcoder1/SecureFileEncryptor.git
+
+Builds:
+  - versionName: 2.1.0
+    versionCode: 20100
+    commit: v2.1.0
+    subdir: android/app
+    gradle:
+      - yes
+    gradleprops:
+      - sfeRelayUrl=https://sfe-relay.securefileencryptor.workers.dev
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v\d+\.\d+\.\d+$
+CurrentVersion: 2.1.0
+CurrentVersionCode: 20100

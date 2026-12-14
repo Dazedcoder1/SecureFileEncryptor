@@ -1,0 +1,1 @@
+Send files and folders with a code, now also from the desktop app. Rooms wait if the other phone switches apps, and a transfer that stopped can carry on in a new room.

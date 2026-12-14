@@ -244,6 +244,13 @@ jobs:
           disable-animations: true
           working-directory: android
           script: bash scripts/emulator-check.sh
+      - name: Store screenshots (for the Play and F-Droid listings)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-screenshots
+          path: ${{ runner.temp }}/play-screenshots
+          if-no-files-found: ignore
 
   attach:
     name: Attach the APK to the release

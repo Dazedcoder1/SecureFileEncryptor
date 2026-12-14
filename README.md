@@ -50,7 +50,7 @@ npm test         # unit tests
 
 ## Install
 
-**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest).
+**Download:** ready-made apps for Windows (installer or portable), macOS and Linux (an AppImage or a folder archive) are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest). On Linux, make the AppImage runnable (`chmod +x SecureFileEncryptor-x86_64.AppImage`) and open it.
 
 **From source** (Python 3.11.4 or newer):
 
@@ -161,8 +161,9 @@ src/sfe/
   rooms/       sending files with a code: SPAKE2, the room engine, sfe room
   cli.py       the sfe command
 tests/         pytest suite (core, CLI, storage and GUI)
-packaging/     PyInstaller spec, Windows installer, Linux desktop entry
-scripts/       build.py, make_icons.py, screenshots.py
+packaging/     PyInstaller spec, Windows installer, Linux desktop entry and AppStream data, F-Droid draft
+scripts/       build.py, make_icons.py, screenshots.py, appimage.py, store_images.py, store_manifests.py
+fastlane/      Play Store and F-Droid listing (text and pictures); see docs/STORE.md
 web/           the browser version, including rooms (web/src/rooms/)
 android/       the Android app
 relay/         the room server (Cloudflare Worker)
@@ -185,7 +186,11 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
 2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
 
-The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app, the Linux AppImage and archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+
+## App stores
+
+What is ready for Google Play, F-Droid, winget, Homebrew and Linux, and what is left to submit: [docs/STORE.md](docs/STORE.md).
 
 ## Changes
 

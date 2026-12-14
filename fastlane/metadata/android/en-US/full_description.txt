@@ -1,0 +1,23 @@
+Secure File Encryptor locks your files and folders with a password, on your phone. Nothing is uploaded: files are encrypted on your device and stay there.
+
+<b>What it does</b>
+• Encrypt files and whole folders with a password. Pick files from your phone, Downloads, Drive or any other app.
+• Decrypt .sfep files. Folders come back as folders.
+• Hide file names, or pack several items into one encrypted file.
+• Send files and folders to another phone, a computer or someone on the website with a short code like 7-guitar-orbit. Everything sent is encrypted end to end, so the room server only passes on scrambled data.
+• Share files to the app from any other app, or open a .sfep file with it.
+
+<b>Works with the desktop app and the website</b>
+The same .sfep files open in the Windows, macOS and Linux app and on the website, so a file you lock on one opens on the others.
+
+<b>Private by default</b>
+• No account, no ads, no analytics.
+• No storage permission: you choose each file through Android's own file picker.
+• The only permission is internet access, used only by rooms.
+• Passwords are never saved. The activity list is off unless you turn it on.
+• You can block screenshots of the app in Settings.
+
+<b>How it encrypts</b>
+Argon2id turns your password into a key, and AES-256-GCM encrypts the file in small pieces, so a changed or damaged file is noticed. The app uses Bouncy Castle and Android's own crypto; none of it is written by hand. The file format is documented and the source code is public.
+
+Lose the password and the file cannot be opened, by you or by anyone else. Keep your passwords somewhere safe.

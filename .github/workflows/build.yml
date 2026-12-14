@@ -43,6 +43,9 @@ jobs:
           choco install innosetup -y --no-progress
           $v = python -c "import sfe; print(sfe.__version__)"
           iscc "/DAppVersion=$v" packaging\windows\installer.iss
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: python scripts/appimage.py
       - name: Archive
         shell: bash
         run: |
@@ -58,6 +61,7 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
+            dist/*.AppImage
             dist/*Setup*.exe
 
   attach:

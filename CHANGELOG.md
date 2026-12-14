@@ -8,6 +8,11 @@
 - The website can now handle very large files in Chrome and Edge on a computer: *Save straight to a folder* writes each result to disk as it is made instead of holding it in memory, and never replaces a file that is already there. It comes on by itself for files over 1 GB. Other browsers keep downloading as before and show a note when a file may be too large for them.
 - Rooms no longer close with "The other device left the room" when someone opens their file picker or switches apps for a moment. The room waits up to 3 minutes for a device whose connection dropped, it reconnects by itself, and anything that was being sent carries on from where it stopped. The other device shows "Waiting for the other device…" meanwhile. If a direct device-to-device link drops, the website carries on through the room server.
 
+### New
+
+- Linux: each release now also has `SecureFileEncryptor-x86_64.AppImage`, one file that runs on most distributions without installing.
+- Ready for app stores: the Play Store listing (text, icon, banner, and phone screenshots taken on an emulator), an F-Droid draft, and a script that writes the winget manifest and a Homebrew cask for a release. [docs/STORE.md](docs/STORE.md) lists what is left to submit.
+
 ### Changed
 
 - The desktop app, the website and the Android app now share one version number, taken from the release tag (like `v2.1.0`). Each app shows it in Settings or About. The Android app said 2.0.0 before.
