@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 from .rooms.code import CodeError, parse_code
 
@@ -56,8 +57,8 @@ def read(text: str) -> Scan:
     elif "://" in text:
         return Scan("unknown")
     try:
-        code, _ = parse_code(candidate)
-    except CodeError:
+        code, _ = parse_code(unquote(candidate, errors="strict"))
+    except (CodeError, UnicodeDecodeError):
         return Scan("unknown")
     return Scan("room", code)
 
