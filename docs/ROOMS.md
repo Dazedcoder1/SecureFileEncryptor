@@ -24,6 +24,28 @@ sides, with a message saying the code didn't match. Someone who wants to get in
 has to guess before the real person joins, and has a 1 in 65,536 chance. This is
 the same design as Magic Wormhole.
 
+### QR codes
+
+The device that starts a room also shows the code as a QR code (desktop app,
+website, Android). It holds the website's join link,
+
+```
+https://dazedcoder1.github.io/SecureFileEncryptor/#room=7-guitar-orbit
+```
+
+so the other person can scan it with *Scan code* in the Android app or on the
+website, or with their phone's own camera app, which opens the website with the
+code filled in. The code is in the part after `#`, which browsers never send to
+any server, GitHub Pages included.
+
+Reading a scan, every app takes only the code: the text after `#room=` (with
+`%xx` escapes undone), or plain text that is itself a code. Any other link, and
+any code that isn't valid, is refused with "That QR code isn't a room code". A
+scanned link is never opened. The same text, and how each app reads it, is
+checked on every platform from `tests/data/qr.json`. Scanning is done on the
+device (ZXing on Android, `zxing-wasm` on the website); camera frames are never
+kept or sent.
+
 ## Key exchange
 
 SPAKE2 (RFC 9382) with the P256-SHA256-HKDF-HMAC suite, where

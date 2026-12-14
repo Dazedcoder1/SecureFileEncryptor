@@ -117,13 +117,15 @@ To show people a file came from you, pick your key under **Sign as** before you 
 
 To skip typing the passphrase, turn on **Unlock with a security key** for your key on **Keys** (a FIDO2 security key such as a YubiKey, with its PIN). On **Decrypt**, tick **Use my security key instead** and touch it. The website does the same with a passkey (**Passkey** on its Keys page, then **Use passkey instead**), and Android with your fingerprint. The passphrase always still works. On Linux, your user needs access to the security key; most systems set that up with the `libfido2` package.
 
-Before you rely on someone's public key, check its fingerprint with them by phone or in person. Back up your private key with **Back up private key**: without it, files encrypted for you cannot be opened.
+Before you rely on someone's public key, check its fingerprint with them by phone or in person. In person, **QR** shows your fingerprint as a QR code, and **Scan fingerprint** on Android or the website checks theirs against the key you saved. Back up your private key with **Back up private key**: without it, files encrypted for you cannot be opened.
 
 ### Sending files with a code
 
 1. Open **Rooms** and press **Start a room**. You get a code like `7-guitar-orbit`.
 2. Read the code to the other person. They type it under **Join a room** on their computer, phone (Android app) or the website.
 3. Once it says **Connected**, either side can press **Send files** or **Send folder**. The other side sees what's coming and presses **Accept** or **Decline**.
+
+The code also shows as a QR code: the other person can scan it with **Scan code** in the Android app or on the website, or with their phone's camera to join on the website.
 
 Received files go to your Downloads folder; **Change folder** picks another. A folder arrives with the same folders inside. Files are encrypted between the two devices, so the room server passes on data it can't read, and each file is checked when it arrives.
 

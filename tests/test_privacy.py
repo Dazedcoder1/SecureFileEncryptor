@@ -50,6 +50,7 @@ def test_page_loads_nothing_from_elsewhere(page):
         "GitHub Pages",
         "cloud backup",
         "fingerprint permission",
+        "camera",
         "browser's storage",
     ],
 )
@@ -67,6 +68,7 @@ def test_page_matches_the_code(page):
     assert re.findall(r'uses-permission android:name="([^"]+)"', manifest) == [
         "android.permission.INTERNET",
         "android.permission.USE_BIOMETRIC",
+        "android.permission.CAMERA",
     ], "the page lists the Android permissions"
 
 

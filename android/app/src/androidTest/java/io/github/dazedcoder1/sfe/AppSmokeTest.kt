@@ -101,7 +101,10 @@ class AppSmokeTest {
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("Give this code to the other person", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        // The room code card now holds a QR code, so it is taller: scroll to each button first.
+        scrollTo("Cancel")
         rule.onNodeWithText("Cancel").performClick()
+        scrollTo("Start a room")
         rule.onNodeWithText("Start a room").assertIsDisplayed()
     }
 }

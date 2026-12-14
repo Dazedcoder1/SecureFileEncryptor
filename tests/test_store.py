@@ -61,11 +61,14 @@ def test_listing_explains_every_permission():
     assert re.findall(r'uses-permission android:name="([^"]+)"', manifest) == [
         "android.permission.INTERNET",
         "android.permission.USE_BIOMETRIC",
+        "android.permission.CAMERA",
     ]
     listing = (LISTING / "full_description.txt").read_text(encoding="utf-8")
     assert "Internet access is used only by rooms" in listing
     assert "fingerprint permission" in listing
-    assert "USE_BIOMETRIC" in (ROOT / "docs" / "STORE.md").read_text(encoding="utf-8")
+    assert "camera is used only to scan QR codes" in listing
+    store = (ROOT / "docs" / "STORE.md").read_text(encoding="utf-8")
+    assert "USE_BIOMETRIC" in store and "CAMERA" in store
 
 
 def test_every_store_file_names_the_same_licence():

@@ -224,6 +224,16 @@ An `sfepub2` key encrypts exactly like the `sfepub1` key of the same private key
 
 A `.sfekey` file has no signing key in it, since it comes from the seed. The desktop app and the Android app keep the full public key next to each of your keys (`keys/mine/<id>.sfepub`) once the key has been unlocked, so *Share* can give the `sfepub2` key without the passphrase; the website keeps it in IndexedDB.
 
+### Fingerprints in QR codes
+
+To compare fingerprints without reading 20 characters aloud, the apps show a key's fingerprint as a QR code (*QR* on the desktop's and the website's Keys page and on Android) holding
+
+```
+SFE-FINGERPRINT:3F1C98A0B2D40E7A51C9
+```
+
+the prefix and the fingerprint's 20 hex digits without spaces. *Scan fingerprint* on the website and on Android reads it (the prefix in any case, spaces allowed) and says whether it matches a saved contact, one of your own keys, or the key being added. Anything else is refused. The QR code holds only the fingerprint, never the key itself: the key still comes from the person, and the scan checks it. `tests/data/qr.json` has the text and codes drawn by the desktop app, read on every platform.
+
 ## X-Wing, for reference
 
 ```

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Login
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dazedcoder1.sfe.MainViewModel
+import io.github.dazedcoder1.sfe.core.Qr
 import io.github.dazedcoder1.sfe.Transfer
 import io.github.dazedcoder1.sfe.core.rooms.RoomSession
 import io.github.dazedcoder1.sfe.core.rooms.RoomSession.State
@@ -97,6 +99,22 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
     val leave: () -> Unit = {
         if (rooms.busy) confirmLeave = true else rooms.leave()
         Unit
+    }
+    var scanning by remember { mutableStateOf(false) }
+    if (scanning) {
+        ScanDialog(
+            ScanKind.ROOM, "Scan a room code",
+            onFound = { found ->
+                scanning = false
+                if (found is Qr.Scan.Room) {
+                    rooms.joinText = found.code
+                    rooms.joinProblem = null
+                    rooms.reset()
+                    rooms.join()
+                }
+            },
+            onDismiss = { scanning = false },
+        )
     }
 
     PageList {
@@ -179,7 +197,10 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                         }
                         rooms.joinProblem?.let { Text(it, color = p.danger, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
                         Spacer(Modifier.height(12.dp))
-                        PrimaryButton("Join", Icons.Outlined.Login, enabled = rooms.joinText.isNotBlank(), onClick = { rooms.reset(); rooms.join() })
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PrimaryButton("Join", Icons.Outlined.Login, enabled = rooms.joinText.isNotBlank(), onClick = { rooms.reset(); rooms.join() })
+                            SecondaryButton("Scan code", Icons.Outlined.QrCodeScanner, { scanning = true })
+                        }
                     }
                 }
             }
@@ -189,9 +210,15 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                 SfeCard {
                     SectionTitle("Your room code")
                     Text(code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = p.text)
+                    if (code.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            QrImage(Qr.roomLink(code), "Room code $code as a QR code", size = 200.dp)
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Give this code to the other person. They can type it in this app, or open the website and join there. The code works once. Keep this screen open until they join.",
+                        "Give this code to the other person. They can type it or scan the QR code in this app, or scan it with their phone's camera to join on the website. The code works once. Keep this screen open until they join.",
                         color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                     )
                     Spacer(Modifier.height(12.dp))
