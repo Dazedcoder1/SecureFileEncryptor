@@ -3,7 +3,8 @@ name: Android app
 # Tests the Android app and builds the installable APK.
 # - Pull requests and pushes that touch the app (or the Python core it must match)
 #   run the tests, the file-format checks against the Python core and an emulator run.
-# - Publishing a GitHub release attaches SecureFileEncryptor-Android.apk to it.
+# - Publishing a GitHub release attaches SecureFileEncryptor-Android.apk to it, with a
+#   GitHub attestation and an updated SHA256SUMS (see README, "Verify your download").
 # - Running it by hand with a release tag attaches the APK to that existing release.
 # The app's version comes from the release tag, which must look like v2.1.0 (see scripts/version.py);
 # other builds use the VERSION file.
@@ -252,14 +253,30 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # to sign the build attestation
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: SecureFileEncryptor-Android
           path: ${{ runner.temp }}/apk
+      - name: Record where the APK was built (GitHub artifact attestation)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ runner.temp }}/apk/SecureFileEncryptor-Android.apk
       - name: Upload
         working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
         run: gh release upload "$TAG" apk/SecureFileEncryptor-Android.apk --clobber --repo "$GITHUB_REPOSITORY"
+
+  checksums:
+    name: SHA256SUMS for the release
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    needs: attach
+    uses: ./.github/workflows/checksums.yml
+    with:
+      tag: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
+    permissions:
+      contents: write

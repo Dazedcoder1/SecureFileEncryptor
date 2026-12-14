@@ -50,7 +50,7 @@ npm test         # unit tests
 
 ## Install
 
-**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest).
+**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest). See [Verify your download](#verify-your-download) to check them.
 
 **From source** (Python 3.11.4 or newer):
 
@@ -64,6 +64,23 @@ sfe --help                   # the command line
 ```
 
 Only need the command line? `pip install .` skips the GUI toolkit.
+
+## Verify your download
+
+Each release lists the SHA-256 of every download in a file called `SHA256SUMS`, and GitHub keeps a signed record (an *attestation*) that each download was built by this repository's workflows from the release's source. Releases published after this change have both.
+
+1. **Check the file wasn't changed.** Download `SHA256SUMS` next to your download, then:
+   - Linux: `sha256sum -c SHA256SUMS --ignore-missing`
+   - macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`
+   - Windows (PowerShell): `(Get-FileHash .\SecureFileEncryptor-Setup-2.1.1.exe).Hash` and compare it with that file's line in `SHA256SUMS` (case doesn't matter).
+2. **Check where it was built** (needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify SecureFileEncryptor-Android.apk --repo Dazedcoder1/SecureFileEncryptor`. It prints the workflow and commit that built the file, and fails for a file this repository didn't build.
+3. **Android:** every APK is signed with the project's own key. Its SHA-256 certificate fingerprint is:
+
+   ```
+   1D:44:E4:5B:56:B4:2F:08:AB:E2:FF:9A:FA:FA:58:FB:AC:18:43:25:7B:BB:3C:CC:C4:16:2A:16:F4:D1:05:E2
+   ```
+
+   Check it with `apksigner verify --print-certs SecureFileEncryptor-Android.apk` (from the Android SDK build tools). Android also refuses to install an update signed with any other key over the app you have.
 
 ## Using the app
 
@@ -162,7 +179,7 @@ src/sfe/
   cli.py       the sfe command
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry
-scripts/       build.py, make_icons.py, screenshots.py
+scripts/       build.py, checksums.py, make_icons.py, screenshots.py
 web/           the browser version, including rooms (web/src/rooms/)
 android/       the Android app
 relay/         the room server (Cloudflare Worker)
@@ -185,7 +202,7 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
 2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
 
-The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag and attach their files to the release. The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag, attach their files to the release with a GitHub attestation for each, and then refresh `SHA256SUMS` on the release (the *Release checksums* workflow, which can also be run by hand for a tag). The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
 
 ## Changes
 
