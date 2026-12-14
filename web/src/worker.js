@@ -1,14 +1,33 @@
 // Runs encryption and decryption off the main thread so the page stays responsive.
 import { decryptFile, encryptFile, encryptFolder, folderToZip } from './core/sfep.js';
 import { SfeError } from './core/errors.js';
+import { createKey, unlockKey } from './core/keys.js';
+import { LEVELS } from './core/format.js';
 import { folderOutput } from './save.js';
 
 const jobs = new Map();
+// Private keys unlocked for the current run, so a passphrase is checked once, not once
+// per file. The page sends 'forget' when the run ends; the seeds never leave this worker.
+const unlocked = new Map();
+
+function unlockFor(msg) {
+  const id = `${msg.run}:${msg.key.id}`;
+  if (!unlocked.has(id)) {
+    const p = unlockKey(msg.key.file, msg.key.passphrase).then((k) => [k.seed]);
+    p.catch(() => unlocked.delete(id));
+    unlocked.set(id, p);
+  }
+  return unlocked.get(id);
+}
 
 self.onmessage = async (event) => {
   const msg = event.data;
   if (msg.type === 'cancel') {
     jobs.get(msg.id)?.abort();
+    return;
+  }
+  if (msg.type === 'forget') {
+    for (const id of unlocked.keys()) if (id.startsWith(`${msg.run}:`)) unlocked.delete(id);
     return;
   }
   const controller = new AbortController();
@@ -25,15 +44,21 @@ self.onmessage = async (event) => {
   const opts = { onProgress, signal: controller.signal, output: folder?.output };
   try {
     let result;
-    if (msg.type === 'encrypt') {
-      const options = { ...opts, level: msg.level, hideName: msg.hideName };
+    if (msg.type === 'create-key') {
+      // Keys get the Standard setting, as on the desktop.
+      const key = await createKey(msg.name, msg.passphrase, { params: LEVELS.standard });
+      self.postMessage({ type: 'done', id: msg.id, result: key });
+      return;
+    } else if (msg.type === 'encrypt') {
+      const options = { ...opts, level: msg.level, hideName: msg.hideName, recipients: msg.recipients };
       const out =
         msg.item.kind === 'folder'
           ? await encryptFolder(msg.item.name, msg.item.entries, msg.password, options)
           : await encryptFile(msg.item.file, msg.password, options);
       result = { blob: out.blob, fileName: out.fileName, kind: msg.item.kind };
     } else {
-      const out = await decryptFile(msg.file, msg.password, opts);
+      const identities = msg.key ? () => unlockFor(msg) : undefined;
+      const out = await decryptFile(msg.file, msg.password || null, { ...opts, identities });
       if (out.kind === 'folder') {
         self.postMessage({ type: 'progress', id: msg.id, done: 1, total: 1, phase: 'zip' });
         const sink = folder ? await folder.output(`${out.name}.zip`) : null;

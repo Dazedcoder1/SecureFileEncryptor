@@ -56,10 +56,16 @@ def test_play_pictures_have_the_sizes_play_asks_for():
     assert png_size(LISTING / "images" / "featureGraphic.png") == (1024, 500)
 
 
-def test_play_listing_only_claims_the_internet_permission():
+def test_play_listing_explains_every_permission():
     manifest = (ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
-    assert re.findall(r'uses-permission android:name="([^"]+)"', manifest) == ["android.permission.INTERNET"]
-    assert "only permission is internet access" in (LISTING / "full_description.txt").read_text(encoding="utf-8")
+    assert re.findall(r'uses-permission android:name="([^"]+)"', manifest) == [
+        "android.permission.INTERNET",
+        "android.permission.USE_BIOMETRIC",
+    ]
+    listing = (LISTING / "full_description.txt").read_text(encoding="utf-8")
+    assert "Internet access is used only by rooms" in listing
+    assert "fingerprint permission" in listing
+    assert "USE_BIOMETRIC" in (ROOT / "docs" / "STORE.md").read_text(encoding="utf-8")
 
 
 def test_every_store_file_names_the_same_licence():

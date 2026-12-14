@@ -63,7 +63,7 @@ F-Droid update check and the manifest script below don't understand.
 - Target audience: I suggest 18 and over, which keeps the app out of the Families programme's
   extra rules. It's your choice.
 - News app, government app, financial features, health: no.
-- Permissions: only internet access, used by rooms.
+- Permissions: internet access, used by rooms, and the fingerprint permission (`USE_BIOMETRIC`), used only when someone turns on fingerprint or face unlock for a key. The app never receives fingerprint data, so the Data safety answer stays "no data collected".
 
 ## F-Droid
 

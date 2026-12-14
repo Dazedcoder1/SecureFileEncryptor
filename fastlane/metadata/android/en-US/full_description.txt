@@ -4,6 +4,7 @@ Secure File Encryptor locks your files and folders with a password, on your phon
 • Encrypt files and whole folders with a password. Pick files from your phone, Downloads, Drive or any other app.
 • Decrypt .sfep files. Folders come back as folders.
 • Hide file names, or pack several items into one encrypted file.
+• Share without a password: make a key, share your public key, and people can lock files that only you can open. Unlock your key with your fingerprint or face if you like.
 • Send files and folders to another phone, a computer or someone on the website with a short code like 7-guitar-orbit. Everything sent is encrypted end to end, so the room server only passes on scrambled data.
 • Share files to the app from any other app, or open a .sfep file with it.
 
@@ -13,11 +14,11 @@ The same .sfep files open in the Windows, macOS and Linux app and on the website
 <b>Private by default</b>
 • No account, no ads, no analytics.
 • No storage permission: you choose each file through Android's own file picker.
-• The only permission is internet access, used only by rooms.
+• Internet access is used only by rooms. The fingerprint permission only lets the app ask Android to check your fingerprint or face, when you turn that on for a key; the app never sees your fingerprints.
 • Passwords are never saved. The activity list is off unless you turn it on.
 • You can block screenshots of the app in Settings.
 
 <b>How it encrypts</b>
-Argon2id turns your password into a key, and AES-256-GCM encrypts the file in small pieces, so a changed or damaged file is noticed. The app uses Bouncy Castle and Android's own crypto; none of it is written by hand. The file format is documented and the source code is public.
+Argon2id turns your password into a key, and AES-256-GCM encrypts the file in small pieces, so a changed or damaged file is noticed. Public keys use ML-KEM-768 together with X25519, so files stay safe even against a future quantum computer. Every algorithm comes from Bouncy Castle or Android's own crypto, and the one short step that joins the two key types is checked against published test vectors. The file format is documented and the source code is public.
 
 Lose the password and the file cannot be opened, by you or by anyone else. Keep your passwords somewhere safe.

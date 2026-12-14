@@ -2,7 +2,8 @@ name: Build apps
 
 # Builds downloadable apps for each OS.
 # - Publishing a GitHub release attaches the Windows, macOS and Linux downloads
-#   to it (and fills in empty release notes from CHANGELOG.md).
+#   to it (and fills in empty release notes from CHANGELOG.md), with a GitHub
+#   attestation for each and an updated SHA256SUMS (see README, "Verify your download").
 # - Running it by hand only uploads build artifacts.
 # The version comes from the release tag, which must look like v2.1.0 (see scripts/version.py).
 on:
@@ -70,6 +71,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # to sign the build attestations
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name }}
@@ -79,6 +82,10 @@ jobs:
         with:
           path: assets
           merge-multiple: true
+      - name: Record where each download was built (GitHub artifact attestation)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: assets/*
       - name: Attach downloads to the release
         run: gh release upload "$TAG" assets/* --clobber --repo "$GITHUB_REPOSITORY"
       - name: Fill in empty release notes
@@ -87,3 +94,13 @@ jobs:
           version="${TAG#v}"
           awk -v v="$version" '$0 ~ "^## "v"$" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           if [ -s notes.md ]; then gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"; fi
+
+  checksums:
+    name: SHA256SUMS for the release
+    if: github.event_name == 'release'
+    needs: attach
+    uses: ./.github/workflows/checksums.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}
+    permissions:
+      contents: write

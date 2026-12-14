@@ -1,1 +1,1 @@
-Send files and folders with a code, now also from the desktop app. Rooms wait if the other phone switches apps, and a transfer that stopped can carry on in a new room.
+Send files and folders with a code, now also from the desktop app. Rooms wait if the other phone switches apps, and a transfer that stopped can carry on in a new room. New: public keys, so people can lock files only you can open, with fingerprint or face unlock for your keys.
