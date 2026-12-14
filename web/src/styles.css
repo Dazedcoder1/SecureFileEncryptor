@@ -324,7 +324,7 @@ select {
   .item.has-actions .item-body { flex: 1 1 0; min-width: 0; }
   /* Key and contact buttons: an even grid across the whole row, up to three a line. */
   .item.has-actions .item-actions {
-    flex: 1 1 100%; display: grid; gap: 8px; padding-top: 2px;
+    flex: 1 1 100%; display: grid; gap: 8px; padding-top: 2px; align-items: stretch;
     grid-template-columns: repeat(auto-fit, minmax(max(84px, calc((100% - 16px) / 3)), 1fr));
   }
   .item.has-actions .item-actions > .btn { width: 100%; min-width: 0; padding: 9px 8px; }
