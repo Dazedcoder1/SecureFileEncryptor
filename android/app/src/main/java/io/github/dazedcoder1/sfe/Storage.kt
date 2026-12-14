@@ -10,8 +10,11 @@ import android.webkit.MimeTypeMap
 import io.github.dazedcoder1.sfe.core.DecryptSink
 import io.github.dazedcoder1.sfe.core.FolderItem
 import io.github.dazedcoder1.sfe.core.Names
+import io.github.dazedcoder1.sfe.core.rooms.SaveFolder
 import java.io.BufferedOutputStream
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -249,4 +252,78 @@ class SafSink(
         created?.let { storage.delete(it) }
         created = null
     }
+}
+
+/**
+ * The save folder as rooms see it (core/rooms/RoomSaver.kt): files in folders,
+ * kept parts of unfinished transfers, and their records.
+ */
+class SafFolder(private val storage: Storage, private val tree: Uri) : SaveFolder {
+    // Folders are looked up often and only ever made, so their documents are remembered.
+    private val dirs = HashMap<List<String>, Uri>()
+
+    private fun child(path: List<String>): Storage.Child? {
+        val parent = dir(path.dropLast(1)) ?: return null
+        return storage.findChild(tree, parent, path.last())
+    }
+
+    private fun dir(path: List<String>): Uri? {
+        if (path.isEmpty()) return storage.rootDoc(tree)
+        dirs[path]?.let { return it }
+        val c = child(path)?.takeIf { it.isDir } ?: return null
+        return storage.docUri(tree, c.docId).also { dirs[path] = it }
+    }
+
+    private fun uri(path: List<String>): Uri =
+        child(path)?.let { storage.docUri(tree, it.docId) } ?: throw FileNotFoundException("${path.last()} is missing from the save folder.")
+
+    override fun isDir(path: List<String>) = dir(path) != null
+
+    override fun size(path: List<String>) = child(path)?.takeIf { !it.isDir }?.size
+
+    override fun list(path: List<String>) = dir(path)?.let { d -> storage.children(tree, DocumentsContract.getDocumentId(d)).map { it.name } }.orEmpty()
+
+    override fun makeDir(path: List<String>) {
+        val parent = dir(path.dropLast(1)) ?: throw FileNotFoundException("The save folder changed.")
+        dirs[path] = storage.createDir(parent, path.last())
+    }
+
+    // Always as plain bytes: some storage adds an extension that matches the type to the name.
+    override fun create(path: List<String>, type: String): OutputStream {
+        val parent = dir(path.dropLast(1)) ?: throw FileNotFoundException("The save folder changed.")
+        return storage.write(storage.createFile(parent, path.last(), "application/octet-stream"))
+    }
+
+    override fun append(path: List<String>, at: Long): OutputStream {
+        val pfd = storage.resolver.openFileDescriptor(uri(path), "rw") ?: throw FileNotFoundException("Could not open the unfinished file.")
+        val out = FileOutputStream(pfd.fileDescriptor)
+        out.channel.truncate(at)
+        out.channel.position(at)
+        return BufferedOutputStream(object : FilterOutputStream(out) {
+            override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+            override fun close() {
+                try {
+                    out.close()
+                } finally {
+                    pfd.close()
+                }
+            }
+        }, 256 * 1024)
+    }
+
+    override fun read(path: List<String>): InputStream = storage.open(uri(path))
+
+    override fun rename(path: List<String>, name: String) {
+        DocumentsContract.renameDocument(storage.resolver, uri(path), name) ?: throw FileNotFoundException("Could not name ${path.last()} $name.")
+    }
+
+    override fun delete(path: List<String>) {
+        child(path)?.let { storage.delete(storage.docUri(tree, it.docId)) }
+        dirs.keys.removeAll { it.size >= path.size && it.subList(0, path.size) == path }
+    }
+
+    override fun result(path: List<String>): Any = uri(path)
+
+    // Phone storage can write into a kept part again; other providers may only write new files.
+    override val canContinue: Boolean get() = tree.authority == "com.android.externalstorage.documents"
 }

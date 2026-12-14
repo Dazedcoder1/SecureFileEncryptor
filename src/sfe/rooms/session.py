@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import hashlib
 import json
 import queue
 import threading
@@ -27,16 +28,18 @@ from typing import Any, BinaryIO, Protocol
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from sfe.core.paths import safe_filename
+from sfe.core.paths import safe_filename, safe_folders
 from sfe.rooms import spake2
 from sfe.rooms.code import make_code, nameplate_for, parse_code
 from sfe.rooms.relay import Connector, RelaySocket, websocket_connector
 
-PROTOCOL = 1
+PROTOCOL = 1  # "v" in hello; never changes
+PROTOCOL_MAX = 2  # "max" in hello: protocol 2 adds folders and continuing (docs/ROOMS.md)
 CHUNK = 64 * 1024
 WINDOW = 4 * 1024 * 1024  # unacknowledged bytes in flight
 ACK_EVERY = 1024 * 1024
 MAX_FILES = 1000
+MAX_FILES_2 = 10_000
 FRAME_PAKE = 0x50  # P
 FRAME_CONFIRM = 0x43  # C
 FRAME_SEALED = 0x45  # E
@@ -108,6 +111,8 @@ class IncomingFile:
     name: str
     size: int
     type: str = ""
+    folders: tuple[str, ...] = ()  # cleaned, from the sender's "path" (protocol 2)
+    mtime: int | None = None
 
 
 @dataclass(frozen=True)
@@ -140,14 +145,87 @@ class Outgoing:
     size: int
     open: Callable[[], BinaryIO]
     type: str = ""
+    folders: tuple[str, ...] = ()  # the folders it sits in, top first (protocol 2)
+    mtime: int | None = None  # when it last changed, whole seconds; lets the receiver continue
+
+
+class FileChangedError(Exception):
+    """A continued file doesn't match what arrived last time."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"{name} changed since last time. Send it again.")
+        self.name = name
 
 
 class Sink(Protocol):
     """Where a received file goes. Called on the session thread."""
 
     def write(self, data: bytes) -> None: ...
-    def close(self) -> Any: ...
+
+    def close(self, sha256: str | None) -> Any:
+        """The last byte arrived. ``sha256`` (protocol 2) is the whole file's; raise FileChangedError if
+        it doesn't match."""
+
     def abort(self) -> None: ...
+
+
+class Saver(Protocol):
+    """Where received files go. Called on the session thread."""
+
+    def plan(self, offer: Offer) -> dict[int, int]:
+        """An offer was accepted. Bytes already here for each file, to continue from (protocol 2)."""
+
+    def open(self, offer_id: int, index: int, meta: IncomingFile, at: int) -> Sink:
+        """File ``index`` starts, its data from byte ``at``."""
+
+    def done(self, offer_id: int) -> None:
+        """Every file arrived."""
+
+    def stop(self, offer_id: int, keep: bool) -> None:
+        """The transfer stopped part way; the open sink, if any, was already aborted or kept.
+        ``keep``: the room closed during a protocol 2 transfer, so keep what arrived to continue later."""
+
+
+class _Hashed:
+    """Wraps a sink from a plain factory: checks the whole-file hash itself."""
+
+    def __init__(self, sink: Any) -> None:
+        self.sink = sink
+        self.h = hashlib.sha256()
+
+    def write(self, data: bytes) -> None:
+        self.sink.write(data)
+        self.h.update(data)
+
+    def close(self, sha256: str | None) -> Any:
+        if sha256 is not None and self.h.hexdigest() != sha256:
+            self.sink.abort()
+            raise FileChangedError(getattr(self.sink, "name", "A file"))
+        return self.sink.close()
+
+    def abort(self) -> None:
+        self.sink.abort()
+
+
+class _FactorySaver:
+    """A Saver from a function that makes a sink for each file. It never continues."""
+
+    def __init__(self, factory: Callable[[IncomingFile], Any]) -> None:
+        self.factory = factory
+
+    def plan(self, offer: Offer) -> dict[int, int]:
+        return {}
+
+    def open(self, offer_id: int, index: int, meta: IncomingFile, at: int) -> Sink:
+        if at:
+            raise OSError("Nothing kept to continue from")
+        return _Hashed(self.factory(meta))
+
+    def done(self, offer_id: int) -> None:
+        pass
+
+    def stop(self, offer_id: int, keep: bool) -> None:
+        pass
 
 
 class Listener:
@@ -162,6 +240,8 @@ class Listener:
     def on_cancelled(self, incoming: bool, offer_id: int) -> None: ...
     def on_save_failed(self, offer_id: int, message: str) -> None: ...
     def on_away(self, away: Away | None) -> None: ...
+    def on_changed(self, incoming: bool, offer_id: int, names: list[str]) -> None:
+        """Continued files that changed since last time, so didn't arrive (protocol 2)."""
 
 
 class _SaveFailedError(Exception):
@@ -206,6 +286,8 @@ class _OutJob:
         self.total = total
         self.reply = _Future()
         self.received = _Future()
+        self.starts: Any = None  # "from" in the accept
+        self.changed: list[int] = []
         self.sent = 0
         self.acked = 0
         self.cancelled = False
@@ -224,6 +306,8 @@ class _InJob:
         self.accepted = False
         self.index = -1
         self.sink: Sink | None = None
+        self.starts: dict[int, int] = {}
+        self.changed: list[int] = []
         self.file_bytes = 0
         self.received = 0
         self.last_ack = 0
@@ -235,6 +319,10 @@ def _counter(n: int) -> bytes:
 
 def _nonce(n: int) -> bytes:
     return b"\0\0\0\0" + n.to_bytes(8, "big")
+
+
+def _is_sha256(v: Any) -> bool:
+    return isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
 
 
 def _as_int(v: Any) -> int | None:
@@ -252,7 +340,7 @@ class RoomSession:
         self,
         relay_url: str,
         listener: Listener,
-        sinks: Callable[[IncomingFile], Sink],
+        saver: Saver | Callable[[IncomingFile], Any],
         connector: Connector = websocket_connector,
         app: str = "desktop",
         connect_timeout: float = CONNECT_TIMEOUT,
@@ -262,7 +350,10 @@ class RoomSession:
             base = "ws" + base[4:]
         self._base = base
         self._listener = listener
-        self._sinks = sinks
+        # A plain function that makes a sink for each file still works; it never continues a transfer.
+        self._saver: Saver = saver if hasattr(saver, "plan") else _FactorySaver(saver)  # type: ignore[assignment]
+        self._proto = 1
+        self._max = PROTOCOL_MAX  # tests set 1 to act like an older app
         self._connector = connector
         self._app = app
         self._connect_timeout = connect_timeout
@@ -720,7 +811,9 @@ class RoomSession:
             if self._exchange_timer:
                 self._exchange_timer.cancel()
             self._pake = None
-            self._send_json(t="hello", v=PROTOCOL, app=self._app, rtc=False, resume=self._token is not None)
+            self._send_json(
+                t="hello", v=PROTOCOL, max=self._max, app=self._app, rtc=False, resume=self._token is not None
+            )
         elif kind == FRAME_RESUME:
             self._on_resume_frame(frame)
         elif kind in (FRAME_SEALED, FRAME_RESENT):
@@ -776,6 +869,8 @@ class RoomSession:
                 self._fail("protocol")
                 return
             self._got_hello = True
+            peer_max = _as_int(m.get("max")) or 1
+            self._proto = 2 if peer_max >= 2 and self._max >= 2 else 1
             self.peer_app = m.get("app") if isinstance(m.get("app"), str) else None
             self._peer_resume = m.get("resume") is True
             if not self._peer_resume:
@@ -790,9 +885,14 @@ class RoomSession:
             self._on_offer(m)
         elif t in ("accept", "decline"):
             if out:
+                if t == "accept":
+                    out.starts = m.get("from")
                 out.reply.set(t)
         elif t == "received":
             if out:
+                changed = m.get("changed")
+                if self._proto >= 2 and isinstance(changed, list):
+                    out.changed = [i for i in (_as_int(c) for c in changed) if i is not None]
                 out.received.set(True)
         elif t == "ack":
             if out:
@@ -800,9 +900,10 @@ class RoomSession:
                     out.acked = max(out.acked, _as_int(m.get("bytes")) or 0)
                     out.cond.notify_all()
         elif t == "file":
-            self._on_file_start(offer_id, _as_int(m.get("i")))
+            at = _as_int(m.get("at")) if "at" in m else 0
+            self._on_file_start(offer_id, _as_int(m.get("i")), at)
         elif t == "file-end":
-            self._on_file_end(offer_id, _as_int(m.get("i")), _as_int(m.get("size")))
+            self._on_file_end(offer_id, _as_int(m.get("i")), _as_int(m.get("size")), m.get("sha256"))
         elif t == "offer-end":
             self._on_offer_end(offer_id)
         elif t == "cancel":
@@ -812,15 +913,25 @@ class RoomSession:
 
     # ------------------------------------------------------------ sending
 
+    @property
+    def protocol(self) -> int:
+        """1, or 2 when both devices can send folders and continue a transfer."""
+        return self._proto
+
     def send(self, files: list[Outgoing], progress: Callable[[Progress], None] | None = None) -> SendResult:
         """Offer files to the other device and send them if it accepts.
 
-        Blocks until the transfer ends. Raises OSError if a file can't be read.
+        Blocks until the transfer ends. Raises OSError if a file can't be read,
+        ValueError if these files can't be sent to this device.
         """
         if self.state != State.CONNECTED:
             raise RuntimeError("Not connected")
-        if not 1 <= len(files) <= MAX_FILES:
-            raise ValueError(f"Send between 1 and {MAX_FILES} files at a time.")
+        proto = self._proto
+        limit = MAX_FILES_2 if proto >= 2 else MAX_FILES
+        if not 1 <= len(files) <= limit:
+            raise ValueError(f"Send between 1 and {limit:,} files at a time.")
+        if proto < 2 and any(f.folders for f in files):
+            raise ValueError("The other device needs an update to receive folders. Send the files on their own.")
         total = sum(f.size for f in files)
         with self._jobs_lock:
             if self._outgoing is not None:
@@ -834,16 +945,51 @@ class RoomSession:
             if progress:
                 progress(p)
 
+        def changed() -> OSError:
+            return OSError(f"{f.name} changed while it was being sent.")
+
         try:
-            listing = [{"name": f.name, "size": f.size, "type": f.type} for f in files]
+            listing = []
+            for f in files:
+                entry: dict[str, Any] = {"name": f.name, "size": f.size, "type": f.type}
+                if proto >= 2:
+                    if f.folders:
+                        entry["path"] = "/".join(f.folders)
+                    if f.mtime is not None:
+                        entry["mtime"] = f.mtime
+                listing.append(entry)
             self._send_json(t="offer", id=job.id, files=listing)
             reply = job.reply.get()
             if reply != "accept":
                 return SendResult.DECLINED if reply == "decline" else SendResult.CANCELLED
+            starts = self._starts(job.starts, files) if proto >= 2 else {}
+            if starts is None:
+                # The other device asked to continue from past the end of a file: not something to go along with.
+                job.cancelled = True
+                self._send_json(t="cancel", id=job.id)
+                return SendResult.CANCELLED
             for i, f in enumerate(files):
-                self._send_json(t="file", id=job.id, i=i)
-                file_sent = 0
+                at = starts.get(i, 0)
+                h = hashlib.sha256() if proto >= 2 else None
                 with f.open() as stream:
+                    # The part the other device has already: read it only for the whole file's hash.
+                    skipped = 0
+                    while skipped < at:
+                        if job.cancelled or self.state != State.CONNECTED:
+                            return SendResult.CANCELLED
+                        chunk = stream.read(min(1024 * 1024, at - skipped))
+                        if not chunk:
+                            raise changed()
+                        assert h is not None
+                        h.update(chunk)
+                        skipped += len(chunk)
+                    if at:
+                        self._send_json(t="file", id=job.id, i=i, at=at)
+                        job.sent += at
+                        report(Progress(False, job.id, job.sent, total))
+                    else:
+                        self._send_json(t="file", id=job.id, i=i)
+                    file_sent = at
                     while True:
                         if job.cancelled or self.state != State.CONNECTED:
                             return SendResult.CANCELLED
@@ -851,23 +997,31 @@ class RoomSession:
                         if not chunk:
                             break
                         if file_sent + len(chunk) > f.size:
-                            raise OSError(f"{f.name} changed while it was being sent.")
+                            raise changed()
                         with job.cond:
                             while job.sent - job.acked > WINDOW and not job.cancelled and self.state == State.CONNECTED:
                                 job.cond.wait(1.0)
                         if not self._seal(MSG_DATA, chunk):
                             return SendResult.CANCELLED
+                        if h is not None:
+                            h.update(chunk)
                         file_sent += len(chunk)
                         job.sent += len(chunk)
                         report(Progress(False, job.id, job.sent, total))
                 if file_sent != f.size:
-                    raise OSError(f"{f.name} changed while it was being sent.")
-                self._send_json(t="file-end", id=job.id, i=i, size=f.size)
+                    raise changed()
+                if h is not None:
+                    self._send_json(t="file-end", id=job.id, i=i, size=f.size, sha256=h.hexdigest())
+                else:
+                    self._send_json(t="file-end", id=job.id, i=i, size=f.size)
             self._send_json(t="offer-end", id=job.id)
             # Once the other side says "received", the files are there, even if it leaves the room right after.
             if not job.received.get():
                 return SendResult.CANCELLED
             report(Progress(False, job.id, total, total, finished=True))
+            names = [files[i].name for i in sorted(set(job.changed)) if 0 <= i < len(files)]
+            if names:
+                self._listener.on_changed(False, job.id, names)
             return SendResult.SENT
         except OSError:
             job.cancelled = True
@@ -877,6 +1031,23 @@ class RoomSession:
             with self._jobs_lock:
                 if self._outgoing is job:
                     self._outgoing = None
+
+    @staticmethod
+    def _starts(raw: Any, files: list[Outgoing]) -> dict[int, int] | None:
+        """The bytes of each file the receiver has already ("from"), or None if that makes no sense."""
+        if raw is None:
+            return {}
+        if not isinstance(raw, list):
+            return None
+        starts: dict[int, int] = {}
+        for e in raw:
+            i = _as_int(e.get("i")) if isinstance(e, dict) else None
+            n = _as_int(e.get("bytes")) if isinstance(e, dict) else None
+            if i is None or n is None or not 0 <= i < len(files) or not 0 <= n <= files[i].size or i in starts:
+                return None
+            if n:
+                starts[i] = n
+        return starts
 
     def cancel(self, offer_id: int) -> None:
         """Stop the transfer with this id, in either direction."""
@@ -906,17 +1077,27 @@ class RoomSession:
     def _on_offer(self, m: dict) -> None:
         self._discarding = None
         offer_id = _as_int(m.get("id"))
+        two = self._proto >= 2
         raw = m.get("files") if isinstance(m.get("files"), list) else []
-        raw = raw[:MAX_FILES]
         files = []
-        for o in raw:
+        for o in raw[: (MAX_FILES_2 if two else MAX_FILES)]:
             if not isinstance(o, dict) or not isinstance(o.get("name"), str):
                 continue
             size = _as_int(o.get("size"))
             if size is None or size < 0:
                 continue
             kind = o.get("type") if isinstance(o.get("type"), str) else ""
-            files.append(IncomingFile(safe_filename(o["name"], "file"), size, kind[:100]))
+            folders: tuple[str, ...] = ()
+            mtime = None
+            if two:
+                path = o.get("path")
+                if path is not None:
+                    parts = safe_folders(path) if isinstance(path, str) else None
+                    if parts is None:
+                        continue
+                    folders = tuple(parts)
+                mtime = _as_int(o.get("mtime"))
+            files.append(IncomingFile(safe_filename(o["name"], "file"), size, kind[:100], folders, mtime))
         if offer_id is None or not files or len(files) != len(raw) or self._incoming is not None:
             self._send_json(t="decline", id=offer_id, why="busy" if self._incoming else "invalid")
             return
@@ -929,7 +1110,19 @@ class RoomSession:
             job = self._incoming
             if job and job.id == offer_id and not job.accepted:
                 job.accepted = True
-                self._send_json(t="accept", id=offer_id)
+                try:
+                    have = self._saver.plan(Offer(offer_id, job.files, job.total))
+                except Exception as e:
+                    raise _SaveFailedError(job.id, e) from e
+                if self._proto >= 2:
+                    job.starts = {
+                        i: n for i, n in (have or {}).items() if 0 <= i < len(job.files) and 0 < n <= job.files[i].size
+                    }
+                if job.starts:
+                    starts = [{"i": i, "bytes": n} for i, n in sorted(job.starts.items())]
+                    self._send_json(t="accept", id=offer_id, **{"from": starts})
+                else:
+                    self._send_json(t="accept", id=offer_id)
                 self._listener.on_progress(Progress(True, offer_id, 0, job.total))
 
         self._post(run)
@@ -942,19 +1135,28 @@ class RoomSession:
 
         self._post(run)
 
-    def _on_file_start(self, offer_id: int | None, i: int | None) -> None:
+    def _on_file_start(self, offer_id: int | None, i: int | None, at: int | None) -> None:
         if offer_id is not None and offer_id == self._discarding:
             return
         job = self._incoming
         if job is None or not job.accepted or job.id != offer_id or i != job.index + 1 or i >= len(job.files):
             self._fail("protocol")
             return
+        if at != job.starts.get(i, 0):
+            self._fail("protocol")
+            return
         job.index = i
-        job.file_bytes = 0
+        job.file_bytes = at
         try:
-            job.sink = self._sinks(job.files[i])
+            job.sink = self._saver.open(job.id, i, job.files[i], at)
         except Exception as e:
             raise _SaveFailedError(job.id, e) from e
+        if at:
+            # Skipped bytes count as received; say so now, or the sender waits for its window.
+            job.received += at
+            job.last_ack = job.received
+            self._send_json(t="ack", id=job.id, bytes=job.received)
+            self._listener.on_progress(Progress(True, job.id, job.received, job.total))
 
     def _save_failed(self, e: _SaveFailedError) -> None:
         """Saving went wrong on this device: stop the transfer, keep the room."""
@@ -985,7 +1187,7 @@ class RoomSession:
             self._send_json(t="ack", id=job.id, bytes=job.received)
         self._listener.on_progress(Progress(True, job.id, job.received, job.total))
 
-    def _on_file_end(self, offer_id: int | None, i: int | None, size: int | None) -> None:
+    def _on_file_end(self, offer_id: int | None, i: int | None, size: int | None, sha256: Any) -> None:
         if offer_id is not None and offer_id == self._discarding:
             return
         job = self._incoming
@@ -996,13 +1198,21 @@ class RoomSession:
         if job.file_bytes != meta.size or size != meta.size:
             self._fail("protocol")
             return
+        if self._proto >= 2 and not _is_sha256(sha256):
+            self._fail("protocol")
+            return
+        sink, job.sink = job.sink, None
         try:
-            result = job.sink.close()
+            result = sink.close(sha256 if self._proto >= 2 else None)
+        except FileChangedError:
+            job.changed.append(job.index)
+            result = None
         except Exception as e:
+            job.sink = sink
             raise _SaveFailedError(job.id, e) from e
-        job.sink = None
         self._send_json(t="ack", id=job.id, bytes=job.received)
-        self._listener.on_file(ReceivedFile(job.id, job.index, meta, result))
+        if result is not None or job.index not in job.changed:
+            self._listener.on_file(ReceivedFile(job.id, job.index, meta, result))
 
     def _on_offer_end(self, offer_id: int | None) -> None:
         if offer_id is not None and offer_id == self._discarding:
@@ -1012,8 +1222,15 @@ class RoomSession:
             self._fail("protocol")
             return
         self._incoming = None
-        self._send_json(t="received", id=offer_id)
+        with contextlib.suppress(Exception):
+            self._saver.done(offer_id)
+        if job.changed:
+            self._send_json(t="received", id=offer_id, changed=job.changed)
+        else:
+            self._send_json(t="received", id=offer_id)
         self._listener.on_progress(Progress(True, offer_id, job.total, job.total, finished=True))
+        if job.changed:
+            self._listener.on_changed(True, offer_id, [job.files[i].name for i in job.changed])
         self._listener.on_received(offer_id)
 
     def _on_cancel(self, offer_id: int | None) -> None:
@@ -1027,15 +1244,21 @@ class RoomSession:
             self._stop_out(job)
             self._listener.on_cancelled(False, offer_id)
 
-    def _abort_incoming(self) -> None:
+    def _abort_incoming(self, keep: bool = False) -> None:
+        """Stop receiving. ``keep``: the room closed, so keep what arrived to continue later (protocol 2)."""
         job = self._incoming
         if job is None:
             return
         self._incoming = None
         self._discarding = job.id
+        keep = keep and self._proto >= 2 and job.accepted
         if job.sink:
             with contextlib.suppress(Exception):
-                job.sink.abort()
+                kept = getattr(job.sink, "keep", None) if keep else None
+                (kept or job.sink.abort)()
+        if job.accepted:
+            with contextlib.suppress(Exception):
+                self._saver.stop(job.id, keep)
 
     # ------------------------------------------------------------ closing
 
@@ -1063,12 +1286,15 @@ class RoomSession:
     def _shut(self, code: str | None) -> None:
         if self.state == State.CLOSED:
             return
+        # The room closed part way: protocol 2 keeps what arrived, so the same files can continue in a new room.
+        # Done before saying the room closed, so the app can show what's kept.
+        self.state = State.CLOSED
+        self._abort_incoming(keep=True)
         self._set_state(State.CLOSED, code)
         for t in self._timers:
             t.cancel()
         if self._keepalive:
             self._keepalive.set()
-        self._abort_incoming()
         if self._outgoing:
             self._stop_out(self._outgoing)
         if self._conn:

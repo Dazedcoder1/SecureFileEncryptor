@@ -10,7 +10,7 @@ The Android app encrypts and decrypts files and whole folders with a password or
 - **Decrypt:** add `.sfep` files; folders come back as folders. Files encrypted for you open with your key and its passphrase.
 - **Keys:** create a key pair, share your public key, back up your private key as a `.sfekey` file, import a backup from the desktop app or the website, and keep people's public keys. Open it from *Manage keys* on Encrypt or Decrypt, or from Settings.
 - **Fingerprint or face unlock (optional, Android 11 and newer):** on the Keys page, turn on *Unlock with fingerprint or face* for a key. Decrypt then shows *Use fingerprint or face*. The passphrase always works too.
-- **Rooms:** send files to another phone, or to someone on the website, with a short code. Received files go to your save folder. See [docs/ROOMS.md](../docs/ROOMS.md).
+- **Rooms:** send files and folders to another phone, a computer or someone on the website, with a short code. Received files go to your save folder, with their folders. A transfer that stopped part way continues in a new room within a day (when the save folder is on the phone's own storage). See [docs/ROOMS.md](../docs/ROOMS.md).
 - **Share to the app:** share files from another app to Secure File Encryptor, or open a `.sfep` file with it.
 - **Settings:** light or dark look, security level (Standard or High), what to do when a name already exists, activity history, blocking screenshots, and the room server.
 
@@ -24,12 +24,16 @@ The Android app encrypts and decrypts files and whole folders with a password or
 
 - `./gradlew :core:test` runs the core tests on any JDK 17+ (set `SFE_CORE_ONLY=1` to skip the app module when there is no Android SDK).
 - Cross-checks with the Python core: CI makes files with `scripts/web_interop.py make`, the Kotlin tests decrypt them, and the files the Kotlin core writes are decrypted by `scripts/web_interop.py check`.
-- Rooms: the core tests check SPAKE2 against RFC 9382 and send files through an in-memory relay; with `SFE_ROOM_RELAY` set to a running relay they also swap files with the website's room engine. On the emulator, the phone joins a room that the website's engine opened.
+- Rooms: the core tests check SPAKE2 against RFC 9382 and send files through an in-memory relay; with `SFE_ROOM_RELAY` set to a running relay they also swap files and folders with the website's room engine and continue a transfer that stopped. On the emulator, the phone joins a room that the website's engine opened.
 - On an emulator, CI installs the release APK and runs its built-in self-test, then the UI and on-device tests in `app/src/androidTest`.
 
 ## Room server
 
 Builds use the room server in the `SFE_RELAY_URL` environment variable. In CI that comes from the `SFE_RELAY_URL` repository variable, or else from the relay the *Room relay* workflow put on Cloudflare (see [relay/README.md](../relay/README.md)). Without one, the Rooms tab asks for a server address in Settings.
+
+## Version
+
+`versionName` is the repo's `VERSION` file, or the release tag on release builds (see the main README). `versionCode` follows it: MAJOR×10000 + MINOR×100 + PATCH, so 2.1.0 is 20100. Earlier APKs used the CI run number (26 at most), so every new version counts as newer.
 
 ## Signing
 

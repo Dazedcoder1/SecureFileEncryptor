@@ -15,6 +15,7 @@ Examples::
     sfe decrypt report.pdf.sfep               # asks for your key's passphrase
 
     sfe room send photo.jpg notes.txt         # prints a code for the other device
+    sfe room send Trip/                       # a whole folder
     sfe room receive --code 7-guitar-orbit    # join their room and save what they send
 """
 
@@ -412,12 +413,17 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--relay", metavar="URL", help="room relay to use (default: $SFE_RELAY_URL or the project's)")
         p.add_argument("-q", "--quiet", action="store_true", help="only print the code, results and errors")
 
-    r = rsub.add_parser("send", help="send files")
-    r.add_argument("files", nargs="+", type=Path)
+    r = rsub.add_parser("send", help="send files and folders")
+    r.add_argument("files", nargs="+", type=Path, metavar="FILE_OR_FOLDER")
     room_common(r)
     r = rsub.add_parser("receive", help="receive files")
     r.add_argument("-o", "--output", type=Path, help="folder for received files (default: Downloads)")
     r.add_argument("-y", "--yes", action="store_true", help="accept the files without asking")
+    r.add_argument(
+        "--discard-unfinished",
+        action="store_true",
+        help="delete what's kept from transfers that stopped part way, instead of continuing them",
+    )
     room_common(r)
 
     gui = sub.add_parser("gui", help="open the desktop app")
@@ -436,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.room_command == "send":
             return room_cli.send(args.files, args.code, args.relay, args.quiet)
-        return room_cli.receive(args.code, args.output, args.relay, args.yes, args.quiet)
+        return room_cli.receive(args.code, args.output, args.relay, args.yes, args.quiet, args.discard_unfinished)
     if args.command == "gui":
         from sfe.gui.app import main as gui_main
 

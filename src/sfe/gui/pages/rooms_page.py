@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from sfe.gui import widgets as w
 from sfe.rooms import relay_url
 from sfe.rooms.code import CodeError, parse_code
-from sfe.rooms.files import default_folder, outgoing, save_to
+from sfe.rooms.files import collect, default_folder, discard_unfinished, save_to, unfinished
 from sfe.rooms.relay import Connector, websocket_connector
 from sfe.rooms.session import Away, Listener, Offer, Progress, ReceivedFile, RoomSession, SendResult, State
 from sfe.storage.settings import SettingsStore
@@ -52,6 +52,7 @@ class _Bridge(QObject, Listener):
     cancelled = Signal(bool, int)
     save_failed = Signal(int, str)
     away = Signal(object)
+    changed = Signal(bool, int, list)
     sent = Signal(object, str)  # SendResult or None, error message
 
     def on_state(self, state, error, message):
@@ -81,6 +82,9 @@ class _Bridge(QObject, Listener):
     def on_away(self, away):
         self.away.emit(away)
 
+    def on_changed(self, incoming, offer_id, names):
+        self.changed.emit(incoming, offer_id, list(names))
+
 
 class RoomsPage(QWidget):
     busy_changed = Signal(bool)
@@ -93,6 +97,8 @@ class RoomsPage(QWidget):
         self._offer: Offer | None = None
         self._job_id: int | None = None
         self._saved: list[Path] = []
+        self._changed: list[str] = []
+        self._skipped = 0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(36, 30, 36, 28)
@@ -149,6 +155,17 @@ class RoomsPage(QWidget):
         join.body.addWidget(self.code_issue)
         lay.addWidget(join)
 
+        self.unfinished_card = w.Card()
+        self.unfinished_card.body.addWidget(w.label("A transfer stopped part way", "DropTitle"))
+        self.unfinished_text = w.label("", "Muted", wrap=True)
+        self.unfinished_card.body.addWidget(self.unfinished_text)
+        self.discard_btn = QPushButton("Discard")
+        self.discard_btn.setCursor(Qt.PointingHandCursor)
+        self.discard_btn.clicked.connect(self._discard_unfinished)
+        self.unfinished_card.body.addWidget(self.discard_btn, 0, Qt.AlignLeft)
+        self.unfinished_card.hide()
+        lay.addWidget(self.unfinished_card)
+
         lay.addLayout(self._folder_row())
         lay.addStretch(1)
         return page
@@ -191,6 +208,9 @@ class RoomsPage(QWidget):
         self.send_btn = w.icon_button("Send files", "upload", "Primary", role="on-accent")
         self.send_btn.clicked.connect(self.choose_files)
         actions.addWidget(self.send_btn)
+        self.send_folder_btn = w.icon_button("Send folder", "folder")
+        self.send_folder_btn.clicked.connect(self.choose_folder)
+        actions.addWidget(self.send_folder_btn)
         actions.addStretch(1)
         self.leave_btn = QPushButton("Leave room")
         self.leave_btn.setCursor(Qt.PointingHandCursor)
@@ -245,6 +265,35 @@ class RoomsPage(QWidget):
             self.folder_label.setText(text)
         if hasattr(self, "room_folder_label"):
             self.room_folder_label.setText(text)
+        self._show_unfinished()
+
+    def _show_unfinished(self) -> None:
+        if not hasattr(self, "unfinished_card"):
+            return
+        try:
+            left = unfinished(self.folder())
+        except OSError:
+            left = None
+        if not left:
+            self.unfinished_card.hide()
+            return
+        self.unfinished_text.setText(
+            f"{left.arrived} of {self._count(left.files)} arrived ({w.human_size(left.saved)} of "
+            f"{w.human_size(left.size)}). If the same files are sent again, they continue where they stopped. "
+            "What arrived is kept for 24 hours."
+        )
+        self.unfinished_card.show()
+
+    def _discard_unfinished(self) -> None:
+        answer = QMessageBox.question(
+            self, "Discard", "Delete the parts of files that arrived? Files that arrived in full stay."
+        )
+        if answer == QMessageBox.Yes:
+            try:
+                discard_unfinished(self.folder())
+            except OSError as e:
+                self.banner.show_message("error", "Couldn't discard", str(e))
+            self._show_unfinished()
 
     def _choose_folder(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "Save received files to", str(self.folder()))
@@ -268,16 +317,11 @@ class RoomsPage(QWidget):
         bridge.cancelled.connect(self._on_cancelled)
         bridge.save_failed.connect(self._on_save_failed)
         bridge.away.connect(self._on_away)
+        bridge.changed.connect(self._on_changed)
         bridge.sent.connect(self._on_sent)
         self.bridge = bridge
         self._saved = []
-        folder = self.folder()
-
-        def sink(meta):
-            folder.mkdir(parents=True, exist_ok=True)
-            return save_to(folder)(meta)
-
-        self.session = RoomSession(relay_url(), bridge, sink, connector=connector, app="desktop")
+        self.session = RoomSession(relay_url(), bridge, save_to(self.folder()), connector=connector, app="desktop")
         return self.session
 
     def start_room(self) -> None:
@@ -322,6 +366,7 @@ class RoomsPage(QWidget):
         self.stack.setCurrentIndex(0)
         self.code_input.clear()
         self.code_issue.hide()
+        self._show_unfinished()
 
     def _show_room(self, status: str, code: str, detail: str) -> None:
         self.stack.setCurrentIndex(1)
@@ -332,6 +377,7 @@ class RoomsPage(QWidget):
         self.detail.setText(detail)
         self.detail.setVisible(bool(detail))
         self.send_btn.setVisible(False)
+        self.send_folder_btn.setVisible(False)
         self.offer_card.hide()
         self.progress.hide()
         self._show_folder()
@@ -370,12 +416,16 @@ class RoomsPage(QWidget):
             self.detail.setText(f"The code matched. You're connected to {peer}. Either side can send files.")
             self.detail.show()
             self.send_btn.setVisible(True)
+            self.send_folder_btn.setVisible(True)
         elif state == State.CLOSED:
             self._job_id = None
             self.busy_changed.emit(False)
             self._show_start()
             if error:
-                self.banner.show_message("error", "The room closed", message or "")
+                kept = ""
+                if self.session and self.session.protocol >= 2 and unfinished(self.folder()):
+                    kept = " What arrived is kept: send the same files again in a new room to continue."
+                self.banner.show_message("error", "The room closed", (message or "") + kept)
 
     def _on_away(self, away: Away | None) -> None:
         if not self._mine():
@@ -392,18 +442,30 @@ class RoomsPage(QWidget):
         if names:
             self.send_paths([Path(n) for n in names])
 
+    def choose_folder(self) -> None:
+        name = QFileDialog.getExistingDirectory(self, "Send a folder")
+        if name:
+            self.send_paths([Path(name)])
+
     def send_paths(self, paths: list[Path]) -> None:
         session, bridge = self.session, self.bridge
         if not session or session.state != State.CONNECTED or self._job_id is not None:
             return
         try:
-            files = [outgoing(p) for p in paths]
+            picked = collect(paths)
         except (OSError, ValueError) as e:
             self.banner.show_message("error", "Couldn't send", str(e))
             return
+        files = picked.files
+        if not files:
+            self.banner.show_message("info", "Nothing to send", "That folder has no files in it.")
+            return
+        self._skipped = len(picked.skipped)
+        self._changed = []
         total = sum(f.size for f in files)
         self._job_id = -1
         self.send_btn.setEnabled(False)
+        self.send_folder_btn.setEnabled(False)
         self.progress.show()
         self.progress.title.setText(f"Waiting for the other device to accept {self._count(len(files))}…")
         self.progress.bar.setValue(0)
@@ -430,9 +492,13 @@ class RoomsPage(QWidget):
             return
         self._job_id = None
         self.send_btn.setEnabled(True)
+        self.send_folder_btn.setEnabled(True)
         self.progress.hide()
-        if result == SendResult.SENT:
-            self.banner.show_message("success", "Sent", "The other device has everything.")
+        skipped = f" {self._skipped} links or special files were skipped." if self._skipped else ""
+        if result == SendResult.SENT and self._changed:
+            self.banner.show_message("info", "Sent, apart from changed files", self._changed_text() + skipped)
+        elif result == SendResult.SENT:
+            self.banner.show_message("success", "Sent", "The other device has everything." + skipped)
         elif result == SendResult.DECLINED:
             self.banner.show_message("info", "Not sent", "The other device declined the files.")
         elif error:
@@ -447,7 +513,7 @@ class RoomsPage(QWidget):
         self.offer_text.setText(
             f"The other device wants to send {self._count(len(offer.files))} ({w.human_size(offer.total)})."
         )
-        names = [f"{f.name}  ·  {w.human_size(f.size)}" for f in offer.files[:8]]
+        names = [f"{'/'.join((*f.folders, f.name))}  ·  {w.human_size(f.size)}" for f in offer.files[:8]]
         if len(offer.files) > 8:
             names.append(f"and {len(offer.files) - 8} more")
         self.offer_list.setText("\n".join(names))
@@ -455,6 +521,7 @@ class RoomsPage(QWidget):
 
     def _accept(self) -> None:
         if self._offer and self.session:
+            self._changed = []
             self.session.accept(self._offer.id)
             self._job_id = self._offer.id
             self.offer_card.hide()
@@ -498,7 +565,22 @@ class RoomsPage(QWidget):
         self._offer = None
         self.progress.hide()
         n = len(self._saved)
-        self.banner.show_message("success", f"Received {self._count(n)}", f"Saved in {self.folder()}", "Show in folder")
+        if self._changed:
+            text = self._changed_text()
+            self.banner.show_message("info", f"Received {self._count(n)}", text, "Show in folder")
+        else:
+            self.banner.show_message(
+                "success", f"Received {self._count(n)}", f"Saved in {self.folder()}", "Show in folder"
+            )
+
+    def _on_changed(self, _incoming: bool, _offer_id: int, names: list) -> None:
+        if self._mine():
+            self._changed = list(names)
+
+    def _changed_text(self) -> str:
+        names = self._changed
+        shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+        return f"{shown} changed since last time. Send {'it' if len(names) == 1 else 'them'} again."
 
     def _on_cancelled(self, incoming: bool, _offer_id: int) -> None:
         if not self._mine():
