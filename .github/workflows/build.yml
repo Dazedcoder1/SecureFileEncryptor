@@ -5,6 +5,8 @@ name: Build apps
 #   to it (and fills in empty release notes from CHANGELOG.md).
 # - Running it by hand only uploads build artifacts.
 # The version comes from the release tag, which must look like v2.1.0 (see scripts/version.py).
+# Code signing (docs/SIGNING.md) runs only when its secrets are set; without them the
+# downloads are built unsigned, exactly as before.
 on:
   release:
     types: [published]
@@ -35,14 +37,163 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - run: pip install -e ".[dev]"
+
+      # Code signing: see which secrets are set. Only names are checked, never printed values.
+      - name: Which signing is set up
+        id: signing
+        shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: python scripts/signing.py check
+
+      # macOS: put the Developer ID certificate in a temporary keychain. The build below
+      # then signs every binary and the .app (packaging/sfe.spec reads SFE_MACOS_SIGN_IDENTITY).
+      - name: macOS signing keychain
+        if: runner.os == 'macOS' && steps.signing.outputs.macos == 'yes'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/sfe-signing.keychain-db"
+          kc_pass="$(uuidgen)"
+          echo "::add-mask::$kc_pass"
+          printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kc_pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kc_pass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2; exit}')
+          if [ -z "$identity" ]; then
+            echo "::error title=Code signing::MACOS_CERT_P12_BASE64 holds no Developer ID Application certificate (see docs/SIGNING.md)."
+            exit 1
+          fi
+          echo "SFE_MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
       - run: python scripts/build.py
+
+      - name: Sign the app (Windows, Microsoft Artifact Signing)
+        if: runner.os == 'Windows' && steps.signing.outputs.windows == 'azure'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files: ${{ github.workspace }}\dist\SecureFileEncryptor\SecureFileEncryptor.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign the app (Windows, SSL.com eSigner)
+        if: runner.os == 'Windows' && steps.signing.outputs.windows == 'sslcom'
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: sign
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ES_TOTP_SECRET }}
+          file_path: ${{ github.workspace }}/dist/SecureFileEncryptor/SecureFileEncryptor.exe
+          override: true
+          malware_block: false
+          environment_name: PROD
+          clean_logs: true
+
       - name: Windows installer
+        id: installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
           $v = python -c "import sfe; print(sfe.__version__)"
           iscc "/DAppVersion=$v" packaging\windows\installer.iss
+          "setup=dist\SecureFileEncryptor-Setup-$v.exe" >> $env:GITHUB_OUTPUT
+
+      - name: Sign the installer (Windows, Microsoft Artifact Signing)
+        if: runner.os == 'Windows' && steps.signing.outputs.windows == 'azure'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files: ${{ github.workspace }}\${{ steps.installer.outputs.setup }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign the installer (Windows, SSL.com eSigner)
+        if: runner.os == 'Windows' && steps.signing.outputs.windows == 'sslcom'
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: sign
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          credential_id: ${{ secrets.ES_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.ES_TOTP_SECRET }}
+          file_path: ${{ github.workspace }}/${{ steps.installer.outputs.setup }}
+          override: true
+          malware_block: false
+          environment_name: PROD
+          clean_logs: true
+
+      - name: Check the Windows signatures
+        if: runner.os == 'Windows' && steps.signing.outputs.windows != 'none'
+        shell: pwsh
+        run: |
+          foreach ($f in @("dist\SecureFileEncryptor\SecureFileEncryptor.exe", "${{ steps.installer.outputs.setup }}")) {
+            $sig = Get-AuthenticodeSignature $f
+            Write-Host "$f : $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') { Write-Host "::error title=Code signing::$f is not validly signed."; exit 1 }
+          }
+
+      - name: Check the macOS signature
+        if: runner.os == 'macOS' && steps.signing.outputs.macos == 'yes'
+        run: codesign --verify --deep --strict --verbose=2 "dist/Secure File Encryptor Pro.app"
+      - name: Notarize the macOS app
+        if: runner.os == 'macOS' && steps.signing.outputs.notarize == 'yes'
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          app="dist/Secure File Encryptor Pro.app"
+          key="$RUNNER_TEMP/notary.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          auth=(--key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" "${auth[@]}" --wait --timeout 1h \
+            --output-format json > "$RUNNER_TEMP/notary.json" || true
+          read -r id status < <(python -c "import json,sys; r=json.load(open(sys.argv[1])); print(r.get('id','-'), r.get('status','-'))" "$RUNNER_TEMP/notary.json")
+          echo "Notarization $id: $status"
+          if [ "$status" != "Accepted" ]; then
+            [ "$id" != "-" ] && xcrun notarytool log "$id" "${auth[@]}" || true
+            rm -f "$key"
+            echo "::error title=Notarization::Apple did not accept the app (status: $status)."
+            exit 1
+          fi
+          rm -f "$key"
+          xcrun stapler staple "$app"
+          spctl --assess --type execute --verbose=2 "$app"
       - name: Archive
         shell: bash
         run: |
@@ -52,6 +203,11 @@ jobs:
             Linux) tar czf SecureFileEncryptor-Linux.tar.gz SecureFileEncryptor ;;
             Windows) 7z a SecureFileEncryptor-Windows-portable.zip SecureFileEncryptor > /dev/null ;;
           esac
+      - name: Remove the signing keychain
+        if: always() && runner.os == 'macOS' && steps.signing.outputs.macos == 'yes'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/sfe-signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@v4
         with:
           name: SecureFileEncryptor-${{ runner.os }}

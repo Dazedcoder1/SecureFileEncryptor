@@ -10,6 +10,7 @@
 
 ### Changed
 
+- The Windows and macOS downloads can now be signed, and the macOS app notarized by Apple, once the signing secrets are set up (see `docs/SIGNING.md`). Until then they are built unsigned, as before.
 - The desktop app, the website and the Android app now share one version number, taken from the release tag (like `v2.1.0`). Each app shows it in Settings or About. The Android app said 2.0.0 before.
 - The Android app's version code now follows the version (20100 for 2.1.0) instead of the build number, so an update always counts as newer.
 
