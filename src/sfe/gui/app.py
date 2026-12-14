@@ -12,7 +12,7 @@ from PySide6.QtCore import QEvent, QObject, QThread
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from sfe import APP_ID, APP_NAME, ORGANIZATION, __version__
+from sfe import APP_ID, APP_NAME, ORGANIZATION, __version__, i18n
 from sfe.gui import icons, theme
 from sfe.storage.settings import SettingsStore, app_data_dir
 
@@ -33,7 +33,7 @@ def _excepthook(exc_type, exc, tb) -> None:
     logger.critical("Unhandled error:\n%s", "".join(traceback.format_exception(exc_type, exc, tb)))
     app = QApplication.instance()
     if app is not None and QThread.currentThread() is app.thread():
-        QMessageBox.critical(None, APP_NAME, "Something went wrong. Details were saved in the app log.")
+        QMessageBox.critical(None, APP_NAME, i18n.tr("Something went wrong. Details were saved in the app log."))
 
 
 def _pick_font(app: QApplication) -> None:
@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     settings = SettingsStore(data_dir)
+    i18n.install(app, settings.settings.language)
     theme.hub.set(app, theme.resolve(settings.settings.theme))
     window = build_window(settings, data_dir)
 

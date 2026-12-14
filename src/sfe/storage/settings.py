@@ -21,6 +21,7 @@ SECURITY_LEVELS = ("standard", "high")
 LOCK_PASSWORD = "password"
 LOCK_PUBLIC_KEY = "public-key"
 LOCK_MODES = (LOCK_PASSWORD, LOCK_PUBLIC_KEY)
+LANGUAGE_SETTINGS = ("en", "hi", "system")
 
 
 def app_data_dir() -> Path:
@@ -46,6 +47,7 @@ def app_data_dir() -> Path:
 @dataclass
 class Settings:
     theme: str = "system"
+    language: str = "en"  # "en", "hi" or "system"; English unless the user picks another
     security_level: str = "standard"
     output_dir: str = ""  # "" = save next to the original
     overwrite: bool = False  # False = keep both ("name (1).ext")
@@ -63,6 +65,8 @@ class Settings:
         s = self
         if s.theme not in THEMES:
             s = replace(s, theme="system")
+        if s.language not in LANGUAGE_SETTINGS:
+            s = replace(s, language="en")
         if s.security_level not in SECURITY_LEVELS:
             s = replace(s, security_level="standard")
         if s.lock_with not in LOCK_MODES:
