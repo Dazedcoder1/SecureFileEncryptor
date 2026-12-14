@@ -305,3 +305,15 @@ select {
 @media (hover: none) {
   .drop-title .desktop-only { display: none; }
 }
+
+/* QR codes and the scanner. Codes are always black on white so cameras read them in dark mode too. */
+.qr { display: block; margin: 0 auto 10px; width: 220px; height: 220px; border-radius: 10px; background: #fff; image-rendering: pixelated; }
+.sheet {
+  border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; width: min(92vw, 420px);
+  background: var(--surface); color: var(--text);
+}
+.sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
+.sheet h2 { margin: 0 0 12px; font-size: 17px; }
+.sheet .fp { text-align: center; font-size: 14px; margin-bottom: 8px; }
+.sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.scan-video { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000; }

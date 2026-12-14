@@ -3,6 +3,8 @@ import { downloadZip } from 'client-zip';
 import { hydrateIcons, icon } from '../icons.js';
 import { RoomSession } from './session.js';
 import { completions, normalizeCode, parseCode } from './code.js';
+import { drawQr, roomLink } from '../qr.js';
+import { canScan, scan } from '../scan.js';
 
 export const RELAY_URL = (import.meta.env?.VITE_SFE_RELAY_URL || '').trim();
 const ICE_SERVERS = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -25,6 +27,9 @@ let lastPaint = 0;
 export function roomsActive() {
   return !!session && session.state !== 'closed' && session.state !== 'idle';
 }
+
+/** This page's address, so links and QR codes from a copy hosted elsewhere point back to it. */
+const siteAddress = () => `${location.origin}${location.pathname}`;
 
 /** Called when the Rooms page is shown; code comes from a shared link. */
 export function showRooms(code) {
@@ -347,7 +352,10 @@ function render() {
   $('room-start').hidden = off || (state !== 'idle' && state !== 'closed');
   $('room-wait').hidden = off || state !== 'waiting';
   $('room-live').hidden = off || !(live || (state === 'closed' && transfers.length));
-  if (state === 'waiting') $('room-code').textContent = session.code;
+  if (state === 'waiting' && $('room-code').textContent !== session.code) {
+    $('room-code').textContent = session.code;
+    drawQr($('room-qr'), roomLink(session.code, siteAddress()));
+  }
 
   const connected = state === 'connected';
   $('room-dot').classList.toggle('on', connected && !session.away);
@@ -528,6 +536,13 @@ export function initRooms(helpers) {
 
   $('room-host').addEventListener('click', startRoom);
   $('room-join-form').addEventListener('submit', joinRoom);
+  $('room-scan').hidden = !canScan();
+  $('room-scan').addEventListener('click', async () => {
+    const found = await scan('room', 'Scan a room code');
+    if (!found) return;
+    $('room-code-input').value = found.value;
+    $('room-join-form').requestSubmit();
+  });
   const input = $('room-code-input');
   input.addEventListener('input', () => {
     $('room-code-issue').hidden = true;
@@ -540,9 +555,7 @@ export function initRooms(helpers) {
   $('room-leave').addEventListener('click', leave);
   $('room-banner-close').addEventListener('click', () => banner(''));
   $('room-copy-code').addEventListener('click', (e) => copy(session?.code ?? '', e.currentTarget));
-  $('room-copy-link').addEventListener('click', (e) =>
-    copy(`${location.origin}${location.pathname}#room=${session?.code ?? ''}`, e.currentTarget),
-  );
+  $('room-copy-link').addEventListener('click', (e) => copy(roomLink(session?.code ?? '', siteAddress()), e.currentTarget));
   $('room-accept').addEventListener('click', acceptOffer);
   $('room-decline').addEventListener('click', declineOffer);
   $('room-send').addEventListener('click', send);
