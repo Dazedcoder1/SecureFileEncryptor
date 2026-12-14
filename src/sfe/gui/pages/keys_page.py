@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
@@ -222,9 +223,14 @@ class AddContactDialog(QDialog):
                 self.status.setText(str(exc))
             else:
                 self.status.setObjectName("Success")
+                note = (
+                    ""
+                    if self.public.can_sign
+                    else " This older key can't show who signed a file; ask them for their key from the latest app."
+                )
                 self.status.setText(
                     f"Valid key. Fingerprint: {self.public.fingerprint}. "
-                    "Ask the person to read theirs to you to be sure it really is their key."
+                    "Ask the person to read theirs to you to be sure it really is their key." + note
                 )
                 if not self._name_edited and self.public.name:
                     self.name.setText(self.public.name)
@@ -324,8 +330,10 @@ class KeysPage(QScrollArea):
         for key in mine:
             created = dt.datetime.fromtimestamp(key.info.created).strftime("%d %b %Y") if key.info.created else ""
             row = KeyRow(key.name, key.fingerprint, f"Created {created}" if created else "", "key")
-            row.add_button("Copy public key", "copy", lambda _=False, k=key: self._copy(k.public))
-            row.add_button("Save public key to share…", "upload", lambda _=False, k=key: self._save_public(k.public))
+            row.add_button("Copy public key", "copy", lambda _=False, k=key: self._copy(self._full_public(k)))
+            row.add_button(
+                "Save public key to share…", "upload", lambda _=False, k=key: self._save_public(self._full_public(k))
+            )
             row.add_button("Back up private key…", "download", lambda _=False, k=key: self._backup(k))
             row.add_button("Delete key", "trash", lambda _=False, k=key: self._delete_mine(k), danger=True)
             self.mine_box.addWidget(row)
@@ -365,13 +373,42 @@ class KeysPage(QScrollArea):
             "Share your public key with the copy or save button. Back up the private key somewhere safe.",
         )
 
-    def _copy(self, public: keys.PublicKey) -> None:
+    def _full_public(self, key: MyKey) -> keys.PublicKey | None:
+        """Your public key with its signing key. A key imported from a backup needs its passphrase once for that."""
+        if key.public.can_sign:
+            return key.public
+        phrase, ok = QInputDialog.getText(
+            self,
+            APP_NAME,
+            f"Enter the passphrase of “{key.name}” once, so your shared key includes its signing key.",
+            QLineEdit.Password,
+        )
+        if not ok or not phrase:
+            return None
+        try:
+            key.unlock(passwords.to_bytes(phrase))
+        except (CryptoError, OSError) as exc:
+            self.banner.show_message("error", "Couldn't unlock the key", jobs.friendly_error(exc))
+            return None
+        self._changed()
+        found = self.keyring.find_mine(key.id)
+        return found.public if found is not None else None
+
+    def add_contact_from(self, text: str) -> None:
+        """Open the add-contact dialog with a key's text filled in (for example a file's signer)."""
+        self._add_contact(text)
+
+    def _copy(self, public: keys.PublicKey | None) -> None:
+        if public is None:
+            return
         QGuiApplication.clipboard().setText(public.to_text())
         self.banner.show_message(
             "success", "Public key copied", f"Paste it into an email or chat. Fingerprint: {public.fingerprint}"
         )
 
-    def _save_public(self, public: keys.PublicKey) -> None:
+    def _save_public(self, public: keys.PublicKey | None) -> None:
+        if public is None:
+            return
         default = f"{_safe_file_stem(public.name)}{keys.PUBLIC_EXTENSION}"
         path, _ = QFileDialog.getSaveFileName(self, "Save public key", default, "Public keys (*.sfepub)")
         if not path:
@@ -425,6 +462,14 @@ class KeysPage(QScrollArea):
             self.banner.show_message("error", "Couldn't add the contact", jobs.friendly_error(exc))
             return
         self._changed()
+        if contact.upgraded:
+            self.banner.show_message(
+                "success",
+                f"Updated “{contact.name}”",
+                f"Their key now shows who signed a file. Its fingerprint changed to {contact.fingerprint}: "
+                "compare it with them once more.",
+            )
+            return
         self.banner.show_message(
             "success", f"Added “{contact.name}”", "You can now encrypt files for them on the Encrypt page."
         )

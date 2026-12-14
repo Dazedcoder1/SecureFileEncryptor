@@ -51,6 +51,7 @@ class Settings:
     overwrite: bool = False  # False = keep both ("name (1).ext")
     hide_names: bool = False
     lock_with: str = LOCK_PASSWORD  # last choice on the Encrypt page
+    sign_with: str = ""  # id of the key to sign with on the Encrypt page; "" = don't sign
     keep_history: bool = False  # privacy first: off until the user turns it on
     history_limit: int = 200
     window_geometry: str = ""
