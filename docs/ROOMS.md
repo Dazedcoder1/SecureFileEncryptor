@@ -238,9 +238,18 @@ A Cloudflare Worker with one Durable Object per room number
 - `GET /v1/rooms/{number}?role=host|guest` upgrades to a WebSocket.
 - A host opens an unused number; a guest joins a number with a host and no
   guest so far. Errors come back as `{"t":"error","code":…}` with `taken`,
-  `no-room`, `full` or `bad-request`. A newer relay may add a `why` with a more exact
+  `no-room`, `full` or `bad-request` (`why` `too-many`: see below). A newer relay may add a `why` with a more exact
   reason, for example `{"t":"error","code":"no-room","why":"host-away"}`; apps
   that don't know the `why` use the `code`.
+- Each network address (an IPv4 address, or an IPv6 /64) may open `HOST_ATTEMPTS`
+  (30) rooms and join `JOIN_ATTEMPTS` (20) rooms per `ATTEMPT_MINUTES` (10);
+  attempts come back gradually over that time. Coming back to a room with a
+  token doesn't count. Past the limit the relay answers
+  `{"t":"error","code":"bad-request","why":"too-many","retry":<seconds>}`, which
+  apps that don't know `too-many` show as a refused request. The counts are the
+  only thing kept about an address, and they are deleted once they have run
+  down. Without a limit, a script could join every waiting room as its guest,
+  which closes it, and take one guess at each code.
 - The relay notes when it last answered each host's `ping`. If a guest arrives
   and the host has been silent for longer than `HOST_SILENT_SECONDS` (150), the
   host is most likely a phone whose page went to sleep: the relay closes the

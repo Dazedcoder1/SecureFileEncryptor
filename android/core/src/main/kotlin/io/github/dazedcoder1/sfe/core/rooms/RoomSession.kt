@@ -1053,6 +1053,7 @@ class RoomSession(
             "timeout" to "The other device stopped responding.",
             "protocol" to "The other device sent something this version does not understand.",
             "bad-request" to "The room server refused the request.",
+            "too-many" to "Too many attempts from this network. Try again later.",
             "away-too-long" to "The other device didn't come back in time, so the room closed.",
             "lost-connection" to "This device lost its connection to the room and couldn't get back in time, so the room closed.",
             "host-away" to "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
