@@ -178,6 +178,16 @@ fingerprint = first 20 hex digits of SHA-256("SFE public key fingerprint v1" || 
 
 The fingerprint is what people compare, by phone or in person, to be sure a public key really belongs to the person it claims to.
 
+### Fingerprints in QR codes
+
+To compare fingerprints without reading 20 characters aloud, the apps show a key's fingerprint as a QR code (*QR* on the desktop's and the website's Keys page and on Android) holding
+
+```
+SFE-FINGERPRINT:3F1C98A0B2D40E7A51C9
+```
+
+the prefix and the fingerprint's 20 hex digits without spaces. *Scan fingerprint* on the website and on Android reads it (the prefix in any case, spaces allowed) and says whether it matches a saved contact, one of your own keys, or the key being added. Anything else is refused. The QR code holds only the fingerprint, never the key itself: the key still comes from the person, and the scan checks it. `tests/data/qr.json` has the text and codes drawn by the desktop app, read on every platform.
+
 ## X-Wing, for reference
 
 ```

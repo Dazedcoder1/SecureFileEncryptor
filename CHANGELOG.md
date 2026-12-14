@@ -11,6 +11,7 @@
 
 ### New
 
+- **QR codes for room codes and key fingerprints.** Starting a room shows the code as a QR code (desktop, website, Android). *Scan code* on Android and the website joins by scanning it, and a phone's own camera app opens the website with the code filled in. *QR* on the Keys page shows a key's fingerprint as a QR code, and *Scan fingerprint* checks it against the keys you saved. The Android app asks for the camera only when you choose *Scan*; frames are read on the device and never kept or sent.
 - **Update notices, if you want them.** *Tell me about new versions* in Settings is off by default. When on, the desktop app, and the Android app when it was installed from the APK, ask GitHub once a day for the newest version number and show a notice with a link to the release page. Nothing about you or your files is sent, and nothing is downloaded. See SECURITY.md.
 - **Rooms send folders.** *Send folder* on the desktop, *Add folder* on the website and in the Android app, and `sfe room send FOLDER` send a whole folder, and it arrives with the same folders inside. The website saves a received folder as a `.zip`. Up to 10,000 files at a time.
 - **A transfer that stopped part way can continue.** If a room closes before everything arrived (the connection dropped, or someone left), the desktop and Android app keep what arrived for 24 hours. Send the same files again in a new room and only the rest travels. *Discard* (or `sfe room receive --discard-unfinished`) deletes what was kept.

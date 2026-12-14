@@ -10,7 +10,7 @@ The Android app encrypts and decrypts files and whole folders with a password or
 - **Decrypt:** add `.sfep` files; folders come back as folders. Files encrypted for you open with your key and its passphrase.
 - **Keys:** create a key pair, share your public key, back up your private key as a `.sfekey` file, import a backup from the desktop app or the website, and keep people's public keys. Open it from *Manage keys* on Encrypt or Decrypt, or from Settings.
 - **Fingerprint or face unlock (optional, Android 11 and newer):** on the Keys page, turn on *Unlock with fingerprint or face* for a key. Decrypt then shows *Use fingerprint or face*. The passphrase always works too.
-- **Rooms:** send files and folders to another phone, a computer or someone on the website, with a short code. Received files go to your save folder, with their folders. A transfer that stopped part way continues in a new room within a day (when the save folder is on the phone's own storage). See [docs/ROOMS.md](../docs/ROOMS.md).
+- **Rooms:** send files and folders to another phone, a computer or someone on the website, with a short code. Received files go to your save folder, with their folders. A transfer that stopped part way continues in a new room within a day (when the save folder is on the phone's own storage). The room code also shows as a QR code, and *Scan code* joins by scanning one. See [docs/ROOMS.md](../docs/ROOMS.md).
 - **Share to the app:** share files from another app to Secure File Encryptor, or open a `.sfep` file with it.
 - **Settings:** light or dark look, security level (Standard or High), what to do when a name already exists, activity history, blocking screenshots, and the room server.
 
@@ -18,7 +18,7 @@ The Android app encrypts and decrypts files and whole folders with a password or
 
 - Kotlin and Jetpack Compose (Material 3), with the desktop app's colours in light and dark.
 - `core/` is a plain Kotlin library with the file format: AES-256-GCM in the STREAM construction (`javax.crypto`), Argon2id, scrypt, HKDF and PBKDF2 from [Bouncy Castle](https://www.bouncycastle.org/). Public keys use ML-KEM-768 and X25519 from Bouncy Castle, joined as X-Wing; only the short X-Wing combiner is written in the app, and it is checked against the draft's published test vectors. Keys are kept in the app's private storage (`keys/mine` and `keys/contacts`), private keys sealed with their passphrase. Fingerprint unlock keeps a second copy of a key's secret in `keys/biometric`, sealed with AES-256-GCM under an Android Keystore key that only opens right after a strong (class 3) fingerprint or face check and that Android deletes if fingerprints or faces are added.
-- Files are reached through Android's own file picker (Storage Access Framework), so the app asks for no storage permission. Its one permission is internet access, used only by rooms to reach the room server ([OkHttp](https://square.github.io/okhttp/)).
+- Files are reached through Android's own file picker (Storage Access Framework), so the app asks for no storage permission. Internet access is used only by rooms to reach the room server ([OkHttp](https://square.github.io/okhttp/)). The camera is used only to scan QR codes, and the app asks for it the first time you choose *Scan*; frames are read on the phone by [ZXing](https://github.com/zxing/zxing) through CameraX and never kept or sent. The fingerprint permission is only for the optional fingerprint or face unlock of your keys.
 
 ## Tests
 
