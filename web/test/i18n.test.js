@@ -8,7 +8,7 @@ import { language, message, savedLanguage, saveLanguage, setLanguage, t, tn, tra
 import { estimate, MIN_LENGTH, policyIssues } from '../src/core/passwords.js';
 import { describeParams, KDF_ARGON2ID } from '../src/core/format.js';
 
-const html = readFileSync(`${process.cwd()}/index.html`, 'utf8').replaceAll('%SFE_VERSION%', '2.1.0');
+const html = readFileSync(`${process.cwd()}/app/index.html`, 'utf8').replaceAll('%SFE_VERSION%', '2.1.0');
 
 afterEach(() => {
   setLanguage('en');

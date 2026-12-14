@@ -79,6 +79,7 @@ def test_page_matches_the_code(page):
         ("SECURITY.md", PRIVACY_POLICY),
         ("android/app/src/main/java/io/github/dazedcoder1/sfe/ui/Screens.kt", PRIVACY_POLICY),
         ("web/index.html", 'href="./privacy.html"'),
+        ("web/app/index.html", 'href="../privacy.html"'),
     ],
 )
 def test_linked_from(path, needle):

@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F4F5F9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E1016" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="Encrypt and decrypt files with a password, right in your browser. Nothing is uploaded. Opens the same .sfep files as the Secure File Encryptor desktop app." />
+    <title>Secure File Encryptor</title>
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="../manifest.webmanifest" />
+    <script type="module" src="../src/main.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand" translate="no">
+          <img src="../icon.svg" alt="" width="36" height="36" />
+          <div>
+            <div class="brand-name">Secure File</div>
+            <div class="brand-sub">Encryptor Pro</div>
+          </div>
+        </div>
+        <nav class="nav" aria-label="Pages">
+          <button class="nav-btn" data-page="encrypt" aria-current="page"><span data-icon="lock"></span>Encrypt</button>
+          <button class="nav-btn" data-page="decrypt"><span data-icon="unlock"></span>Decrypt</button>
+          <button class="nav-btn" data-page="keys"><span data-icon="key"></span>Keys</button>
+          <button class="nav-btn" data-page="rooms"><span data-icon="send"></span>Rooms</button>
+          <button class="nav-btn" data-page="about"><span data-icon="shield"></span>About</button>
+        </nav>
+        <div class="sidebar-foot">
+          <button class="theme-btn" id="theme-toggle"><span data-icon="sun"></span><span class="label">Light mode</span></button>
+          <div class="version">Version %SFE_VERSION% · AES-256-GCM</div>
+        </div>
+      </aside>
+
+      <main class="content">
+        <div class="update-note" id="update-note" role="status" hidden>
+          <span data-icon="sparkle"></span>
+          <div class="banner-text" id="update-text">A new version of this site is ready.</div>
+          <button class="btn small-btn" id="update-reload">Reload</button>
+        </div>
+        <!-- Encrypt and Decrypt share one layout; main.js fills it per page. -->
+        <section class="page" id="crypto-page">
+          <header class="page-head">
+            <h1 id="page-title">Encrypt</h1>
+            <p class="muted" id="page-subtitle"></p>
+          </header>
+          <div class="banner" id="banner" hidden>
+            <span class="banner-icon" data-icon="check"></span>
+            <div class="banner-text" id="banner-text"></div>
+            <button class="icon-btn" id="banner-close" aria-label="Dismiss"><span data-icon="x"></span></button>
+          </div>
+          <div class="grid">
+            <div class="col-main">
+              <div class="dropzone" id="dropzone" tabindex="0">
+                <span class="drop-icon" data-icon="lock" id="drop-icon"></span>
+                <div class="drop-title" id="drop-title"></div>
+                <div class="muted drop-sub" id="drop-sub"></div>
+                <div class="drop-actions">
+                  <button class="btn" id="add-files"><span data-icon="file"></span>Add files</button>
+                  <button class="btn" id="add-folder"><span data-icon="folder"></span>Add folder</button>
+                </div>
+                <input type="file" id="file-input" multiple hidden />
+                <input type="file" id="folder-input" webkitdirectory multiple hidden />
+              </div>
+              <div class="list-head" id="list-head" hidden>
+                <span class="section-title" id="list-count"></span>
+                <button class="link-btn" id="clear-list">Clear list</button>
+              </div>
+              <ul class="items" id="items"></ul>
+            </div>
+
+            <div class="col-side">
+              <div class="card" id="lock-card" hidden>
+                <div class="section-title">LOCK WITH</div>
+                <div class="segmented" role="radiogroup" aria-label="Lock with">
+                  <button role="radio" data-lock="password" aria-checked="true">Password</button>
+                  <button role="radio" data-lock="key" aria-checked="false">Public key</button>
+                </div>
+                <p class="small" id="lock-note"></p>
+              </div>
+
+              <div class="card" id="recipients-card" hidden>
+                <div class="section-title">ENCRYPT FOR</div>
+                <div class="checks" id="recipient-list"></div>
+                <p class="small">Only the people you tick can open the files, with their private keys. Tick your own key to open them yourself later.</p>
+                <button class="link-btn accent manage-keys"><span data-icon="key"></span>Manage keys</button>
+              </div>
+
+              <div class="card" id="sign-card" hidden>
+                <div class="section-title">SIGN AS</div>
+                <div class="select-wrap"><select id="sign-select" aria-label="Sign as"></select></div>
+                <div class="pw-field" id="sign-pass-wrap" hidden>
+                  <input type="password" id="sign-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
+                  <button class="eye" data-target="sign-pass" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <p class="small" id="sign-note"></p>
+              </div>
+
+              <div class="card" id="key-card" hidden>
+                <div class="section-title">YOUR KEY</div>
+                <div class="select-wrap" id="key-select-wrap"><select id="key-select" aria-label="Your key"></select></div>
+                <div class="pw-field" id="key-pass-wrap">
+                  <input type="password" id="key-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
+                  <button class="eye" data-target="key-pass" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <button class="btn" id="key-passkey" type="button" hidden><span data-icon="shield"></span>Use passkey instead</button>
+                <p class="small" id="key-note"></p>
+                <button class="link-btn accent manage-keys"><span data-icon="key"></span>Manage keys</button>
+              </div>
+
+              <div class="card" id="pw-card">
+                <div class="section-title">PASSWORD</div>
+                <div class="pw-field">
+                  <input type="password" id="pw" autocomplete="new-password" placeholder="Password" spellcheck="false" />
+                  <button class="eye" data-target="pw" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <div class="pw-field" id="pw2-wrap">
+                  <input type="password" id="pw2" autocomplete="new-password" placeholder="Repeat password" spellcheck="false" />
+                  <button class="eye" data-target="pw2" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <div id="strength" class="strength" hidden>
+                  <div class="meter"><div class="meter-fill" id="meter-fill"></div></div>
+                  <div class="small" id="strength-label"></div>
+                  <div class="small" id="strength-hint"></div>
+                </div>
+                <div class="small danger" id="pw-issue" hidden></div>
+                <button class="link-btn accent" id="suggest"><span data-icon="sparkle"></span>Suggest a strong password</button>
+                <p class="small" id="pw-note">There is no way to recover a forgotten password. Keep it somewhere safe.</p>
+              </div>
+
+              <div class="card" id="options-card">
+                <div class="section-title">OPTIONS</div>
+                <div id="level-wrap">
+                  <label class="field-label" for="level">Security level</label>
+                  <div class="select-wrap">
+                    <select id="level">
+                      <option value="standard">Standard (Argon2id, 64 MB)</option>
+                      <option value="high">High (Argon2id, 256 MB)</option>
+                    </select>
+                  </div>
+                  <p class="small" id="level-note">Works well on phones and computers.</p>
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <div>Hide file names</div>
+                    <div class="small">Saved files get random names. The real name is restored on decrypt.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="hide-names" /><span></span></label>
+                </div>
+                <div class="toggle-row" id="pack-row" hidden>
+                  <div>
+                    <div>Pack into one file</div>
+                    <div class="small">All the files go into a single .sfep, like a folder. It opens as a folder in the desktop app and as a .zip in the browser.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="pack" /><span></span></label>
+                </div>
+                <div id="pack-name-wrap" hidden>
+                  <label class="field-label" for="pack-name">Name for the packed file</label>
+                  <input type="text" id="pack-name" class="text-input" value="My files" maxlength="100" autocomplete="off" />
+                </div>
+              </div>
+
+              <div class="card" id="save-card" hidden>
+                <div class="section-title">SAVING</div>
+                <div class="toggle-row" id="to-folder-row" hidden>
+                  <div>
+                    <div>Save straight to a folder</div>
+                    <div class="small">Results are written to disk as they are made, so very large files work. You pick the folder when you start.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="to-folder" /><span></span></label>
+                </div>
+                <p class="small" id="memory-note" hidden>This browser holds each result in memory until it is saved, so files over about 2 GB may not work. Chrome or Edge on a computer can save straight to a folder, or use the desktop app.</p>
+              </div>
+
+              <button class="btn primary big" id="run"><span data-icon="lock"></span><span id="run-label">Encrypt</span></button>
+              <button class="btn big" id="cancel" hidden><span data-icon="x"></span>Cancel</button>
+              <p class="small center" id="local-note"><span data-icon="shield"></span> Everything happens on this device. Nothing is uploaded.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="keys-page" hidden>
+          <header class="page-head">
+            <h1>Keys</h1>
+            <p class="muted">Share files without sharing a password. Give people your public key: files they encrypt for it open only with your private key. Keys use ML-KEM-768 together with X25519, so they stay safe even against future quantum computers.</p>
+          </header>
+          <div class="banner" id="keys-banner" hidden>
+            <span class="banner-icon" data-icon="check"></span>
+            <div class="banner-text" id="keys-banner-text"></div>
+            <button class="icon-btn" id="keys-banner-close" aria-label="Dismiss"><span data-icon="x"></span></button>
+          </div>
+          <div class="grid">
+            <div class="col-main">
+              <div class="list-head first">
+                <span class="section-title">MY KEYS</span>
+              </div>
+              <ul class="items" id="my-keys"></ul>
+              <div class="key-actions">
+                <button class="btn" id="key-new"><span data-icon="plus"></span>Create a key</button>
+                <button class="btn" id="key-import"><span data-icon="download"></span>Import a key file</button>
+                <input type="file" id="key-import-input" accept=".sfekey,.sfepub,.txt" hidden />
+              </div>
+              <p class="small">Keys are kept only in this browser. Clearing the site's data, or a private window, loses them, so save a backup of each key you create.</p>
+
+              <div class="list-head">
+                <span class="section-title">PEOPLE</span>
+              </div>
+              <ul class="items" id="contacts"></ul>
+            </div>
+
+            <div class="col-side">
+              <div class="card" id="create-card" hidden>
+                <div class="section-title">CREATE YOUR KEY</div>
+                <p class="small">Name it so people recognise it, for example your name and this device. The passphrase protects the private key in this browser.</p>
+                <input type="text" id="new-key-name" class="text-input" placeholder="Key name, e.g. Alice laptop" maxlength="64" autocomplete="off" />
+                <div class="pw-field">
+                  <input type="password" id="new-key-pass" autocomplete="new-password" placeholder="Passphrase" spellcheck="false" />
+                  <button class="eye" data-target="new-key-pass" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <div class="pw-field">
+                  <input type="password" id="new-key-pass2" autocomplete="new-password" placeholder="Repeat passphrase" spellcheck="false" />
+                  <button class="eye" data-target="new-key-pass2" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <div class="small danger" id="new-key-issue" hidden></div>
+                <p class="small">There is no way to recover a forgotten passphrase. Save a backup of the key after creating it.</p>
+                <button class="btn primary" id="new-key-create"><span data-icon="key"></span><span id="new-key-label">Create key</span></button>
+              </div>
+
+              <div class="card">
+                <div class="section-title">ADD SOMEONE'S PUBLIC KEY</div>
+                <p class="small">Paste the public key they sent you, or open their .sfepub file.</p>
+                <textarea id="contact-text" class="text-input key-text" rows="5" spellcheck="false" placeholder="sfepub2…" translate="no"></textarea>
+                <input type="text" id="contact-name" class="text-input" placeholder="Their name (optional)" maxlength="64" autocomplete="off" />
+                <p class="small" id="contact-check">The fingerprint will show here. Check it with the person before you rely on the key.</p>
+                <div class="key-actions">
+                  <button class="btn" id="contact-open"><span data-icon="file"></span>Open file</button>
+                  <button class="btn" id="fp-scan" hidden><span data-icon="camera"></span>Scan fingerprint</button>
+                  <button class="btn primary" id="contact-add" disabled><span data-icon="plus"></span>Add</button>
+                  <input type="file" id="contact-input" accept=".sfepub,.txt" hidden />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="rooms-page" hidden>
+          <header class="page-head">
+            <h1>Rooms</h1>
+            <p class="muted">Send files to someone else's phone or computer with a short code. Only the two of you can read them.</p>
+          </header>
+
+          <div class="banner" id="room-banner" hidden>
+            <span class="banner-icon" data-icon="alert"></span>
+            <div class="banner-text" id="room-banner-text"></div>
+            <button class="icon-btn" id="room-banner-close" aria-label="Dismiss"><span data-icon="x"></span></button>
+          </div>
+
+          <div class="card" id="room-off" hidden>
+            <h2 class="card-title"><span data-icon="alert"></span>Rooms aren't set up on this site</h2>
+            <p class="muted">Rooms need a room server, and this copy of the website was built without one. Encrypting and decrypting still work as usual.</p>
+          </div>
+
+          <div class="room-start" id="room-start" hidden>
+            <div class="card">
+              <h2 class="card-title"><span data-icon="send"></span>Send or receive</h2>
+              <p class="muted">Start a room and give the code to the other person. They can open this website or the Android app and join with it.</p>
+              <button class="btn primary big" id="room-host"><span data-icon="sparkle"></span>Start a room</button>
+            </div>
+            <div class="card">
+              <h2 class="card-title"><span data-icon="link"></span>Join a room</h2>
+              <p class="muted">Type the code the other person gave you, or scan it.</p>
+              <form id="room-join-form" class="room-join">
+                <input type="text" id="room-code-input" class="text-input" placeholder="7-guitar-orbit" translate="no" autocomplete="off"
+                  autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-label="Room code" list="room-words" />
+                <datalist id="room-words"></datalist>
+                <button class="btn primary" id="room-join" type="submit">Join</button>
+                <button class="btn" id="room-scan" type="button" hidden><span data-icon="camera"></span>Scan</button>
+              </form>
+              <div class="small danger" id="room-code-issue" hidden></div>
+            </div>
+            <div class="card room-how">
+              <h2 class="card-title"><span data-icon="shield"></span>How rooms keep files private</h2>
+              <ul class="plain">
+                <li>The code sets up a key that only your two devices know. The room server passes along scrambled data and can't read it.</li>
+                <li>Files go straight from one device to the other where the network allows. Otherwise they pass through the room server, still encrypted, and nothing is stored there.</li>
+                <li>A room takes one person. If someone types a wrong code, the room closes and you start a new one.</li>
+              </ul>
+              <div class="toggle-row">
+                <div>
+                  <div>Direct connection</div>
+                  <div class="small">Faster, but the other device can see your network address (IP). Turn off to always go through the room server.</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="room-direct" /><span></span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card room-wait" id="room-wait" hidden>
+            <div class="section-title">YOUR ROOM CODE</div>
+            <div class="room-code" id="room-code"></div>
+            <canvas class="qr" id="room-qr" role="img" aria-label="Room code as a QR code"></canvas>
+            <p class="small center">The other device can scan this: in the app, or with its camera to open this website.</p>
+            <div class="room-code-actions">
+              <button class="btn" id="room-copy-code"><span data-icon="copy"></span>Copy code</button>
+              <button class="btn" id="room-copy-link"><span data-icon="link"></span>Copy link</button>
+            </div>
+            <p class="muted" id="room-wait-text">Waiting for the other device to join… Keep this page open on screen until they do.</p>
+            <div class="item-progress indeterminate"><div></div></div>
+            <button class="link-btn" id="room-cancel-wait">Close the room</button>
+          </div>
+
+          <div id="room-live" hidden>
+            <div class="room-status card">
+              <span class="room-dot" id="room-dot"></span>
+              <div class="room-status-body">
+                <div class="room-status-title" id="room-status-title">Connected</div>
+                <div class="small" id="room-status-sub"></div>
+              </div>
+              <button class="btn small-btn" id="room-leave"><span data-icon="x"></span>Leave</button>
+            </div>
+
+            <div class="card room-offer" id="room-offer" hidden>
+              <div class="section-title">INCOMING FILES</div>
+              <p id="room-offer-text"></p>
+              <ul class="items" id="room-offer-list"></ul>
+              <div class="room-offer-actions">
+                <button class="btn primary" id="room-accept"><span data-icon="download"></span>Receive</button>
+                <button class="btn" id="room-decline">No thanks</button>
+              </div>
+            </div>
+
+            <div class="grid">
+              <div class="col-main">
+                <div class="dropzone" id="room-drop" tabindex="0">
+                  <span class="drop-icon" data-icon="send"></span>
+                  <div class="drop-title" id="room-drop-title">Drop files or folders to send</div>
+                  <div class="muted drop-sub">The other device is asked before anything is sent.</div>
+                  <div class="drop-actions">
+                    <button class="btn" id="room-add"><span data-icon="file"></span>Add files</button>
+                    <button class="btn" id="room-add-folder"><span data-icon="folder"></span>Add folder</button>
+                  </div>
+                  <input type="file" id="room-file-input" multiple hidden />
+                  <input type="file" id="room-folder-input" webkitdirectory multiple hidden />
+                </div>
+                <div class="list-head" id="room-transfers-head" hidden>
+                  <span class="section-title">FILES</span>
+                  <button class="link-btn" id="room-save-all" hidden>Save all as .zip</button>
+                </div>
+                <ul class="items" id="room-transfers"></ul>
+              </div>
+              <div class="col-side">
+                <div class="card">
+                  <div class="section-title">READY TO SEND</div>
+                  <ul class="items compact" id="room-queue"></ul>
+                  <p class="small" id="room-queue-empty">Add files on the left.</p>
+                </div>
+                <button class="btn primary big" id="room-send" disabled><span data-icon="send"></span><span id="room-send-label">Send</span></button>
+                <button class="btn big" id="room-stop" hidden><span data-icon="x"></span>Stop sending</button>
+                <p class="small center" id="room-e2e"><span data-icon="shield"></span> End-to-end encrypted</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="about-page" hidden>
+          <header class="page-head">
+            <h1>About</h1>
+            <p class="muted">Encryption for files and folders with a password or a public key, in your browser.</p>
+          </header>
+          <div class="about">
+            <div class="card">
+              <h2><span data-icon="shield"></span>Your files stay on your device</h2>
+              <p>Encryption and decryption run inside this page. Files are never uploaded. After your first visit the site is kept on this device, so it opens and works without an internet connection too. The one exception you choose yourself is Rooms, which sends files to another device through a room server, encrypted so the server can't read them.</p>
+            </div>
+            <div class="card">
+              <h2><span data-icon="file-lock"></span>Works with the desktop app</h2>
+              <p>Files encrypted here open in the Secure File Encryptor desktop app, and files from the desktop app open here, including files made by version 1.</p>
+              <p data-i18n-html><a href="https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest" target="_blank" rel="noopener">Download the desktop app</a> for Windows, macOS and Linux. It is faster for very large files and folders.</p>
+            </div>
+            <div class="card">
+              <h2><span data-icon="lock"></span>How it protects your files</h2>
+              <ul class="plain">
+                <li data-i18n-html><strong>AES-256-GCM</strong> encrypts the content in 1 MB pieces, each one sealed so that any change is detected.</li>
+                <li data-i18n-html><strong>Argon2id</strong> turns your password into the key, which makes guessing passwords slow and costly.</li>
+                <li data-i18n-html><strong>ML-KEM-768 + X25519</strong> protect files shared with public keys, so they stay safe even against a future quantum computer.</li>
+                <li data-i18n-html><strong>Hidden names and sizes:</strong> the original file name is stored inside the encryption.</li>
+                <li data-i18n-html><strong>No recovery:</strong> without the password or the private key, nobody can open the file, including us.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h2><span data-icon="globe"></span>Language</h2>
+              <div class="select-wrap">
+                <select id="language" aria-label="Language">
+                  <option value="en" translate="no">English</option>
+                  <option value="hi" translate="no" lang="hi">हिन्दी</option>
+                </select>
+              </div>
+              <p class="small" id="language-note">The page reloads in the language you pick.</p>
+            </div>
+            <div class="card">
+              <h2><span data-icon="open"></span>Open source</h2>
+              <p id="about-version">Version %SFE_VERSION%</p>
+              <p data-i18n-html>The code and the <a href="https://github.com/Dazedcoder1/SecureFileEncryptor/blob/main/docs/FORMAT.md" target="_blank" rel="noopener">file format</a> are public on <a href="https://github.com/Dazedcoder1/SecureFileEncryptor" target="_blank" rel="noopener">GitHub</a>.</p>
+              <p data-i18n-html><a href="../privacy.html" target="_blank" rel="noopener">Privacy policy</a>: no accounts, no analytics, nothing uploaded except through Rooms.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+      <dialog class="sheet" id="scan-dialog" aria-labelledby="scan-title">
+        <h2 id="scan-title">Scan a QR code</h2>
+        <video id="scan-video" class="scan-video" muted playsinline aria-label="Camera"></video>
+        <p class="small" id="scan-note" role="status"></p>
+        <div class="sheet-actions"><button class="btn" id="scan-close" type="button">Close</button></div>
+      </dialog>
+      <dialog class="sheet" id="passkey-dialog" aria-labelledby="passkey-title">
+        <h2 id="passkey-title">Unlock with a passkey</h2>
+        <p class="small">Open this key with your fingerprint, face or device PIN instead of typing its passphrase. It works only in this browser. Your passphrase and backups still work as before.</p>
+        <div class="pw-field">
+          <input type="password" id="passkey-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
+          <button class="eye" data-target="passkey-pass" aria-label="Show password" type="button"><span data-icon="eye"></span></button>
+        </div>
+        <p class="small danger" id="passkey-issue" hidden></p>
+        <div class="sheet-actions">
+          <button class="btn" id="passkey-cancel" type="button">Cancel</button>
+          <button class="btn primary" id="passkey-on" type="button">Turn on</button>
+        </div>
+      </dialog>
+      <dialog class="sheet" id="qr-dialog" aria-labelledby="qr-title">
+        <h2 id="qr-title">Fingerprint QR code</h2>
+        <canvas id="qr-canvas" class="qr" role="img"></canvas>
+        <div class="fp" id="qr-fp"></div>
+        <p class="small" id="qr-note">On their phone or this website, they open Keys and choose Scan fingerprint. It tells them whether the key they saved for you matches.</p>
+        <div class="sheet-actions"><button class="btn primary" id="qr-close" type="button">Done</button></div>
+      </dialog>
+    </div>
+  </body>
+</html>

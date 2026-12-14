@@ -36,7 +36,7 @@ describe.skipIf(!haveRelay)('the Rooms page', () => {
     const { startRelay } = await import('../../relay/test/helpers.js');
     relay = await startRelay();
     vi.stubEnv('VITE_SFE_RELAY_URL', relay.url);
-    const html = readFileSync(`${here}../index.html`, 'utf8');
+    const html = readFileSync(`${here}../app/index.html`, 'utf8');
     document.body.innerHTML = html.slice(html.indexOf('<body'), html.lastIndexOf('</body>')).replace(/^<body[^>]*>/, '');
     $('rooms-page').hidden = false; // main.js shows it when the Rooms tab is picked
     const { initRooms } = await import('../src/rooms/ui.js');

@@ -1,16 +1,23 @@
 name: Web app
 
 # Tests the browser version against the Python core in both directions, then
-# publishes it to GitHub Pages from main.
+# publishes the site to GitHub Pages from main: the home page at the site's address
+# and the web app in app/.
 on:
   # Every change to main redeploys the site. If the repository's Pages setting still says
   # "Deploy from a branch", GitHub also publishes the README there on each push; this run
   # finishes later and puts the app back. Settings > Pages > Source: GitHub Actions stops that.
   push:
     branches: [main]
+  # The home page links the Windows installer by name, and the name carries the version,
+  # so the site is built again once "Build apps" has attached a release's downloads.
+  workflow_run:
+    workflows: ["Build apps"]
+    types: [completed]
   pull_request:
     paths:
       - "web/**"
+      - "docs/screenshots/**"
       - "relay/**"
       - "docs/room-words.txt"
       - "VERSION"
@@ -28,6 +35,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -64,9 +72,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: echo "url=$(bash ../relay/scripts/address.sh)" >> "$GITHUB_OUTPUT"
+      - name: Find the latest release's downloads for the home page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Without an answer the page still builds, with the installer button opening the release page.
+        run: gh api "repos/${{ github.repository }}/releases/latest" > "$RUNNER_TEMP/release.json" || echo '{}' > "$RUNNER_TEMP/release.json"
       - run: npm run build
         env:
           VITE_SFE_RELAY_URL: ${{ steps.relay.outputs.url }}
+          SFE_RELEASE_JSON: ${{ runner.temp }}/release.json
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:

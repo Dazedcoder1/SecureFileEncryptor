@@ -51,7 +51,7 @@ function fromCode(add, problems) {
 }
 
 function fromPage(add) {
-  const html = readFileSync(join(WEB, 'index.html'), 'utf8').replaceAll('%SFE_VERSION%', '{version}');
+  const html = readFileSync(join(WEB, 'app', 'index.html'), 'utf8').replaceAll('%SFE_VERSION%', '{version}');
   const doc = new JSDOM(html).window.document;
   const page = (text) => /[A-Za-z]/.test(text) && add(text, 'index.html');
   for (const el of doc.body.querySelectorAll('[data-i18n-html]')) if (!el.closest(SKIP)) page(htmlKey(el));
