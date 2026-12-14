@@ -75,6 +75,8 @@ import io.github.dazedcoder1.sfe.Item
 import io.github.dazedcoder1.sfe.ItemState
 import io.github.dazedcoder1.sfe.R
 import io.github.dazedcoder1.sfe.core.Passwords
+import io.github.dazedcoder1.sfe.message
+import io.github.dazedcoder1.sfe.tr
 
 @Composable
 fun BrandMark(size: Dp = 36.dp) {
@@ -228,11 +230,11 @@ fun ItemRow(item: Item, busy: Boolean, onRemove: () -> Unit, onOpen: (() -> Unit
         Spacer(Modifier.width(8.dp))
         when (item.state) {
             ItemState.WORKING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = p.accent)
-            ItemState.DONE -> Icon(Icons.Outlined.CheckCircle, contentDescription = "Done", tint = p.success)
+            ItemState.DONE -> Icon(Icons.Outlined.CheckCircle, contentDescription = tr(R.string.done), tint = p.success)
             else -> {
-                if (failed) Icon(Icons.Outlined.ErrorOutline, contentDescription = "Failed", tint = p.danger, modifier = Modifier.padding(end = 2.dp))
+                if (failed) Icon(Icons.Outlined.ErrorOutline, contentDescription = tr(R.string.failed), tint = p.danger, modifier = Modifier.padding(end = 2.dp))
                 IconButton(onClick = onRemove, enabled = !busy, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Remove ${item.name}", tint = p.muted, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Close, contentDescription = tr(R.string.remove, item.name), tint = p.muted, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -264,7 +266,7 @@ fun PasswordField(
             IconButton(onClick = { visible = !visible }) {
                 Icon(
                     if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = if (visible) "Hide password" else "Show password",
+                    contentDescription = if (visible) tr(R.string.hide_password) else tr(R.string.show_password),
                     tint = p.muted,
                 )
             }
@@ -290,15 +292,15 @@ fun StrengthMeter(password: String) {
     }
     val color by animateColorAsState(target, label = "strength colour")
     val fraction by animateFloatAsState(if (password.isEmpty()) 0f else (report.strength.ordinal + 1) / 5f, label = "strength")
-    Column(Modifier.fillMaxWidth().semantics { contentDescription = "Strength: ${report.strength.label}" }) {
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = tr(R.string.strength, message(report.strength.label)) }) {
         Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.border)) {
             Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
         }
         Spacer(Modifier.height(6.dp))
         if (password.isNotEmpty()) {
-            Text("Strength: ${report.strength.label}", color = p.text, fontSize = 13.sp)
+            Text(tr(R.string.strength, message(report.strength.label)), color = p.text, fontSize = 13.sp)
         }
-        Text(report.hint, color = p.muted, fontSize = 13.sp)
+        Text(message(report.hint), color = p.muted, fontSize = 13.sp)
     }
 }
 
@@ -335,11 +337,11 @@ fun SaveToRow(label: String?, enabled: Boolean, onChoose: () -> Unit) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            Text("Save to", color = p.text, fontSize = 15.sp)
-            Text(label ?: "Not chosen yet", color = if (label == null) p.warning else p.muted, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(tr(R.string.save_to), color = p.text, fontSize = 15.sp)
+            Text(label ?: tr(R.string.not_chosen_yet), color = if (label == null) p.warning else p.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(12.dp))
-        SecondaryButton(if (label == null) "Choose…" else "Change", Icons.Outlined.Folder, onChoose, enabled = enabled)
+        SecondaryButton(if (label == null) tr(R.string.choose) else tr(R.string.change), Icons.Outlined.Folder, onChoose, enabled = enabled)
     }
 }
 
@@ -362,8 +364,8 @@ fun WorkCard(label: String, fraction: Float, onCancel: () -> Unit) {
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Keep the app open until it finishes.", color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onCancel) { Text("Cancel", color = p.danger) }
+            Text(tr(R.string.keep_the_app_open_until_it), color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onCancel) { Text(tr(R.string.cancel), color = p.danger) }
         }
     }
 }

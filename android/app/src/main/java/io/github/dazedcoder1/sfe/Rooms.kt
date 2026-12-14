@@ -85,6 +85,7 @@ data class Transfer(
     val total: Long,
     val status: String,
     val active: Boolean,
+    val failed: Boolean = false,
 )
 
 data class ReceivedItem(val uri: Uri, val name: String, val size: Long)
@@ -92,8 +93,10 @@ data class ReceivedItem(val uri: Uri, val name: String, val size: Long)
 /** Something picked to send: one file, or a folder and every file in it. */
 data class Queued(val uri: Uri, val name: String, val size: Long, val folder: Boolean, val files: List<RoomSession.Outgoing>)
 
-private fun shortList(names: List<String>): String =
-    names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else ""
+private fun shortList(names: List<String>): String {
+    val shown = names.take(3).joinToString(", ")
+    return if (names.size > 3) tr(R.string.names_and_more, shown, names.size - 3) else shown
+}
 
 /**
  * The Rooms screen's state: one room at a time, files go straight into the
@@ -152,13 +155,13 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                     // A transfer to this phone that stopped part way can continue in a new room (protocol 2).
                     val kept = session?.protocol == 2 && transfers.any { it.active && it.incoming }
                     this@Rooms.message = listOfNotNull(
-                        message,
-                        "What arrived is kept: send the same files again in a new room to continue.".takeIf { kept },
+                        message?.let(L10n::message),
+                        tr(R.string.what_arrived_is_kept_send_the).takeIf { kept },
                     ).joinToString(" ").ifEmpty { null }
                     offer = null
                     sending = null
                     for (i in transfers.indices) {
-                        if (transfers[i].active) transfers[i] = transfers[i].copy(active = false, status = "Stopped")
+                        if (transfers[i].active) transfers[i] = transfers[i].copy(active = false, status = tr(R.string.stopped))
                     }
                     refreshUnfinished()
                 }
@@ -167,15 +170,19 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
             override fun onAway(away: RoomSession.Away?) = mine { this@Rooms.away = away }
             override fun onOffer(offer: RoomSession.Offer) = mine { this@Rooms.offer = offer }
             override fun onProgress(progress: RoomSession.Progress) = mine { progress(progress) }
-            override fun onReceived(id: Long) = mine { finish(id, true, "Received") }
+            override fun onReceived(id: Long) = mine { finish(id, true, tr(R.string.received), full = true) }
             override fun onSaveFailed(id: Long, message: String) = mine {
-                finish(id, true, "Could not save: $message")
+                finish(id, true, tr(R.string.could_not_save, L10n.message(message)), failed = true)
             }
             override fun onCancelled(incoming: Boolean, id: Long) = mine {
-                finish(id, incoming, if (incoming) "The sender stopped" else "They stopped it")
+                finish(id, incoming, if (incoming) tr(R.string.the_sender_stopped) else tr(R.string.they_stopped_it))
             }
             override fun onChanged(incoming: Boolean, id: Long, names: List<String>) = mine {
-                message = "${shortList(names)} changed since last time. Send ${if (names.size == 1) "it" else "them"} again."
+                message = if (names.size == 1) {
+                    tr(R.string.changed_since_last_time_send_it, shortList(names))
+                } else {
+                    tr(R.string.changed_since_last_time_send_them, shortList(names))
+                }
             }
             override fun onFile(file: RoomSession.ReceivedFile) {
                 val uri = file.result as? Uri ?: return
@@ -199,7 +206,7 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
 
     fun join() {
         when (val p = RoomCode.parse(joinText)) {
-            is RoomCode.Parsed.Problem -> joinProblem = p.message
+            is RoomCode.Parsed.Problem -> joinProblem = L10n.message(p.message)
             is RoomCode.Parsed.Ok -> {
                 joinProblem = null
                 val s = newSession() ?: return
@@ -266,12 +273,12 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                 }
                 Queued(tree, top, files.sumOf { it.size }, true, files)
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { message = "Could not read that folder." }
+                withContext(Dispatchers.Main) { message = tr(R.string.could_not_read_that_folder) }
                 return@launch
             }
             withContext(Dispatchers.Main) {
                 when {
-                    q.files.isEmpty() -> message = "${q.name} has no files to send."
+                    q.files.isEmpty() -> message = tr(R.string.has_no_files_to_send, q.name)
                     queue.none { it.uri == q.uri } -> queue += q
                 }
             }
@@ -287,18 +294,18 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
         if (files.isEmpty() || sending != null) return
         queue.clear()
         val total = files.sumOf { it.size }
-        val label = if (picked.size == 1) picked[0].name else "${files.size} files"
+        val label = if (picked.size == 1) picked[0].name else trn(R.plurals.files, files.size)
         sending = -1
         scope.launch(Dispatchers.IO) {
             val result = try {
                 s.send(files)
             } catch (e: IOException) {
-                withContext(Dispatchers.Main) { message = e.message ?: "A file could not be read." }
+                withContext(Dispatchers.Main) { message = e.message?.let(L10n::message) ?: tr(R.string.a_file_could_not_be_read) }
                 RoomSession.SendResult.CANCELLED
             } catch (e: IllegalArgumentException) {
                 // Nothing went (too many files, or folders to an older app): put them back to change.
                 withContext(Dispatchers.Main) {
-                    message = e.message
+                    message = e.message?.let(L10n::message)
                     transfers.removeAll { !it.incoming && it.id == -1L }
                     queue.addAll(0, picked)
                     sending = null
@@ -311,9 +318,9 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                 val id = sending
                 sending = null
                 val status = when (result) {
-                    RoomSession.SendResult.SENT -> "Sent"
-                    RoomSession.SendResult.DECLINED -> "They declined"
-                    RoomSession.SendResult.CANCELLED -> "Stopped"
+                    RoomSession.SendResult.SENT -> tr(R.string.sent)
+                    RoomSession.SendResult.DECLINED -> tr(R.string.they_declined)
+                    RoomSession.SendResult.CANCELLED -> tr(R.string.stopped)
                 }
                 val i = transfers.indexOfFirst { !it.incoming && it.id == id }
                 if (i >= 0) {
@@ -321,7 +328,7 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                 } else transfers.add(0, Transfer(0, false, label, 0, total, status, false))
             }
         }
-        transfers.add(0, Transfer(-1, false, label, 0, total, "Waiting for them to accept", true))
+        transfers.add(0, Transfer(-1, false, label, 0, total, tr(R.string.waiting_for_them_to_accept), true))
     }
 
     fun stop(t: Transfer) {
@@ -334,8 +341,8 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
     fun accept() {
         val o = offer ?: return
         offer = null
-        val label = if (o.files.size == 1) o.files[0].name else "${o.files.size} files"
-        transfers.add(0, Transfer(o.id, true, label, 0, o.total, "Receiving", true))
+        val label = if (o.files.size == 1) o.files[0].name else trn(R.plurals.files, o.files.size)
+        transfers.add(0, Transfer(o.id, true, label, 0, o.total, tr(R.string.receiving), true))
         session?.accept(o.id)
     }
 
@@ -356,12 +363,15 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
         if (i < 0) return
         val t = transfers[i]
         if (!t.active) return
-        transfers[i] = t.copy(done = p.done, status = if (p.incoming) "Receiving" else "Sending")
+        transfers[i] = t.copy(done = p.done, status = if (p.incoming) tr(R.string.receiving) else tr(R.string.sending))
     }
 
-    private fun finish(id: Long, incoming: Boolean, status: String) {
+    private fun finish(id: Long, incoming: Boolean, status: String, full: Boolean = false, failed: Boolean = false) {
         val i = transfers.indexOfFirst { it.incoming == incoming && it.id == id }
-        if (i >= 0) transfers[i] = transfers[i].copy(status = status, active = false, done = if (status == "Received") transfers[i].total else transfers[i].done)
+        if (i >= 0) {
+            val t = transfers[i]
+            transfers[i] = t.copy(status = status, active = false, failed = failed, done = if (full) t.total else t.done)
+        }
     }
 
     /** Received files go into the save folder as it is when each transfer is accepted. Runs on the session's thread. */
@@ -369,12 +379,12 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
         private var current: RoomSaver? = null
 
         override fun plan(offer: RoomSession.Offer): Map<Int, Long> {
-            val tree = vm.usableOutput() ?: throw IOException("No save folder")
+            val tree = vm.usableOutput() ?: throw IOException(tr(R.string.no_save_folder))
             return RoomSaver(SafFolder(storage, tree)).also { current = it }.plan(offer)
         }
 
         override fun open(offerId: Long, index: Int, file: RoomSession.IncomingFile, at: Long) =
-            (current ?: throw IOException("No save folder")).open(offerId, index, file, at)
+            (current ?: throw IOException(tr(R.string.no_save_folder))).open(offerId, index, file, at)
 
         override fun done(offerId: Long) {
             current?.done(offerId)

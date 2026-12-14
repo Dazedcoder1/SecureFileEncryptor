@@ -175,7 +175,7 @@ object BiometricAsk {
             .setSubtitle(subtitle)
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setConfirmationRequired(false)
-            .setNegativeButton("Use passphrase", context.mainExecutor) { _, _ -> done(null) }
+            .setNegativeButton(tr(R.string.use_passphrase), context.mainExecutor) { _, _ -> done(null) }
             .build()
         prompt.authenticate(
             BiometricPrompt.CryptoObject(cipher),
@@ -184,7 +184,7 @@ object BiometricAsk {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     val unlocked = result.cryptoObject?.cipher
-                    done(if (unlocked != null) Result.success(unlocked) else Result.failure(IllegalStateException("The fingerprint check didn't finish. Try again.")))
+                    done(if (unlocked != null) Result.success(unlocked) else Result.failure(IllegalStateException(tr(R.string.the_fingerprint_check_didn_t_finish))))
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {

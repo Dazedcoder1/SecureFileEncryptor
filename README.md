@@ -23,6 +23,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 - **Private by default.** The activity list is off until you turn it on, and even then it stores only time, action, file name, size and result.
 - **No calls home.** The apps don't contact anything unless you use rooms or turn on *Tell me about new versions* (off by default), which asks GitHub once a day for the newest version number.
 - **Light and dark themes**, following your system by default.
+- **English and Hindi.** Pick *Language* in Settings on the desktop and Android, or on the website's About page. English is the default.
 - **Command line** for automation: `sfe encrypt`, `sfe decrypt`, `sfe info`, `sfe keys`.
 - **Opens older files.** Files made by version 1 of this app still decrypt.
 

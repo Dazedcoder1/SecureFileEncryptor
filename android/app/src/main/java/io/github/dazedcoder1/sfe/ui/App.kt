@@ -40,15 +40,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dazedcoder1.sfe.MainViewModel
 import io.github.dazedcoder1.sfe.Mode
+import io.github.dazedcoder1.sfe.R
+import io.github.dazedcoder1.sfe.tr
 
-private data class Tab(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private data class Tab(@androidx.annotation.StringRes val title: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val tabs = listOf(
-    Tab("Encrypt", Icons.Outlined.Lock),
-    Tab("Decrypt", Icons.Outlined.LockOpen),
-    Tab("Rooms", Icons.Outlined.SwapHoriz),
-    Tab("Activity", Icons.Outlined.History),
-    Tab("Settings", Icons.Outlined.Settings),
+    Tab(R.string.encrypt, Icons.Outlined.Lock),
+    Tab(R.string.decrypt, Icons.Outlined.LockOpen),
+    Tab(R.string.rooms, Icons.Outlined.SwapHoriz),
+    Tab(R.string.activity, Icons.Outlined.History),
+    Tab(R.string.settings, Icons.Outlined.Settings),
 )
 
 @Composable
@@ -90,7 +92,7 @@ fun SecureFileApp(vm: MainViewModel) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     BrandMark(30.dp)
                     Text(
-                        "Secure File Encryptor", color = p.text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                        tr(R.string.app_name), color = p.text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
                         modifier = Modifier.padding(start = 10.dp),
                     )
                 }
@@ -104,7 +106,7 @@ fun SecureFileApp(vm: MainViewModel) {
                         selected = vm.page == i,
                         onClick = { vm.page = i },
                         icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.title) },
+                        label = { Text(tr(tab.title)) },
                         enabled = work == null || i >= 2 || vm.page == i,
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = p.accent, selectedTextColor = p.accent, indicatorColor = p.accentSoft,

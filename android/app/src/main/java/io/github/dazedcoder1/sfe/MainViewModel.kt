@@ -66,12 +66,17 @@ data class Work(val mode: Mode, val fraction: Float, val label: String)
 data class Summary(val mode: Mode, val ok: Int, val failed: Int, val folder: String)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
+    init {
+        L10n.ensure(app)
+    }
+
     internal val storage = Storage(app)
     val prefs = Prefs(app)
     private val ids = AtomicLong()
 
     // Settings, mirrored as state.
     var theme by mutableStateOf(prefs.theme); private set
+    var language by mutableStateOf(prefs.language); private set
     var level by mutableStateOf(prefs.level); private set
     var outputTree by mutableStateOf(prefs.outputTree); private set
     var outputLabel by mutableStateOf(prefs.outputTree?.let { runCatching { storage.treeLabel(it) }.getOrNull() }); private set
@@ -94,7 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var confirm by mutableStateOf("")
     var hideNames by mutableStateOf(prefs.hideNames)
     var pack by mutableStateOf(false)
-    var packName by mutableStateOf("My files")
+    var packName by mutableStateOf(tr(R.string.my_files))
     var suggested by mutableStateOf<String?>(null)
 
     // Decrypt page.
@@ -197,9 +202,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Signed by …" for a checked signature: one of your keys, a saved contact, or an unknown key's fingerprint. */
     private fun signedBy(signer: PublicKey): String = when (val who = runCatching { keyRing.whoSigned(signer) }.getOrNull()) {
-        is KeyRing.MyKey -> "Signed by you (${who.name})"
-        is KeyRing.Contact -> "Signed by ${who.name}"
-        else -> "Signed by a key you haven't saved (${signer.fingerprint})"
+        is KeyRing.MyKey -> tr(R.string.signed_by_you, who.name)
+        is KeyRing.Contact -> tr(R.string.signed_by, who.name)
+        else -> tr(R.string.signed_by_a_key_you_haven, signer.fingerprint)
     }
 
     /** Keys page, with an unknown signer's key ready to add. */
@@ -243,50 +248,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Problems with a new key's passphrase, in plain words. */
     fun passphraseIssues(passphrase: String, confirm: String): List<String> =
-        Passwords.policyIssues(passphrase, confirm).map { it.replace("password", "passphrase").replace("Password", "Passphrase") }
+        Passwords.policyIssues(passphrase, confirm).map { L10n.message(it.replace("password", "passphrase").replace("Password", "Passphrase")) }
 
     fun createKey(name: String, passphrase: String, onCreated: () -> Unit) {
-        keysJob("Creating your key…") {
+        keysJob(tr(R.string.creating_your_key)) {
             val key = keyRing.create(name, passphrase, SecurityLevel.STANDARD.params)
             viewModelScope.launch(Dispatchers.Main) { onCreated() }
-            "Created your key “${key.name}”. Back it up and share your public key."
+            tr(R.string.created_your_key_back_it_up, key.name)
         }
     }
 
     fun importKey(uri: Uri) {
-        keysJob("Importing…") {
+        keysJob(tr(R.string.importing)) {
             val size = storage.describe(uri).size ?: 0L
-            if (size > 64 * 1024) throw IOException("This file is too big to be a key.")
+            if (size > 64 * 1024) throw IOException(tr(R.string.this_file_is_too_big_to))
             val data = storage.open(uri).use { it.readBytes() }
             when (val added = keyRing.importFile(data)) {
-                is KeyRing.MyKey -> "Added your key “${added.name}”. Its passphrase is the one it was made with."
+                is KeyRing.MyKey -> tr(R.string.added_your_key_its_passphrase_is, added.name)
                 is KeyRing.Contact -> if (added.upgraded) {
-                    "Updated “${added.name}” with the key they sign with. Compare the new fingerprint ${added.fingerprint} with them."
+                    tr(R.string.updated_with_the_key_they_sign, added.name, added.fingerprint)
                 } else {
-                    "Added “${added.name}”. Check the fingerprint ${added.fingerprint} with them."
+                    tr(R.string.added_check_the_fingerprint_with_them, added.name, added.fingerprint)
                 }
-                else -> "Added."
+                else -> tr(R.string.added)
             }
         }
     }
 
     fun addContact(text: String, name: String, onAdded: () -> Unit) {
-        keysJob("Adding…") {
+        keysJob(tr(R.string.adding)) {
             val added = keyRing.addContact(text, name.ifBlank { null })
             viewModelScope.launch(Dispatchers.Main) { onAdded() }
             if (added.upgraded) {
-                "Updated “${added.name}” with the key they sign with. Its fingerprint is now ${added.fingerprint}. Compare it with them once more."
+                tr(R.string.updated_with_the_key_they_sign_2, added.name, added.fingerprint)
             } else {
-                "Added “${added.name}”."
+                tr(R.string.added_2, added.name)
             }
         }
     }
 
-    fun deleteMine(id: String) = keysJob("Deleting…") {
+    fun deleteMine(id: String) = keysJob(tr(R.string.deleting)) {
         keyRing.deleteMine(id)
         vault.turnOff(id)
         if (unlockedKeyId == id) viewModelScope.launch(Dispatchers.Main) { forgetUnlockedKey() }
-        "Deleted the key."
+        tr(R.string.deleted_the_key)
     }
 
     // ------------------------------------------------------------------ fingerprint or face unlock
@@ -300,7 +305,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun turnOnBiometric(id: String, passphrase: String, ask: AskBiometric) {
         val key = myKeys.firstOrNull { it.id == id } ?: return
         if (keysWorking != null) return
-        keysWorking = "Checking the passphrase…"
+        keysWorking = tr(R.string.checking_the_passphrase)
         keysMessage = null
         viewModelScope.launch(Dispatchers.IO) {
             val prepared = runCatching { key.unlock(passphrase) to vault.cipherToTurnOn(id) }
@@ -311,14 +316,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     keysMessage = message(it) to false
                     return@withContext
                 }
-                ask.ask("Turn on fingerprint unlock", "For your key “${key.name}”", cipher) { answer ->
+                ask.ask(tr(R.string.turn_on_fingerprint_unlock), tr(R.string.for_your_key, key.name), cipher) { answer ->
                     if (answer == null || answer.isFailure) {
                         unlocked.seed.fill(0)
                         vault.turnOff(id)
                         answer?.exceptionOrNull()?.let { keysMessage = message(it) to false }
                         return@ask
                     }
-                    keysJob("Saving…") {
+                    keysJob(tr(R.string.saving_2)) {
                         try {
                             vault.turnOn(id, answer.getOrThrow(), unlocked)
                         } catch (e: Exception) {
@@ -327,7 +332,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         } finally {
                             unlocked.seed.fill(0)
                         }
-                        "Fingerprint unlock is on for “${key.name}”. Its passphrase still works."
+                        tr(R.string.fingerprint_unlock_is_on_for_its, key.name)
                     }
                 }
             }
@@ -337,7 +342,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun turnOffBiometric(id: String) {
         val name = myKeys.firstOrNull { it.id == id }?.name ?: return
         if (unlockedKeyId == id) forgetUnlockedKey()
-        keysJob("Turning off…") { vault.turnOff(id); "Fingerprint unlock is off for “$name”. Use its passphrase." }
+        keysJob(tr(R.string.turning_off)) { vault.turnOff(id); tr(R.string.fingerprint_unlock_is_off_for_use, name) }
     }
 
     /** Decrypt page: unlock the chosen key with a fingerprint instead of its passphrase. */
@@ -351,7 +356,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshKeys()
             return
         }
-        ask.ask("Unlock your key", "“${key.name}”", cipher) { answer ->
+        ask.ask(tr(R.string.unlock_your_key), "“${key.name}”", cipher) { answer ->
             if (answer == null) return@ask
             answer.onFailure { notice = message(it); return@ask }
             viewModelScope.launch(Dispatchers.IO) {
@@ -379,7 +384,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    fun removeContact(id: String) = keysJob("Removing…") { keyRing.removeContact(id); "Removed." }
+    fun removeContact(id: String) = keysJob(tr(R.string.removing)) { keyRing.removeContact(id); tr(R.string.removed) }
 
     fun publicKeyText(id: String): String? =
         myKeys.firstOrNull { it.id == id }?.public?.toText() ?: contacts.firstOrNull { it.id == id }?.public?.toText()
@@ -387,10 +392,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Save a copy of one of your keys (still sealed with its passphrase) to [target]. */
     fun backUpKey(id: String, target: Uri) {
         val key = myKeys.firstOrNull { it.id == id } ?: return
-        keysJob("Saving…") {
+        keysJob(tr(R.string.saving_2)) {
             val data = key.file.readBytes()
             storage.write(target).use { it.write(data) }
-            "Saved a backup of “${key.name}”. It still needs its passphrase to open."
+            tr(R.string.saved_a_backup_of_it_still, key.name)
         }
     }
 
@@ -404,6 +409,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ settings
     fun setThemeChoice(v: String) { theme = v; prefs.theme = v }
+    fun setLanguageChoice(v: String) { language = v; prefs.language = v }
     fun setLevelChoice(v: SecurityLevel) { level = v; prefs.level = v }
     fun setReplace(v: Boolean) { replaceExisting = v; prefs.replaceExisting = v }
     fun setHideNamesDefaultChoice(v: Boolean) { hideNamesDefault = v; prefs.hideNames = v; hideNames = v }
@@ -423,7 +429,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun checkUpdatesNow() {
         if (!checkUpdates || updateRunning) return
         updateRunning = true
-        updateStatus = "Checking…"
+        updateStatus = tr(R.string.checking)
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { UpdateCheck.fetch(BuildConfig.VERSION_NAME) }
             withContext(Dispatchers.Main) {
@@ -431,12 +437,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 result.onSuccess { found ->
                     prefs.lastUpdateCheck = System.currentTimeMillis()
                     newRelease = found
-                    updateStatus = if (found == null) "You have the newest version." else "Version ${found.version} is out."
+                    updateStatus = if (found == null) tr(R.string.you_have_the_newest_version) else tr(R.string.version_is_out, found.version)
                     if (found != null && !busy && encryptSummary == null && decryptSummary == null) {
-                        notice = "Version ${found.version} is out. See Settings."
+                        notice = tr(R.string.version_is_out_see_settings, found.version)
                     }
                 }.onFailure {
-                    updateStatus = "Couldn't reach GitHub. The app will try again tomorrow."
+                    updateStatus = tr(R.string.couldn_t_reach_github_the_app)
                     prefs.lastUpdateCheck = System.currentTimeMillis()
                 }
             }
@@ -470,7 +476,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         prefs.outputTree = tree
         outputTree = tree
-        outputLabel = runCatching { storage.treeLabel(tree) }.getOrDefault("Chosen folder")
+        outputLabel = runCatching { storage.treeLabel(tree) }.getOrDefault(tr(R.string.chosen_folder))
     }
 
     /** The save folder, if it is still there and writable. */
@@ -490,7 +496,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ adding items
     private fun size(bytes: Long?): String =
-        if (bytes == null) "Unknown size" else Formatter.formatShortFileSize(getApplication(), bytes)
+        if (bytes == null) tr(R.string.unknown_size) else Formatter.formatShortFileSize(getApplication(), bytes)
 
     fun addFiles(uris: List<Uri>, mode: Mode) {
         if (busy) return
@@ -507,16 +513,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         details = info.fold(
                             {
                                 "${size(d.size)} · " + when {
-                                    it.formatVersion == 1 -> "Older format (v1)"
-                                    it.isPublicKey -> "Public key · for ${plural(it.recipients, "person", "people")}"
-                                    else -> it.kdf.substringBefore(",") + " · format v${it.formatVersion}"
-                                } + if (it.signed) " · signed" else ""
+                                    it.formatVersion == 1 -> tr(R.string.older_format_v1)
+                                    it.isPublicKey -> tr(R.string.public_key_for, trn(R.plurals.people, it.recipients))
+                                    else -> it.kdf.substringBefore(",") + (" " + tr(R.string.format_v, it.formatVersion))
+                                } + if (it.signed) (" " + tr(R.string.signed)) else ""
                             },
                             { size(d.size) },
                         ),
                         publicKey = info.getOrNull()?.isPublicKey == true,
                         readable = info.isSuccess,
-                        message = info.exceptionOrNull()?.let { (it as? SfeException)?.message ?: "This file can't be read." },
+                        message = info.exceptionOrNull()?.let { (it as? SfeException)?.message?.let(L10n::message) ?: tr(R.string.this_file_can_t_be_read) },
                         state = if (info.isSuccess) ItemState.READY else ItemState.FAILED,
                     )
                 }
@@ -533,10 +539,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (busy) return
         val id = ids.incrementAndGet()
         viewModelScope.launch(Dispatchers.IO) {
-            val name = runCatching { storage.treeName(tree) }.getOrDefault("Folder")
+            val name = runCatching { storage.treeName(tree) }.getOrDefault(tr(R.string.folder))
             withContext(Dispatchers.Main) {
                 if (encryptItems.none { it.uri == tree }) {
-                    encryptItems += Item(id, tree, name, true, null, details = "Folder · counting files…")
+                    encryptItems += Item(id, tree, name, true, null, details = tr(R.string.folder_counting_files))
                 }
                 encryptSummary = null
             }
@@ -549,10 +555,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val bytes = entries.filter { !it.isDirectory }.sumOf { it.size }
                     encryptItems[i] = encryptItems[i].copy(
                         files = files, size = bytes,
-                        details = "Folder · $files ${if (files == 1) "file" else "files"} · ${size(bytes)}",
+                        details = tr(R.string.folder_2, trn(R.plurals.files, files), size(bytes)),
                     )
                 }.onFailure {
-                    encryptItems[i] = encryptItems[i].copy(details = "Folder", state = ItemState.FAILED, readable = false, message = "This folder can't be read. Add it again.")
+                    encryptItems[i] = encryptItems[i].copy(details = tr(R.string.folder), state = ItemState.FAILED, readable = false, message = tr(R.string.this_folder_can_t_be_read))
                 }
             }
         }
@@ -605,11 +611,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun message(e: Throwable): String = when (e) {
-        is SfeException -> e.message ?: "Something went wrong."
-        is OutOfMemoryError -> "The phone ran out of memory for this file."
-        is SecurityException -> "The app lost access to this file or folder. Add it again."
-        is IOException -> e.message?.takeIf { it.isNotBlank() }?.let { "Could not read or write: $it" } ?: "Could not read or write the file."
-        else -> e.message ?: e.javaClass.simpleName
+        is SfeException -> e.message?.let(L10n::message) ?: tr(R.string.something_went_wrong)
+        is OutOfMemoryError -> tr(R.string.the_phone_ran_out_of_memory)
+        is SecurityException -> tr(R.string.the_app_lost_access_to_this)
+        is IOException -> e.message?.takeIf { it.isNotBlank() }?.let { tr(R.string.could_not_read_or_write, L10n.message(it)) } ?: tr(R.string.could_not_read_or_write_the)
+        else -> e.message?.let(L10n::message) ?: e.javaClass.simpleName
     }
 
     private suspend fun update(mode: Mode, id: Long, change: (Item) -> Item) = withContext(Dispatchers.Main) {
@@ -621,10 +627,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Problems that stop encryption, in plain words. */
     fun encryptIssues(): List<String> =
         if (lockWithKey) {
-            if (chosenRecipients().isEmpty()) listOf("Choose at least one person to encrypt for.") else emptyList()
+            if (chosenRecipients().isEmpty()) listOf(tr(R.string.choose_at_least_one_person_to)) else emptyList()
         } else {
-            Passwords.policyIssues(password, confirm)
-        } + if (signer != null && signPassphrase.isEmpty()) listOf("Type the passphrase of the key you sign with.") else emptyList()
+            Passwords.policyIssues(password, confirm).map(L10n::message)
+        } + if (signer != null && signPassphrase.isEmpty()) listOf(tr(R.string.type_the_passphrase_of_the_key)) else emptyList()
 
     fun startEncrypt() {
         if (busy) return
@@ -635,14 +641,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pw = if (lockWithKey) null else password
         val hide = hideNames
         val packing = pack && todo.size >= 2
-        val bundleName = Names.safeFilename(packName.trim(), "My files")
+        val bundleName = Names.safeFilename(packName.trim(), tr(R.string.my_files))
         val params = level.params
         val replace = replaceExisting
         val signWith = signer
         val signPhrase = signPassphrase
         cancelFlag.set(false)
         encryptSummary = null
-        _work.value = Work(Mode.ENCRYPT, 0f, if (signWith != null) "Unlocking the key you sign with…" else "Preparing…")
+        _work.value = Work(Mode.ENCRYPT, 0f, if (signWith != null) tr(R.string.unlocking_the_key_you_sign_with) else tr(R.string.preparing))
         viewModelScope.launch(Dispatchers.IO) {
             // Unlock the signing key once for the whole run; a wrong passphrase stops before anything is written.
             val signing = signWith?.let { runCatching { it.unlock(signPhrase) } }
@@ -650,7 +656,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 todo.forEach { item -> update(Mode.ENCRYPT, item.id) { it.copy(state = ItemState.FAILED, message = message(e)) } }
                 withContext(Dispatchers.Main) {
                     _work.value = null
-                    encryptSummary = Summary(Mode.ENCRYPT, 0, todo.size, outputLabel ?: "the save folder")
+                    encryptSummary = Summary(Mode.ENCRYPT, 0, todo.size, outputLabel ?: tr(R.string.the_save_folder))
                 }
                 return@launch
             }
@@ -670,13 +676,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 var created: Uri? = null
                 val result = runCatching {
                     if (items.any { it.isFolder && storage.isInside(tree, it.uri) }) {
-                        throw IOException("Choose a save folder outside the folder being encrypted.")
+                        throw IOException(tr(R.string.choose_a_save_folder_outside_the))
                     }
-                    _work.value = Work(Mode.ENCRYPT, base.toFloat() / total, if (pw == null) "Encrypting $name" else "Deriving key for $name…")
+                    _work.value = Work(Mode.ENCRYPT, base.toFloat() / total, if (pw == null) tr(R.string.encrypting, name) else tr(R.string.deriving_key_for, name))
                     val (uri, outName) = storage.newOutputFile(tree, outDir, Names.encryptedName(name, hide), replace, "application/octet-stream")
                     created = uri
                     val progress = { done: Long, _: Long ->
-                        _work.value = Work(Mode.ENCRYPT, ((base + done).toFloat() / total).coerceIn(0f, 1f), "Encrypting $name")
+                        _work.value = Work(Mode.ENCRYPT, ((base + done).toFloat() / total).coerceIn(0f, 1f), tr(R.string.encrypting, name))
                     }
                     storage.write(uri).use { out ->
                         if (single != null && !single.isFolder) {
@@ -708,10 +714,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ok += items.size
                     items.forEach { item ->
                         update(Mode.ENCRYPT, item.id) {
-                            it.copy(state = ItemState.DONE, outputUri = uri, outputName = outName, message = if (packing) "Packed into $outName" else "Saved as $outName")
+                            it.copy(state = ItemState.DONE, outputUri = uri, outputName = outName, message = if (packing) tr(R.string.packed_into, outName) else tr(R.string.saved_as, outName))
                         }
                     }
-                    withContext(Dispatchers.Main) { record(true, name, items.sumOf { it.size ?: 0L }, true, "Saved as $outName") }
+                    withContext(Dispatchers.Main) { record(true, name, items.sumOf { it.size ?: 0L }, true, tr(R.string.saved_as, outName)) }
                 }.onFailure { e ->
                     created?.let { storage.delete(it) }
                     val cancelled = e is CancelledException
@@ -725,14 +731,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             signKey?.seed?.fill(0)
             withContext(Dispatchers.Main) {
                 _work.value = null
-                encryptSummary = Summary(Mode.ENCRYPT, ok, failed, outputLabel ?: "the save folder")
+                encryptSummary = Summary(Mode.ENCRYPT, ok, failed, outputLabel ?: tr(R.string.the_save_folder))
                 if (failed == 0 && ok > 0) {
                     password = ""
                     confirm = ""
                     suggested = null
                     signPassphrase = ""
                 }
-                if (cancelFlag.get()) notice = "Cancelled. Nothing was left half-written."
+                if (cancelFlag.get()) notice = tr(R.string.cancelled_nothing_was_left_half_written)
             }
         }
     }
@@ -778,7 +784,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val replace = replaceExisting
         cancelFlag.set(false)
         decryptSummary = null
-        _work.value = Work(Mode.DECRYPT, 0f, "Preparing…")
+        _work.value = Work(Mode.DECRYPT, 0f, tr(R.string.preparing))
         viewModelScope.launch(Dispatchers.IO) {
             val outDir = storage.rootDoc(tree)
             val total = todo.sumOf { it.size ?: 0L }.coerceAtLeast(1)
@@ -793,13 +799,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val sink = SafSink(storage, tree, outDir, replace)
                 _work.value = Work(
                     Mode.DECRYPT, base.toFloat() / total,
-                    if (item.publicKey) "Unlocking your key for ${item.name}…" else "Checking the password for ${item.name}…",
+                    if (item.publicKey) tr(R.string.unlocking_your_key_for, item.name) else tr(R.string.checking_the_password_for, item.name),
                 )
                 val result = runCatching {
                     val size = item.size ?: storage.sizeOf(item.uri)
                     storage.open(item.uri).use { input ->
                         Engine.decrypt(input, size, item.name, pw, sink, { done, _ ->
-                            _work.value = Work(Mode.DECRYPT, ((base + done).toFloat() / total).coerceIn(0f, 1f), "Decrypting ${item.name}")
+                            _work.value = Work(Mode.DECRYPT, ((base + done).toFloat() / total).coerceIn(0f, 1f), tr(R.string.decrypting, item.name))
                         }, cancelFlag::get, identities)
                     }
                 }
@@ -812,12 +818,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     update(Mode.DECRYPT, item.id) {
                         it.copy(
                             state = ItemState.DONE, outputUri = sink.created, outputName = outName, outputIsFolder = sink.isFolder,
-                            message = (if (sink.isFolder) "Restored the folder $outName" else "Restored as $outName") +
+                            message = (if (sink.isFolder) tr(R.string.restored_the_folder, outName) else tr(R.string.restored_as, outName)) +
                                 (signedNote?.let { s -> ". $s." } ?: ""),
                             signerKeyText = unknownSigner?.toText(),
                         )
                     }
-                    withContext(Dispatchers.Main) { record(false, item.name, r.sizeBytes, true, "Restored as $outName") }
+                    withContext(Dispatchers.Main) { record(false, item.name, r.sizeBytes, true, tr(R.string.restored_as, outName)) }
                 }.onFailure { e ->
                     sink.rollback()
                     val cancelled = e is CancelledException
@@ -829,25 +835,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             withContext(Dispatchers.Main) {
                 _work.value = null
-                decryptSummary = Summary(Mode.DECRYPT, ok, failed, outputLabel ?: "the save folder")
+                decryptSummary = Summary(Mode.DECRYPT, ok, failed, outputLabel ?: tr(R.string.the_save_folder))
                 if (failed == 0 && ok > 0) {
                     decryptPassword = ""
                     keyPassphrase = ""
                     forgetUnlockedKey()
                 }
                 if (todo.any { it.publicKey }) refreshKeys() // an unlocked key's full public key is now remembered
-                if (cancelFlag.get()) notice = "Cancelled. Nothing was left half-written."
+                if (cancelFlag.get()) notice = tr(R.string.cancelled_nothing_was_left_half_written)
             }
         }
     }
 
     /** What stops decrypting [todo], in plain words, or null. */
     fun decryptIssue(todo: List<Item> = decryptItems.filter { it.readable && it.state != ItemState.DONE }): String? = when {
-        todo.isEmpty() -> "Add an encrypted file first."
-        todo.any { !it.publicKey } && decryptPassword.isEmpty() -> "Type the password used to encrypt it."
-        todo.any { it.publicKey } && myKeys.isEmpty() -> "Add your key on the Keys page to open files encrypted for you."
+        todo.isEmpty() -> tr(R.string.add_an_encrypted_file_first)
+        todo.any { !it.publicKey } && decryptPassword.isEmpty() -> tr(R.string.type_the_password_used_to_encrypt)
+        todo.any { it.publicKey } && myKeys.isEmpty() -> tr(R.string.add_your_key_on_the_keys)
         todo.any { it.publicKey } && keyPassphrase.isEmpty() && unlockedKeyId != decryptKeyId ->
-            if (biometricOn.any { it == decryptKeyId }) "Unlock your key with your fingerprint, or type its passphrase." else "Type your key's passphrase."
+            if (biometricOn.any { it == decryptKeyId }) tr(R.string.unlock_your_key_with_your_fingerprint) else tr(R.string.type_your_key_s_passphrase)
         else -> null
     }
 
@@ -865,5 +871,3 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val KEYS_PAGE = 5
     }
 }
-
-private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"

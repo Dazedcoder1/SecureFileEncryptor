@@ -1,5 +1,6 @@
 package io.github.dazedcoder1.sfe
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -20,6 +21,11 @@ import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+
+    /** The app shows its text in the language picked in Settings (English unless changed). */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(L10n.wrap(newBase, Prefs(newBase).language))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
