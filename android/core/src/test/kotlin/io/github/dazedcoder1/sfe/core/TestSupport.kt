@@ -67,3 +67,27 @@ fun decryptBytes(file: ByteArray, password: String = "correct horse battery stap
         dir.deleteRecursively()
     }
 }
+
+/** What any recipient can do: read the file key, the header and every segment. */
+class OpenedFile(val raw: ByteArray, val key: ByteArray, val prefix: ByteArray, val segments: List<ByteArray>)
+
+fun openV5(file: ByteArray, key: PrivateKey): OpenedFile {
+    val input = ByteArrayInputStream(file)
+    val count = HeaderV3.checkPrelude(file.copyOf(HeaderV3.PRELUDE_SIZE))
+    val raw = file.copyOf(HeaderV3.sizeFor(count))
+    input.skip(raw.size.toLong())
+    val header = HeaderV3.unpack(raw)
+    val fileKey = Kdf.hkdf(Engine.unwrapFileKey(header, listOf(key)), "SFEP v3 encryption key".toByteArray())
+    val reader = SegmentReader(input, fileKey, header.noncePrefix, raw, 8192)
+    val segments = mutableListOf<ByteArray>()
+    while (!reader.finished) segments += reader.readSegment().first
+    return OpenedFile(raw, fileKey, header.noncePrefix, segments)
+}
+
+fun writeSegments(o: OpenedFile, segments: List<ByteArray>): ByteArray {
+    val out = ByteArrayOutputStream()
+    out.write(o.raw)
+    val writer = SegmentWriter(out, o.key, o.prefix, o.raw)
+    segments.forEachIndexed { i, s -> writer.writeSegment(s, final = i == segments.size - 1) }
+    return out.toByteArray()
+}

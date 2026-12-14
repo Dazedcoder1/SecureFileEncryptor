@@ -73,10 +73,15 @@ function fp(text) {
   return f;
 }
 
-async function copyPublic(publicKey, name) {
+// A key imported from a backup only learns its signing key when it is first unlocked
+// (on Decrypt, or with Sign as on Encrypt). Until then its public key can't be used to check signatures.
+const NO_SIGNING_KEY = 'This copy has no signing key yet, so people can encrypt for you but not check files you sign. Use the key once (Decrypt, or Sign as on Encrypt), then share it again.';
+
+async function copyPublic(k) {
   try {
-    await navigator.clipboard.writeText(publicKeyText(publicKey, name));
-    banner('Public key copied', `Paste it into an email or chat. Fingerprint: ${fingerprint(publicKey)}`);
+    await navigator.clipboard.writeText(publicKeyText(k.publicKey, k.name, k.signingKey));
+    const sub = `Paste it into an email or chat. Fingerprint: ${fingerprint(k.publicKey, k.signingKey)}`;
+    banner('Public key copied', k.yours && !k.signingKey ? `${sub}. ${NO_SIGNING_KEY}` : sub);
   } catch {
     banner("Couldn't copy the public key", 'Save it to a file instead.', true);
   }
@@ -98,7 +103,7 @@ function render() {
     list.append(
       row('key', key.name, sub, [
         button('QR', 'qr', () => showQr(key), 'Show the fingerprint as a QR code'),
-        button('Copy', 'copy', () => copyPublic(key.publicKey, key.name), 'Copy public key'),
+        button('Copy', 'copy', () => copyPublic({ ...key, yours: true }), 'Copy public key'),
         button('Share', 'upload', () => savePublic(key), 'Save public key to share'),
         button('Backup', 'download', () => backup(key), 'Save a backup of the private key'),
         trash(`Delete your key “${key.name}”`, () => removeMine(key)),
@@ -114,7 +119,7 @@ function render() {
     sub.append(fp(c.fingerprint));
     people.append(
       row('users', c.name, sub, [
-        button('Copy', 'copy', () => copyPublic(c.publicKey, c.name), 'Copy public key'),
+        button('Copy', 'copy', () => copyPublic(c), 'Copy public key'),
         trash(`Remove “${c.name}”`, () => removeContact(c)),
       ]),
     );
@@ -147,7 +152,8 @@ export function matchFingerprint(found, { mine: own = mine, contacts: people = c
 
 function pendingFingerprint() {
   try {
-    return fingerprint(parsePublicKey($('contact-text').value.trim()).key);
+    const { key, signingKey } = parsePublicKey($('contact-text').value.trim());
+    return fingerprint(key, signingKey);
   } catch {
     return '';
   }
@@ -177,8 +183,8 @@ async function refresh() {
 
 function savePublic(key) {
   const name = safeFilename(key.name, 'public key') + PUBLIC_EXTENSION;
-  h.saveBlob(new Blob([publicKeyText(key.publicKey, key.name)], { type: 'text/plain' }), name);
-  banner('Public key saved', 'Send this file to the people who will send you files.');
+  h.saveBlob(new Blob([publicKeyText(key.publicKey, key.name, key.signingKey)], { type: 'text/plain' }), name);
+  banner('Public key saved', key.signingKey ? 'Send this file to the people who will send you files.' : NO_SIGNING_KEY);
 }
 
 function backup(key) {
@@ -224,7 +230,7 @@ async function create() {
   $('new-key-label').textContent = 'Creating…';
   try {
     const key = await h.runJob({ type: 'create-key', name, passphrase: pass });
-    await store.addMine(key.file);
+    await store.addMine(key.file, key.signingKey);
     for (const id of ['new-key-name', 'new-key-pass', 'new-key-pass2']) $(id).value = '';
     showCreate(false);
     await refresh();
@@ -267,9 +273,10 @@ function updateContactCheck() {
     return;
   }
   try {
-    const { key, name } = parsePublicKey(text);
+    const { key, name, signingKey } = parsePublicKey(text);
     if (name && !$('contact-name').value) $('contact-name').placeholder = name;
-    check.textContent = `Valid key. Fingerprint: ${fingerprint(key)}. Ask the person to read theirs to you to be sure it really is their key.`;
+    check.textContent = `Valid key. Fingerprint: ${fingerprint(key, signingKey)}. Ask the person to read theirs to you to be sure it really is their key.`;
+    if (!signingKey) check.textContent += ' This is an older key without a signing key: you can encrypt for them, but not check files they sign.';
   } catch (err) {
     check.textContent = err.message;
     check.classList.add('danger');
@@ -284,13 +291,25 @@ async function addContact() {
     $('contact-name').value = '';
     $('contact-name').placeholder = 'Their name (optional)';
     await refresh();
-    banner(`Added “${c.name}”`, 'You can now encrypt files for them on the Encrypt page.');
+    if (c.upgraded) {
+      banner(`Updated “${c.name}”`, `Their key now includes a signing key, so its fingerprint changed to ${c.fingerprint}. Compare it with them once more.`);
+    } else {
+      banner(`Added “${c.name}”`, 'You can now encrypt files for them on the Encrypt page.');
+    }
   } catch (err) {
     banner("Couldn't add the contact", err.message, true);
   }
 }
 
 // ---------------------------------------------------------------- wiring
+
+/** Fills in Add a contact with a public key (for example a file's signer), for the person to check and add. */
+export function addContactFrom(text) {
+  $('contact-text').value = text;
+  $('contact-name').value = '';
+  updateContactCheck();
+  $('contact-name').focus();
+}
 
 /** Called when the Keys page is shown. */
 export async function showKeys() {

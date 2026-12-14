@@ -30,6 +30,18 @@ class InteropTest {
             val out = kotlin.io.path.createTempDirectory().toFile()
             try {
                 val sink = DirSink(out)
+                if (case.has("refuse")) {
+                    // A forged file: it must not open, and nothing may be kept.
+                    val me = if (case.has("seed")) listOf(PrivateKey(hex(case.getString("seed")))) else null
+                    val e = assertFailsWith<CorruptedFileException>(case.getString("file")) {
+                        file.inputStream().use {
+                            Engine.decrypt(it, file.length(), file.name, case.optString("password").ifEmpty { null }, sink, identities = me?.let { k -> { k } })
+                        }
+                    }
+                    assertTrue(e.message!!.contains(case.getString("refuse")), "refused for another reason: ${e.message}")
+                    println("ok    ${case.getString("file")} (refused)")
+                    continue
+                }
                 val r = if (case.has("seed")) {
                     // Version 3: ``seed`` opens it, ``others`` must not.
                     val others = case.optJSONArray("others") ?: JSONArray()
@@ -50,6 +62,11 @@ class InteropTest {
                 assertEquals(case.optInt("version", r.formatVersion), r.formatVersion, case.getString("file"))
                 assertEquals(case.getString("kind"), r.kind, case.getString("file"))
                 assertEquals(case.getString("name"), r.name, case.getString("file"))
+                if (case.has("signer")) {
+                    assertEquals(case.getString("signer"), r.signer?.fingerprint, "signer of ${case.getString("file")}")
+                } else {
+                    assertEquals(null, r.signer, "unexpected signer in ${case.getString("file")}")
+                }
                 if (r.kind == "file") {
                     val data = sink.single!!.readBytes()
                     assertEquals(case.getLong("size"), data.size.toLong())
@@ -76,7 +93,8 @@ class InteropTest {
             assertEquals(k.getString("name"), Keys.keyFileInfo(data).name, k.getString("file"))
             val unlocked = Keys.unlock(data, k.getString("passphrase"))
             assertEquals(k.getString("seed"), unlocked.seed.joinToString("") { "%02x".format(it) }, k.getString("file"))
-            assertEquals(k.getString("fingerprint"), Keys.fingerprint(unlocked.publicKey))
+            assertEquals(k.getString("fingerprint"), unlocked.public.fingerprint)
+            if (k.has("fingerprint_v1")) assertEquals(k.getString("fingerprint_v1"), unlocked.public.fingerprintV1)
             val text = Keys.parsePublicKey(k.getString("text"))
             assertEquals(k.getString("fingerprint"), text.fingerprint)
             assertEquals(k.getString("text"), text.toText(), "public key text of ${k.getString("file")}")
@@ -163,13 +181,49 @@ class InteropTest {
             .put("kind", "folder").put("name", "Photos").put("version", 3).put("dirs", JSONArray().put("Photos"))
             .put("files", JSONArray().put(JSONObject().put("path", "Photos/a.jpg").put("sha256", sha(photo)))))
 
+        // Versions 4 and 5: signed by Dave. ``signer`` is his fingerprint; ``refuse`` files must not open.
+        val dave = PrivateKey(content(32, 25), "Dave")
+        fun addSigned(label: String, name: String, data: ByteArray, opener: PrivateKey?, recipients: List<PrivateKey> = emptyList()): File {
+            val target = File(dir, "$label.sfep")
+            FileOutputStream(target).use {
+                Engine.encryptFile(
+                    ByteArrayInputStream(data), data.size.toLong(), name, 1765500000.0, it, if (opener == null) password else null,
+                    FAST, 4096, recipients = recipients.map(::pub), signer = dave,
+                )
+            }
+            val case = JSONObject().put("file", target.name).put("kind", "file").put("name", name).put("size", data.size)
+                .put("sha256", sha(data)).put("signer", dave.public.fingerprint).put("version", if (opener == null) 4 else 5)
+            if (opener == null) case.put("password", password) else case.put("seed", hexOf(opener.seed)).put("others", JSONArray().put(hexOf(carol.seed)))
+            cases.put(case)
+            return target
+        }
+        val signed = addSigned("v5-signed", "signed.bin", content(4096 * 2 + 3, 26), bob, listOf(alice, bob))
+        addSigned("v5-signed-empty", "empty.txt", ByteArray(0), alice, listOf(alice))
+        addSigned("v4-signed", "signed with a password.txt", "Signed and locked.\n".toByteArray(), null)
+        val notes = content(300, 27)
+        FileOutputStream(File(dir, "v5-signed-folder.sfep")).use {
+            Engine.encryptFolder(
+                "Docs", listOf(FolderItem("b.txt", false, notes.size.toLong(), 1765500000) { ByteArrayInputStream(notes) }),
+                it, null, chunkSize = 4096, recipients = listOf(pub(bob)), signer = dave,
+            )
+        }
+        cases.put(JSONObject().put("file", "v5-signed-folder.sfep").put("seed", hexOf(bob.seed)).put("others", JSONArray().put(hexOf(carol.seed)))
+            .put("kind", "folder").put("name", "Docs").put("version", 5).put("signer", dave.public.fingerprint).put("dirs", JSONArray().put("Docs"))
+            .put("files", JSONArray().put(JSONObject().put("path", "Docs/b.txt").put("sha256", sha(notes)))))
+        // Alice, a recipient of Dave's signed file, changes its content and keeps Dave's signature.
+        val opened = openV5(signed.readBytes(), alice)
+        val forged = writeSegments(opened, listOf(opened.segments.first(), "Changed by Alice.".toByteArray(), opened.segments.last()))
+        File(dir, "v5-forged.sfep").writeBytes(forged)
+        cases.put(JSONObject().put("file", "v5-forged.sfep").put("seed", hexOf(bob.seed)).put("others", JSONArray().put(hexOf(carol.seed)))
+            .put("refuse", "signature").put("version", 5))
+
         val keyPhrase = java.text.Normalizer.normalize("kéy passphrase ✓", java.text.Normalizer.Form.NFD)
         val keys = JSONArray()
         for ((key, params) in listOf(alice to FAST, bob to KdfParams(Kdf.SCRYPT, 14, 8, 1))) {
             val file = "${key.name.lowercase()}.sfekey"
             File(dir, file).writeBytes(Keys.seal(key, keyPhrase, params))
             keys.put(JSONObject().put("file", file).put("passphrase", keyPhrase).put("name", key.name).put("seed", hexOf(key.seed))
-                .put("fingerprint", Keys.fingerprint(key.publicKey)).put("text", Keys.publicKeyText(key.publicKey, key.name)))
+                .put("fingerprint", key.public.fingerprint).put("fingerprint_v1", key.public.fingerprintV1).put("text", key.public.toText()))
         }
 
         File(dir, "manifest.json").writeText(JSONObject().put("cases", cases).put("keys", keys).toString(1))

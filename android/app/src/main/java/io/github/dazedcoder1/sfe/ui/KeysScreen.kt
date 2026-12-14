@@ -45,6 +45,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +100,52 @@ fun RecipientsCard(vm: MainViewModel, busy: Boolean) {
         if (rows.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text("Tick yourself too if you want to open the files later.", color = p.muted, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Encrypt page: sign the files with one of your keys, so people who open them see they came from you. */
+@Composable
+fun SignCard(vm: MainViewModel, busy: Boolean) {
+    val p = LocalPalette.current
+    SfeCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle("Sign as", Modifier.weight(1f))
+            TextButton(onClick = vm::openKeys, contentPadding = PaddingValues(0.dp)) {
+                Text("Manage keys", color = p.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (vm.myKeys.isEmpty()) {
+            Text(
+                "Optional. Create your own key on the Keys page to sign files, so people can see they came from you.",
+                color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
+            )
+            return@SfeCard
+        }
+        val chosen = vm.signer
+        val rows = listOf<Pair<String?, String>>(null to "Don't sign") + vm.myKeys.map { it.id to it.name }
+        for ((id, label) in rows) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !busy) { vm.chooseSigner(id) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = id == chosen?.id, onClick = { vm.chooseSigner(id) }, enabled = !busy,
+                    colors = RadioButtonDefaults.colors(selectedColor = p.accent, unselectedColor = p.muted),
+                )
+                Text(label, color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (chosen != null) {
+            PasswordField(vm.signPassphrase, { vm.signPassphrase = it }, "Passphrase of “${chosen.name}”", enabled = !busy)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Whoever opens the files sees they were signed with this key, and whether they changed after signing. They see your name only if they saved your public key.",
+                color = p.muted, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+        } else {
+            Text("Optional. Signing shows who the files came from, and that no one changed them.", color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -243,6 +290,11 @@ fun KeysScreen(vm: MainViewModel) {
     var pasted by rememberSaveable { mutableStateOf("") }
     var pastedName by rememberSaveable { mutableStateOf("") }
     val parsed = remember(pasted) { if (pasted.isBlank()) null else runCatching { Keys.parsePublicKey(pasted) } }
+    // A file's unknown signer, sent here with "Save key": put it in the "Add someone's key" box.
+    LaunchedEffect(vm.pendingContact) {
+        vm.pendingContact?.let { pasted = it; pastedName = "" }
+        vm.pendingContact = null
+    }
 
     PageList {
         item {
@@ -314,6 +366,13 @@ fun KeysScreen(vm: MainViewModel) {
                             }
                         }
                     }
+                }
+                if (vm.myKeys.any { !it.public.canSign }) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "To share a key that can also sign, use it once first: open a file with it or sign with it. Until then, Share gives the older key, which only encrypts.",
+                        color = p.muted, fontSize = 12.sp, lineHeight = 17.sp,
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(

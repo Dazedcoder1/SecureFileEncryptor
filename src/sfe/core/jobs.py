@@ -26,6 +26,8 @@ class BatchOptions:
     params: KdfParams | None = None  # encrypt only: KDF cost
     recipients: tuple[PublicKey, ...] = ()  # encrypt only: public keys instead of a password
     identities: engine.Identities | None = None  # decrypt only: private keys for public-key files
+    # encrypt only: sign every file with this key (or a function that unlocks it, called once per file)
+    signer: PrivateKey | Callable[[], PrivateKey] | None = None
 
 
 def unlock_once(load: Callable[[], list[PrivateKey]]) -> Callable[[], list[PrivateKey]]:
@@ -66,6 +68,7 @@ class ItemOutcome:
     size_bytes: int = 0
     message: str = ""
     legacy_format: bool = False
+    signer: PublicKey | None = None  # decrypt: who signed the file (checked)
 
 
 @dataclass
@@ -182,12 +185,22 @@ def run_batch(
 def _run_one(mode, source: Path, password: bytes, options: BatchOptions, progress, cancel) -> ItemOutcome:
     out_dir = options.output_dir if options.output_dir is not None else source.parent
     if mode == ENCRYPT:
+        signer = options.signer() if callable(options.signer) else options.signer
         target = resolve_target(out_dir / encrypted_name(source, options.hide_names), options.overwrite)
         fn = engine.encrypt_folder if source.is_dir() else engine.encrypt_file
         if options.recipients:
-            result = fn(source, target, recipients=options.recipients, progress=progress, cancel=cancel)
+            result = fn(
+                source,
+                target,
+                recipients=options.recipients,
+                progress=progress,
+                cancel=cancel,
+                signer=signer,
+            )
         else:
-            result = fn(source, target, password, params=options.params, progress=progress, cancel=cancel)
+            result = fn(
+                source, target, password, params=options.params, progress=progress, cancel=cancel, signer=signer
+            )
         return ItemOutcome(source, True, result.destination, result.kind, result.size_bytes)
     if source.is_dir():
         raise CryptoError("Pick the encrypted .sfep file, not a folder.")
@@ -203,5 +216,11 @@ def _run_one(mode, source: Path, password: bytes, options: BatchOptions, progres
         cancel=cancel,
     )
     return ItemOutcome(
-        source, True, result.destination, result.kind, result.size_bytes, legacy_format=result.format_version == 1
+        source,
+        True,
+        result.destination,
+        result.kind,
+        result.size_bytes,
+        legacy_format=result.format_version == 1,
+        signer=result.signer,
     )

@@ -2,7 +2,8 @@
  * Key pairs for public-key encryption, matching sfe/core/keys.py and docs/FORMAT.md.
  *
  * - A public key travels as text: a few `#` comment lines for people and one
- *   `sfepub1<base64url(kem_id || key || checksum)>` line.
+ *   `sfepub1<base64url(kem_id || key || checksum)>` line, or, with its signing key,
+ *   `sfepub2<base64url(kem_id || key || signing key || checksum)>`.
  * - A private key is a 32-byte X-Wing seed, kept only as a `.sfekey` file: sealed with
  *   AES-256-GCM under a key from the passphrase (Argon2id, as for password files).
  *   Name, creation time and public key are readable without the passphrase and are
@@ -13,9 +14,11 @@ import { invalidKey, SfeError } from './errors.js';
 import { LEVELS, validateParams } from './format.js';
 import { deriveMasterKey, equalBytes, hkdf, importAesKey, passwordBytes, subtle } from './kdf.js';
 import { checkPublicKey, newSeed, PUBLIC_KEY_SIZE, publicKeyOf, SEED_SIZE } from './pq.js';
+import { checkSigningKey, SIGNING_KEY_SIZE, signingKeyOf } from './sig.js';
 
 export const KEM_XWING = 1;
-export const PUBLIC_PREFIX = 'sfepub1';
+export const PUBLIC_PREFIX = 'sfepub1'; // encryption key only
+export const PUBLIC_PREFIX_V2 = 'sfepub2'; // encryption key and signing key
 export const PUBLIC_EXTENSION = '.sfepub';
 export const PRIVATE_EXTENSION = '.sfekey';
 export const MAX_NAME_LENGTH = 64;
@@ -26,6 +29,7 @@ const PRIV_VERSION = 1;
 const PRIV_HEAD_SIZE = 54;
 const PRIV_INFO = enc.encode('SFE private key file v1');
 const FINGERPRINT_DOMAIN = enc.encode('SFE public key fingerprint v1');
+const FINGERPRINT_DOMAIN_V2 = enc.encode('SFE public key fingerprint v2');
 const TAG = 16;
 
 const damagedPublic = () => invalidKey('This public key is damaged (it may have been copied incompletely).');
@@ -50,15 +54,27 @@ export function cleanName(name) {
 }
 
 // ---------------------------------------------------------------- public keys
-/** 20 hex digits in groups of four, for checking a key with its owner. */
-export function fingerprint(publicKey, kemId = KEM_XWING) {
-  const digest = sha256(concat(FINGERPRINT_DOMAIN, Uint8Array.of(kemId), publicKey));
-  const hex = Array.from(digest.subarray(0, 10), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return hex.match(/.{4}/g).join(' ');
+const group = (digest) =>
+  Array.from(digest.subarray(0, 10), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase().match(/.{4}/g).join(' ');
+
+/**
+ * 20 hex digits in groups of four, for checking a key with its owner. Covers the
+ * signing key too when there is one (fingerprint v2).
+ */
+export function fingerprint(publicKey, signingKey) {
+  if (!signingKey?.length) return fingerprintV1(publicKey);
+  return group(sha256(concat(FINGERPRINT_DOMAIN_V2, Uint8Array.of(KEM_XWING), publicKey, signingKey)));
 }
 
-/** Fingerprint without spaces, lower case: used as the key's id. */
-export const keyId = (publicKey) => fingerprint(publicKey).replace(/ /g, '').toLowerCase();
+/** The fingerprint of the encryption key alone (what sfepub1 keys show). */
+export const fingerprintV1 = (publicKey) => group(sha256(concat(FINGERPRINT_DOMAIN, Uint8Array.of(KEM_XWING), publicKey)));
+
+/** Version 1 fingerprint without spaces, lower case: the key's id. It stays the same when a contact gets its signing key. */
+export const keyId = (publicKey) => fingerprintV1(publicKey).replace(/ /g, '').toLowerCase();
+
+/** True if both are the same complete key, signing key included. */
+export const sameSigner = (a, b) =>
+  Boolean(a?.signingKey?.length) && equalBytes(a.key, b.key) && equalBytes(a.signingKey, b.signingKey ?? new Uint8Array(0));
 
 const b64url = (bytes) => {
   let bin = '';
@@ -71,39 +87,55 @@ const fromB64url = (text) => {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
 
-/** The one-line form: `sfepub1…`. */
-export function encodePublicKey(publicKey) {
-  const body = concat(Uint8Array.of(KEM_XWING), publicKey);
-  return PUBLIC_PREFIX + b64url(concat(body, sha256(body).subarray(0, 4)));
+/** The one-line form: `sfepub1…`, or `sfepub2…` with a signing key. */
+export function encodePublicKey(publicKey, signingKey) {
+  const signed = Boolean(signingKey?.length);
+  const body = concat(Uint8Array.of(KEM_XWING), publicKey, signed ? signingKey : new Uint8Array(0));
+  return (signed ? PUBLIC_PREFIX_V2 : PUBLIC_PREFIX) + b64url(concat(body, sha256(body).subarray(0, 4)));
 }
 
 /** The text people send each other, as the desktop app writes it. */
-export function publicKeyText(publicKey, name = '') {
+export function publicKeyText(publicKey, name = '', signingKey) {
   const lines = ['# Secure File Encryptor public key'];
   const clean = cleanName(name);
   if (clean) lines.push(`# Name: ${clean}`);
-  lines.push(`# Fingerprint: ${fingerprint(publicKey)}`, encodePublicKey(publicKey), '');
+  lines.push(`# Fingerprint: ${fingerprint(publicKey, signingKey)}`, encodePublicKey(publicKey, signingKey), '');
   return lines.join('\n');
 }
 
-/** Read one `sfepub1…` line (spaces and line breaks inside it are ignored). */
-export function decodePublicKey(line) {
+/**
+ * Read one `sfepub1…` or `sfepub2…` line (spaces and line breaks inside it are ignored).
+ * @returns {{key: Uint8Array, signingKey: Uint8Array|undefined}}
+ */
+export function decodePublicKeyLine(line) {
   const text = String(line).replace(/\s+/g, '');
-  if (!text.startsWith(PUBLIC_PREFIX)) throw invalidKey('This is not a Secure File Encryptor public key.');
+  let signed;
+  if (text.startsWith(PUBLIC_PREFIX_V2)) signed = true;
+  else if (text.startsWith(PUBLIC_PREFIX)) signed = false;
+  else throw invalidKey('This is not a Secure File Encryptor public key.');
   const raw = fromB64url(text.slice(PUBLIC_PREFIX.length));
   if (raw.length < 6) throw damagedPublic();
   const body = raw.subarray(0, raw.length - 4);
   if (!equalBytes(sha256(body).subarray(0, 4), raw.subarray(raw.length - 4))) throw damagedPublic();
   if (body[0] !== KEM_XWING) throw unknownKem();
-  const key = body.slice(1);
-  if (key.length !== PUBLIC_KEY_SIZE) throw invalidKey('This public key has the wrong length.');
+  if (body.length !== 1 + PUBLIC_KEY_SIZE + (signed ? SIGNING_KEY_SIZE : 0)) {
+    throw invalidKey('This public key has the wrong length.');
+  }
+  const key = body.slice(1, 1 + PUBLIC_KEY_SIZE);
   checkPublicKey(key);
-  return key;
+  if (!signed) return { key, signingKey: undefined };
+  const signingKey = body.slice(1 + PUBLIC_KEY_SIZE);
+  checkSigningKey(signingKey);
+  return { key, signingKey };
 }
+
+/** The encryption key of one public key line. */
+export const decodePublicKey = (line) => decodePublicKeyLine(line).key;
 
 /**
  * Parse a `.sfepub` file or pasted text. The `# Name:` line is optional and only
- * a suggestion. @returns {{key: Uint8Array, name: string}}
+ * a suggestion. `signingKey` is there for `sfepub2` keys only.
+ * @returns {{key: Uint8Array, name: string, signingKey: Uint8Array|undefined}}
  */
 export function parsePublicKey(text) {
   let name = '';
@@ -117,7 +149,7 @@ export function parsePublicKey(text) {
       continue;
     }
     if (keyLine !== null) {
-      if (line.startsWith(PUBLIC_PREFIX)) {
+      if (line.startsWith(PUBLIC_PREFIX) || line.startsWith(PUBLIC_PREFIX_V2)) {
         throw invalidKey('This text holds more than one public key. Add them one at a time.');
       }
       keyLine += line; // a key wrapped over several lines
@@ -126,7 +158,8 @@ export function parsePublicKey(text) {
     }
   }
   if (keyLine === null) throw invalidKey('No public key was found in this text.');
-  return { key: decodePublicKey(keyLine), name: cleanName(name) };
+  const { key, signingKey } = decodePublicKeyLine(keyLine);
+  return { key, name: cleanName(name), signingKey };
 }
 
 // --------------------------------------------------------------- private keys
@@ -172,13 +205,13 @@ export function keyFileInfo(data) {
 
 /**
  * Make a new key pair and seal it with `passphrase`.
- * @returns {Promise<{file: Uint8Array, publicKey: Uint8Array, name: string, created: number}>}
+ * @returns {Promise<{file: Uint8Array, publicKey: Uint8Array, signingKey: Uint8Array, name: string, created: number}>}
  */
 export async function createKey(name, passphrase, { params = LEVELS.standard, seed = newSeed(), created } = {}) {
   const clean = cleanName(name);
   const when = created ?? Math.floor(Date.now() / 1000);
   const file = await sealKey({ seed, name: clean, created: when }, passphrase, params);
-  return { file, publicKey: publicKeyOf(seed), name: clean, created: when };
+  return { file, publicKey: publicKeyOf(seed), signingKey: signingKeyOf(seed), name: clean, created: when };
 }
 
 /** The `.sfekey` bytes for a seed. */
@@ -209,7 +242,8 @@ export async function sealKey({ seed, name, created }, passphrase, params = LEVE
 }
 
 /**
- * Open a `.sfekey` file. @returns {Promise<{seed: Uint8Array, name: string, created: number, publicKey: Uint8Array}>}
+ * Open a `.sfekey` file. The signing key is not stored in the file; it is derived from the seed.
+ * @returns {Promise<{seed: Uint8Array, name: string, created: number, publicKey: Uint8Array, signingKey: Uint8Array}>}
  */
 export async function unlockKey(data, passphrase) {
   const { info, salt, nonce, clear, sealed } = parseKeyFile(data);
@@ -223,5 +257,5 @@ export async function unlockKey(data, passphrase) {
     throw new SfeError('wrong-password', `The passphrase for the key “${info.name || 'unnamed'}” is incorrect.`);
   }
   if (!equalBytes(publicKeyOf(seed), info.publicKey)) throw damagedPrivate();
-  return { seed, name: info.name, created: info.created, publicKey: info.publicKey };
+  return { seed, name: info.name, created: info.created, publicKey: info.publicKey, signingKey: signingKeyOf(seed) };
 }
