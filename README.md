@@ -20,6 +20,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 - **Big files are fine.** Data is streamed in 1 MiB pieces, so a 50 GB video never sits in memory.
 - **Safe writes.** Output appears only when it is complete; a cancelled or failed job leaves nothing half-written behind.
 - **Private by default.** The activity list is off until you turn it on, and even then it stores only time, action, file name, size and result.
+- **No calls home.** The apps don't contact anything unless you use rooms or turn on *Tell me about new versions* (off by default), which asks GitHub once a day for the newest version number.
 - **Light and dark themes**, following your system by default.
 - **Command line** for automation: `sfe encrypt`, `sfe decrypt`, `sfe info`, `sfe keys`.
 - **Opens older files.** Files made by version 1 of this app still decrypt.
@@ -160,6 +161,7 @@ src/sfe/
   gui/         PySide6 desktop app (pages, widgets, theme, icons)
   rooms/       sending files with a code: SPAKE2, the room engine, sfe room
   cli.py       the sfe command
+  updates.py   the opt-in check for a newer release
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry
 scripts/       build.py, make_icons.py, screenshots.py

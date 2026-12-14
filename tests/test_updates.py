@@ -141,13 +141,14 @@ def test_checker_checks_once_a_day_and_remembers_when(store, qtbot):
     assert not checker.check_if_due()  # not again the same day
 
 
-def test_checker_failure_is_quiet_and_retries_later(store, qtbot):
+def test_checker_failure_is_quiet_and_retries_tomorrow(store, qtbot):
     store.update(check_updates=True)
     checker, _ = make_checker(store, error=OSError("offline"))
     with qtbot.waitSignal(checker.failed, timeout=5000) as blocker:
         checker.check_now()
     assert "try again tomorrow" in blocker.args[0]
-    assert store.settings.last_update_check == 0.0
+    assert store.settings.last_update_check == 1_800_000_000.0
+    assert not checker.check_if_due()  # not again until tomorrow
 
 
 def test_settings_switch_and_sidebar_notice(qtbot, tmp_path, monkeypatch):

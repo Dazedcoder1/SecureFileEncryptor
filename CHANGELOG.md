@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+
+- **Update notices, if you want them.** *Tell me about new versions* in Settings is off by default. When on, the desktop app, and the Android app when it was installed from the APK, ask GitHub once a day for the newest version number and show a notice with a link to the release page. Nothing about you or your files is sent, and nothing is downloaded. See SECURITY.md.
+
 ### Fixed
 
 - The room server now limits how often one network can open (30) and join (20) rooms in 10 minutes, so a script can no longer close everyone's waiting rooms by joining them all. Past the limit the website and the Android app say "Too many attempts from this network. Try again later."

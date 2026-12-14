@@ -38,6 +38,15 @@ class Prefs(context: Context) {
         get() = p.getBoolean("secure_screen", false)
         set(v) = p.edit().putBoolean("secure_screen", v).apply()
 
+    /** Ask GitHub once a day for a newer version (APK installs only). Off by default. */
+    var checkUpdates: Boolean
+        get() = p.getBoolean("check_updates", false)
+        set(v) = p.edit().putBoolean("check_updates", v).apply()
+
+    var lastUpdateCheck: Long
+        get() = p.getLong("last_update_check", 0L)
+        set(v) = p.edit().putLong("last_update_check", v).apply()
+
     /** A room server address to use instead of the one this build came with. */
     var roomServer: String
         get() = p.getString("room_server", "") ?: ""

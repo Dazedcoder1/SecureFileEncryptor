@@ -57,6 +57,7 @@ class UpdateChecker(QObject):
             release = (self._check or updates.check)(__version__)
         except Exception as exc:  # noqa: BLE001 (any network problem just means "try again later")
             logger.info("Update check failed: %s", exc)
+            self.settings.update(last_update_check=self._clock())  # one try a day, as the message says
             self._running = False
             self.failed.emit("Couldn't reach GitHub. The app will try again tomorrow.")
             return
