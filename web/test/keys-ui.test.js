@@ -134,6 +134,27 @@ describe('the Keys page', () => {
     expect($('contact-text').value).toBe('');
   });
 
+  it('shows your fingerprint as a QR code, and checks a scanned one', async () => {
+    HTMLDialogElement.prototype.showModal ??= function showModal() { this.open = true; };
+    HTMLDialogElement.prototype.close ??= function close() { this.open = false; };
+    const mineRow = rows('my-keys')[0];
+    const fp = mineRow.querySelector('.fp').textContent;
+    press('Show the fingerprint as a QR code', mineRow);
+    expect($('qr-dialog').open).toBe(true);
+    expect($('qr-canvas').dataset.text).toBe(`SFE-FINGERPRINT:${fp.replace(/ /g, '')}`);
+    expect($('qr-fp').textContent).toBe(fp);
+    $('qr-close').click();
+    expect($('qr-dialog').open).toBe(false);
+
+    const bobFp = rows('contacts')[0].querySelector('.fp').textContent;
+    expect(ui.matchFingerprint(bobFp)).toEqual({ ok: true, text: 'It matches the key you saved for Bob at work.' });
+    expect(ui.matchFingerprint(fp).text).toMatch(/^It's your own key/);
+    expect(ui.matchFingerprint('0000 0000 0000 0000 0000', { pending: '0000 0000 0000 0000 0000' }).ok).toBe(true);
+    const unknown = ui.matchFingerprint('1111 2222 3333 4444 5555');
+    expect(unknown.ok).toBe(false);
+    expect(unknown.text).toMatch(/No key you saved has the fingerprint 1111 2222 3333 4444 5555/);
+  });
+
   it('imports a key backup, and takes a public key file as a contact', async () => {
     const other = await createKey('Alice phone', 'another good passphrase', { params: FAST, created: 1 });
     pickFile('key-import-input', new NodeFile([other.file], 'Alice phone.sfekey'));

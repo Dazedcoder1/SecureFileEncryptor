@@ -152,8 +152,13 @@ class RoomFoldersTest {
         host.session.close()
     }
 
-    /** Sends [files] until the receiver has [after] bytes, then the receiver leaves the room. */
+    /**
+     * Sends [files] until the receiver has [after] bytes, then the receiver leaves the room.
+     * The files must be bigger than [after] plus the sender's 4 MiB window, or the sender
+     * can finish before the receiver leaves.
+     */
     private fun interrupted(dir: File, files: List<RoomSession.Outgoing>, after: Long) {
+        assertTrue(files.sumOf { it.size } > after + 6L * 1024 * 1024, "files too small to be cut off")
         val (host, guest) = pair(guestSaver = RoomSaver(FileFolder(dir)))
         var left = false
         guest.onProgress = {
@@ -171,7 +176,7 @@ class RoomFoldersTest {
     @Test
     fun continuesAfterTheRoomClosed(@TempDir dir: File) {
         val first = content(300_000, 3)
-        val big = content(9 * 1024 * 1024 + 11, 4)
+        val big = content(12 * 1024 * 1024 + 11, 4)
         val files = listOf(inFolders("first.bin", first, listOf("Box")), inFolders("big.bin", big, listOf("Box", "In")))
         interrupted(dir, files, 5L * 1024 * 1024)
         val kept = RoomSaver(FileFolder(dir)).unfinished()
@@ -200,7 +205,7 @@ class RoomFoldersTest {
 
     @Test
     fun saysWhenAFileChangedSinceLastTime(@TempDir dir: File) {
-        val big = content(3 * 1024 * 1024, 5)
+        val big = content(8 * 1024 * 1024, 5)
         interrupted(dir, listOf(inFolders("big.bin", big, emptyList()), inFolders("other.txt", "o".toByteArray(), emptyList())), 1024 * 1024)
         // Same size and date, different bytes near the start: only the SHA-256 can tell.
         val changed = big.copyOf().also { it[10] = (it[10] + 1).toByte() }
@@ -218,13 +223,13 @@ class RoomFoldersTest {
         // Cancelled by the receiver: nothing kept.
         val (host, guest) = pair(guestSaver = RoomSaver(FileFolder(dir)))
         guest.onProgress = { if (it.incoming && it.done > 1024 * 1024) guest.session.cancel(it.id) }
-        assertEquals(RoomSession.SendResult.CANCELLED, host.session.send(listOf(inFolders("big.bin", content(4 * 1024 * 1024, 6), listOf("F")))))
+        assertEquals(RoomSession.SendResult.CANCELLED, host.session.send(listOf(inFolders("big.bin", content(8 * 1024 * 1024, 6), listOf("F")))))
         Thread.sleep(200)
         assertEquals(emptyList<String>(), tree(dir))
         host.session.close()
 
         // Kept when the room closes, gone after Discard.
-        interrupted(dir, listOf(inFolders("big.bin", content(4 * 1024 * 1024, 6), listOf("F"))), 1024 * 1024)
+        interrupted(dir, listOf(inFolders("big.bin", content(8 * 1024 * 1024, 6), listOf("F"))), 1024 * 1024)
         val saver = RoomSaver(FileFolder(dir))
         assertTrue(saver.unfinished().any)
         saver.discard()
@@ -234,7 +239,7 @@ class RoomFoldersTest {
 
     @Test
     fun forgetsUnfinishedFilesAfterADay(@TempDir dir: File) {
-        interrupted(dir, listOf(inFolders("big.bin", content(4 * 1024 * 1024, 7), emptyList())), 1024 * 1024)
+        interrupted(dir, listOf(inFolders("big.bin", content(8 * 1024 * 1024, 7), emptyList())), 1024 * 1024)
         val later = RoomSaver(FileFolder(dir), now = { System.currentTimeMillis() + 23 * 3_600_000L })
         assertTrue(later.unfinished().any)
         val tooLate = RoomSaver(FileFolder(dir), now = { System.currentTimeMillis() + 25 * 3_600_000L })
@@ -244,7 +249,7 @@ class RoomFoldersTest {
 
     @Test
     fun startsOverWhereKeptFilesCannotBeWrittenAgain(@TempDir dir: File) {
-        val big = content(3 * 1024 * 1024, 8)
+        val big = content(8 * 1024 * 1024, 8)
         interrupted(dir, listOf(inFolders("big.bin", big, emptyList())), 1024 * 1024)
         val noAppend = object : SaveFolder by FileFolder(dir) {
             override val canContinue = false

@@ -41,6 +41,11 @@
       </aside>
 
       <main class="content">
+        <div class="update-note" id="update-note" role="status" hidden>
+          <span data-icon="sparkle"></span>
+          <div class="banner-text" id="update-text">A new version of this site is ready.</div>
+          <button class="btn small-btn" id="update-reload">Reload</button>
+        </div>
         <!-- Encrypt and Decrypt share one layout; main.js fills it per page. -->
         <section class="page" id="crypto-page">
           <header class="page-head">
@@ -226,6 +231,7 @@
                 <p class="small" id="contact-check">The fingerprint will show here. Check it with the person before you rely on the key.</p>
                 <div class="key-actions">
                   <button class="btn" id="contact-open"><span data-icon="file"></span>Open file</button>
+                  <button class="btn" id="fp-scan" hidden><span data-icon="camera"></span>Scan fingerprint</button>
                   <button class="btn primary" id="contact-add" disabled><span data-icon="plus"></span>Add</button>
                   <input type="file" id="contact-input" accept=".sfepub,.txt" hidden />
                 </div>
@@ -259,12 +265,13 @@
             </div>
             <div class="card">
               <h2 class="card-title"><span data-icon="link"></span>Join a room</h2>
-              <p class="muted">Type the code the other person gave you.</p>
+              <p class="muted">Type the code the other person gave you, or scan it.</p>
               <form id="room-join-form" class="room-join">
                 <input type="text" id="room-code-input" class="text-input" placeholder="7-guitar-orbit" autocomplete="off"
                   autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-label="Room code" list="room-words" />
                 <datalist id="room-words"></datalist>
                 <button class="btn primary" id="room-join" type="submit">Join</button>
+                <button class="btn" id="room-scan" type="button" hidden><span data-icon="camera"></span>Scan</button>
               </form>
               <div class="small danger" id="room-code-issue" hidden></div>
             </div>
@@ -288,6 +295,8 @@
           <div class="card room-wait" id="room-wait" hidden>
             <div class="section-title">YOUR ROOM CODE</div>
             <div class="room-code" id="room-code"></div>
+            <canvas class="qr" id="room-qr" role="img" aria-label="Room code as a QR code"></canvas>
+            <p class="small center">The other device can scan this: in the app, or with its camera to open this website.</p>
             <div class="room-code-actions">
               <button class="btn" id="room-copy-code"><span data-icon="copy"></span>Copy code</button>
               <button class="btn" id="room-copy-link"><span data-icon="link"></span>Copy link</button>
@@ -358,7 +367,7 @@
           <div class="about">
             <div class="card">
               <h2><span data-icon="shield"></span>Your files stay on your device</h2>
-              <p>Encryption and decryption run inside this page. Files are never uploaded, and once it has loaded it works offline too. The one exception you choose yourself is Rooms, which sends files to another device through a room server, encrypted so the server can't read them.</p>
+              <p>Encryption and decryption run inside this page. Files are never uploaded. After your first visit the site is kept on this device, so it opens and works without an internet connection too. The one exception you choose yourself is Rooms, which sends files to another device through a room server, encrypted so the server can't read them.</p>
             </div>
             <div class="card">
               <h2><span data-icon="file-lock"></span>Works with the desktop app</h2>
@@ -384,6 +393,19 @@
           </div>
         </section>
       </main>
+      <dialog class="sheet" id="scan-dialog" aria-labelledby="scan-title">
+        <h2 id="scan-title">Scan a QR code</h2>
+        <video id="scan-video" class="scan-video" muted playsinline aria-label="Camera"></video>
+        <p class="small" id="scan-note" role="status"></p>
+        <div class="sheet-actions"><button class="btn" id="scan-close" type="button">Close</button></div>
+      </dialog>
+      <dialog class="sheet" id="qr-dialog" aria-labelledby="qr-title">
+        <h2 id="qr-title">Fingerprint QR code</h2>
+        <canvas id="qr-canvas" class="qr" role="img"></canvas>
+        <div class="fp" id="qr-fp"></div>
+        <p class="small" id="qr-note">On their phone or this website, they open Keys and choose Scan fingerprint. It tells them whether the key they saved for you matches.</p>
+        <div class="sheet-actions"><button class="btn primary" id="qr-close" type="button">Done</button></div>
+      </dialog>
     </div>
   </body>
 </html>

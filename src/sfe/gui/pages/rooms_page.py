@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sfe import qr
 from sfe.gui import widgets as w
 from sfe.rooms import relay_url
 from sfe.rooms.code import CodeError, parse_code
@@ -202,6 +203,10 @@ class RoomsPage(QWidget):
         code_row.addWidget(self.copy_btn)
         code_row.addStretch(1)
         card.body.addLayout(code_row)
+        self.qr = w.QrCode()
+        self.qr.setAccessibleName("Room code as a QR code")
+        self.qr.setToolTip("Scan with the other device: in the app, or with its camera to open the website.")
+        card.body.addWidget(self.qr)
         self.detail = w.label("", "Muted", wrap=True)
         card.body.addWidget(self.detail)
         actions = QHBoxLayout()
@@ -374,6 +379,8 @@ class RoomsPage(QWidget):
         self.code_label.setText(code)
         self.code_label.setVisible(bool(code))
         self.copy_btn.setVisible(bool(code))
+        self.qr.set_text(qr.room_link(code) if code else "")
+        self.qr.setVisible(bool(code))
         self.detail.setText(detail)
         self.detail.setVisible(bool(detail))
         self.send_btn.setVisible(False)
@@ -396,8 +403,8 @@ class RoomsPage(QWidget):
         self._show_room(
             "Your room code",
             code,
-            "On the other device, open Rooms (in the app or on the website) and type this code. "
-            "Keep this window open until they join.",
+            "On the other device, open Rooms (in the app or on the website) and type this code, "
+            "or scan the QR code. Keep this window open until they join.",
         )
         self.copy_btn.setText("Copy")
 
@@ -410,6 +417,7 @@ class RoomsPage(QWidget):
             self.status.setText("Connected")
             self.code_label.hide()
             self.copy_btn.hide()
+            self.qr.hide()
             peer = {"web": "the website", "android": "an Android phone", "desktop": "a computer"}.get(
                 self.session.peer_app or "", "the other device"
             )
