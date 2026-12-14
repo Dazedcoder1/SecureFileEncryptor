@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.NoteAdd
@@ -147,7 +148,7 @@ fun EncryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
     val packing = vm.pack && ready.size >= 2
 
     PageList {
-        item { PageHeader("Encrypt", "Lock files and folders with a password. Only someone with the password can open them.") }
+        item { PageHeader("Encrypt", "Lock files and folders with a password, or for the people you choose. Only they can open them.") }
         item {
             DropZone(Icons.Outlined.Lock, "Choose what to protect", "Add files from your phone, Drive or any app, or a whole folder.") {
                 SecondaryButton("Add files", Icons.Outlined.NoteAdd, { pickFiles.launch(arrayOf("*/*")) }, enabled = !busy)
@@ -166,6 +167,20 @@ fun EncryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
             }
         }
         item {
+            SfeCard {
+                SectionTitle("Lock with")
+                Segmented(listOf(false to "Password", true to "Public key"), vm.lockWithKey) { if (!busy) vm.setLockWith(it) }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (vm.lockWithKey) "Encrypt for people's public keys. Each opens it with their own key. No password to share."
+                    else "Anyone with the password can open it.",
+                    color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
+                )
+            }
+        }
+        if (vm.lockWithKey) {
+            item { RecipientsCard(vm, busy) }
+        } else item {
             SfeCard {
                 SectionTitle("Password")
                 PasswordField(vm.password, { vm.password = it; vm.suggested = null }, "Password", enabled = !busy, startVisible = vm.suggested != null)
@@ -219,8 +234,10 @@ fun EncryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                         ),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
-                Text("Security: ${vm.level.label}. Change it in Settings.", color = p.muted, fontSize = 12.sp)
+                if (!vm.lockWithKey) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Security: ${vm.level.label}. Change it in Settings.", color = p.muted, fontSize = 12.sp)
+                }
             }
         }
         item {
@@ -231,7 +248,7 @@ fun EncryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 val count = if (packing) 1 else ready.size
                 val hint = when {
                     ready.isEmpty() -> "Add a file or folder first."
-                    issues.isNotEmpty() && vm.password.isNotEmpty() -> issues.first()
+                    issues.isNotEmpty() && (vm.lockWithKey || vm.password.isNotEmpty()) -> issues.first()
                     issues.isNotEmpty() -> "Choose a password."
                     vm.outputLabel == null -> "Choose where to save the encrypted files."
                     else -> null
@@ -273,7 +290,7 @@ fun DecryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
     val ready = vm.decryptItems.filter { it.readable && it.state != ItemState.DONE }
 
     PageList {
-        item { PageHeader("Decrypt", "Open .sfep files made by this app, the desktop app or the website.") }
+        item { PageHeader("Decrypt", "Open .sfep files made by this app, the desktop app or the website, with their password or your key.") }
         item {
             DropZone(Icons.Outlined.LockOpen, "Choose encrypted files", "Pick one or more .sfep files. Folders inside them come back as folders.") {
                 SecondaryButton("Add files", Icons.Outlined.NoteAdd, { pickFiles.launch(arrayOf("*/*")) }, enabled = !busy)
@@ -293,11 +310,16 @@ fun DecryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 ItemRow(item, busy, onRemove = { vm.remove(Mode.DECRYPT, item.id) }, onOpen = open)
             }
         }
+        val needsKey = ready.any { it.publicKey }
+        val needsPassword = ready.isEmpty() || ready.any { !it.publicKey }
+        if (needsKey) item { YourKeyCard(vm, busy) }
         item {
             SfeCard {
-                SectionTitle("Password")
-                PasswordField(vm.decryptPassword, { vm.decryptPassword = it }, "Password", enabled = !busy)
-                Spacer(Modifier.height(12.dp))
+                if (needsPassword) {
+                    SectionTitle("Password")
+                    PasswordField(vm.decryptPassword, { vm.decryptPassword = it }, "Password", enabled = !busy)
+                    Spacer(Modifier.height(12.dp))
+                }
                 SaveToRow(vm.outputLabel, enabled = !busy, onChoose = { chooseOutput(null) })
             }
         }
@@ -310,15 +332,10 @@ fun DecryptScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                     PrimaryButton(
                         text = if (ready.isEmpty()) "Decrypt" else "Decrypt ${plural(ready.size, "file")}",
                         icon = Icons.Outlined.LockOpen,
-                        enabled = !busy && ready.isNotEmpty() && vm.decryptPassword.isNotEmpty(),
+                        enabled = !busy && vm.decryptIssue(ready) == null,
                         onClick = { if (vm.needsOutputFolder()) chooseOutput(Mode.DECRYPT) else vm.startDecrypt() },
                     )
-                    val hint = when {
-                        ready.isEmpty() -> "Add an encrypted file first."
-                        vm.decryptPassword.isEmpty() -> "Type the password used to encrypt it."
-                        vm.outputLabel == null -> "Choose where to save the opened files."
-                        else -> null
-                    }
+                    val hint = vm.decryptIssue(ready) ?: if (vm.outputLabel == null) "Choose where to save the opened files." else null
                     if (hint != null) Text(hint, color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
                 }
             }
@@ -391,7 +408,7 @@ fun ActivityScreen(vm: MainViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     val p = LocalPalette.current
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         options.forEachIndexed { i, (value, label) ->
@@ -448,6 +465,23 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 Segmented(listOf(false to "Keep both", true to "Replace it"), vm.replaceExisting, vm::setReplace)
                 Spacer(Modifier.height(8.dp))
                 ToggleRow("Hide file names by default", "New encrypted files get random names.", vm.hideNamesDefault) { vm.setHideNamesDefaultChoice(it) }
+            }
+        }
+        item {
+            SfeCard {
+                SectionTitle("Keys")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when (vm.myKeys.size) {
+                            0 -> "No key yet. A key lets people encrypt files only you can open."
+                            1 -> "You have 1 key and ${plural(vm.contacts.size, "contact")}."
+                            else -> "You have ${vm.myKeys.size} keys and ${plural(vm.contacts.size, "contact")}."
+                        },
+                        color = p.muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.size(12.dp))
+                    SecondaryButton("Manage", Icons.Outlined.Key, vm::openKeys)
+                }
             }
         }
         item {
@@ -513,7 +547,7 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "AES-256-GCM with Argon2id. Files work with the desktop app and the website. Encrypting happens on this phone; nothing is uploaded. Rooms send files end-to-end encrypted through a room server.",
+                    "AES-256-GCM with Argon2id, or public keys with ML-KEM-768 + X25519. Files work with the desktop app and the website. Encrypting happens on this phone; nothing is uploaded. Rooms send files end-to-end encrypted through a room server.",
                     color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(4.dp))

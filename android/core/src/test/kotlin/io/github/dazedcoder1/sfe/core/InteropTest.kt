@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -15,6 +16,8 @@ import kotlin.test.assertTrue
  * - SFE_ANDROID_VECTORS: files made here, for Python to decrypt with `check`.
  */
 class InteropTest {
+    private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+
     @Test
     fun `files made by the Python core decrypt here`() {
         val dirName = System.getenv("SFE_PY_VECTORS") ?: return println("SFE_PY_VECTORS not set, skipped")
@@ -27,9 +30,24 @@ class InteropTest {
             val out = kotlin.io.path.createTempDirectory().toFile()
             try {
                 val sink = DirSink(out)
-                val r = file.inputStream().use {
-                    Engine.decrypt(it, file.length(), file.name, case.getString("password"), sink)
+                val r = if (case.has("seed")) {
+                    // Version 3: ``seed`` opens it, ``others`` must not.
+                    val others = case.optJSONArray("others") ?: JSONArray()
+                    val otherKeys = (0 until others.length()).map { PrivateKey(hex(others.getString(it))) }
+                    val notMine = kotlin.io.path.createTempDirectory().toFile()
+                    try {
+                        assertFailsWith<NotRecipientException>(case.getString("file")) {
+                            file.inputStream().use { Engine.decrypt(it, file.length(), file.name, null, DirSink(notMine), identities = { otherKeys }) }
+                        }
+                    } finally {
+                        notMine.deleteRecursively()
+                    }
+                    val mine = otherKeys + PrivateKey(hex(case.getString("seed")))
+                    file.inputStream().use { Engine.decrypt(it, file.length(), file.name, null, sink, identities = { mine }) }
+                } else {
+                    file.inputStream().use { Engine.decrypt(it, file.length(), file.name, case.getString("password"), sink) }
                 }
+                assertEquals(case.optInt("version", r.formatVersion), r.formatVersion, case.getString("file"))
                 assertEquals(case.getString("kind"), r.kind, case.getString("file"))
                 assertEquals(case.getString("name"), r.name, case.getString("file"))
                 if (r.kind == "file") {
@@ -51,6 +69,19 @@ class InteropTest {
                 out.deleteRecursively()
             }
         }
+        val keys = manifest.optJSONArray("keys") ?: JSONArray()
+        for (i in 0 until keys.length()) {
+            val k = keys.getJSONObject(i)
+            val data = File(dir, k.getString("file")).readBytes()
+            assertEquals(k.getString("name"), Keys.keyFileInfo(data).name, k.getString("file"))
+            val unlocked = Keys.unlock(data, k.getString("passphrase"))
+            assertEquals(k.getString("seed"), unlocked.seed.joinToString("") { "%02x".format(it) }, k.getString("file"))
+            assertEquals(k.getString("fingerprint"), Keys.fingerprint(unlocked.publicKey))
+            val text = Keys.parsePublicKey(k.getString("text"))
+            assertEquals(k.getString("fingerprint"), text.fingerprint)
+            assertEquals(k.getString("text"), text.toText(), "public key text of ${k.getString("file")}")
+            println("ok    ${k.getString("file")}")
+        }
         val strength = manifest.optJSONArray("strength") ?: JSONArray()
         for (i in 0 until strength.length()) {
             val s = strength.getJSONObject(i)
@@ -58,7 +89,7 @@ class InteropTest {
             assertEquals(s.getInt("strength"), r.strength.ordinal, "strength of ${s.getString("password")}")
             assertEquals(s.getString("hint"), r.hint, "hint for ${s.getString("password")}")
         }
-        println("all ${cases.length()} Python vectors and ${strength.length()} strength samples match")
+        println("all ${cases.length()} Python vectors, ${keys.length()} key files and ${strength.length()} strength samples match")
     }
 
     @Test
@@ -102,7 +133,46 @@ class InteropTest {
         cases.put(JSONObject().put("file", "folder.sfep").put("password", password).put("kind", "folder")
             .put("name", "Tax 2026").put("files", fileList).put("dirs", dirList))
 
-        File(dir, "manifest.json").writeText(JSONObject().put("cases", cases).toString(1))
+        // Version 3: encrypted for public keys, with the same seeds as scripts/web_interop.py.
+        val alice = PrivateKey(content(32, 20), "Alice")
+        val bob = PrivateKey(content(32, 21), "Bob")
+        val carol = PrivateKey(content(32, 22), "Carol")
+        fun pub(k: PrivateKey) = PublicKey(k.publicKey, k.name)
+        fun hexOf(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+        fun addV3(label: String, name: String, data: ByteArray, recipients: List<PrivateKey>, opener: PrivateKey) {
+            FileOutputStream(File(dir, "$label.sfep")).use {
+                Engine.encryptFile(
+                    ByteArrayInputStream(data), data.size.toLong(), name, 1765500000.0, it, null, chunkSize = 4096,
+                    recipients = recipients.map(::pub),
+                )
+            }
+            cases.put(JSONObject().put("file", "$label.sfep").put("seed", hexOf(opener.seed)).put("others", JSONArray().put(hexOf(carol.seed)))
+                .put("kind", "file").put("name", name).put("size", data.size).put("sha256", sha(data)).put("version", 3))
+        }
+        addV3("v3-alice", "for alice.txt", "Only Alice can read this.\n".toByteArray(), listOf(alice), alice)
+        addV3("v3-two-bob", "shared.bin", content(4096 * 2 + 9, 23), listOf(alice, bob), bob)
+        addV3("v3-empty", "empty.bin", ByteArray(0), listOf(bob), bob)
+        val photo = content(5000, 24)
+        FileOutputStream(File(dir, "v3-folder.sfep")).use {
+            Engine.encryptFolder(
+                "Photos", listOf(FolderItem("a.jpg", false, photo.size.toLong(), 1765500000) { ByteArrayInputStream(photo) }),
+                it, null, chunkSize = 4096, recipients = listOf(pub(alice)),
+            )
+        }
+        cases.put(JSONObject().put("file", "v3-folder.sfep").put("seed", hexOf(alice.seed)).put("others", JSONArray().put(hexOf(bob.seed)))
+            .put("kind", "folder").put("name", "Photos").put("version", 3).put("dirs", JSONArray().put("Photos"))
+            .put("files", JSONArray().put(JSONObject().put("path", "Photos/a.jpg").put("sha256", sha(photo)))))
+
+        val keyPhrase = java.text.Normalizer.normalize("kéy passphrase ✓", java.text.Normalizer.Form.NFD)
+        val keys = JSONArray()
+        for ((key, params) in listOf(alice to FAST, bob to KdfParams(Kdf.SCRYPT, 14, 8, 1))) {
+            val file = "${key.name.lowercase()}.sfekey"
+            File(dir, file).writeBytes(Keys.seal(key, keyPhrase, params))
+            keys.put(JSONObject().put("file", file).put("passphrase", keyPhrase).put("name", key.name).put("seed", hexOf(key.seed))
+                .put("fingerprint", Keys.fingerprint(key.publicKey)).put("text", Keys.publicKeyText(key.publicKey, key.name)))
+        }
+
+        File(dir, "manifest.json").writeText(JSONObject().put("cases", cases).put("keys", keys).toString(1))
         println("wrote ${cases.length()} vectors to $dir")
     }
 }

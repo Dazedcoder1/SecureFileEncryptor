@@ -61,7 +61,7 @@ object Kdf {
     fun splitMasterKey(master: ByteArray): Pair<ByteArray, ByteArray> =
         hkdf(master, INFO_ENC) to hkdf(master, INFO_COMMIT)
 
-    private fun hkdf(ikm: ByteArray, info: ByteArray): ByteArray {
+    internal fun hkdf(ikm: ByteArray, info: ByteArray): ByteArray {
         val gen = HKDFBytesGenerator(SHA256Digest())
         gen.init(HKDFParameters(ikm, null, info))
         return ByteArray(32).also { gen.generateBytes(it, 0, it.size) }
