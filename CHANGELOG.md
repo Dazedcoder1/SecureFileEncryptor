@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- A home page at https://dazedcoder1.github.io/SecureFileEncryptor/ with what the app does, screenshots, and downloads for every system from the latest release, with the one for your device first. The web app moved to https://dazedcoder1.github.io/SecureFileEncryptor/app/. Room links and QR codes made by earlier versions, and old links to the app's pages, still open the app.
+
 ### Fixed
 
 - The website fits narrow phones: the page buttons sit in one row you can swipe sideways, cards, key rows (their buttons line up in an even grid under the key) and the room code box no longer run off the side of the screen, and the About and Rooms cards stack on one column.

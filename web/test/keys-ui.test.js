@@ -49,7 +49,7 @@ describe('the Keys page', () => {
   let ui;
 
   beforeAll(async () => {
-    const html = readFileSync(`${here}../index.html`, 'utf8');
+    const html = readFileSync(`${here}../app/index.html`, 'utf8');
     document.body.innerHTML = html.slice(html.indexOf('<body'), html.lastIndexOf('</body>')).replace(/^<body[^>]*>/, '');
     $('keys-page').hidden = false;
     ui = await import('../src/keys/ui.js');

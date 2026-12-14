@@ -4,7 +4,9 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 
 ![Encrypt screen, dark theme](docs/screenshots/encrypt-dark.png)
 
-**Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
+**Home page and downloads:** [dazedcoder1.github.io/SecureFileEncryptor](https://dazedcoder1.github.io/SecureFileEncryptor/).
+
+**Use it in your browser:** [dazedcoder1.github.io/SecureFileEncryptor/app](https://dazedcoder1.github.io/SecureFileEncryptor/app/). Nothing to install, and nothing is uploaded: files are encrypted on your own device, in the same `.sfep` format as the desktop app.
 
 **On Android:** download [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk) for files and whole folders on your phone, with a password or public keys, and optional fingerprint or face unlock for your keys. See [android/README.md](android/README.md).
 
@@ -37,7 +39,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 
 ## Web app
 
-The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; nothing you encrypt is uploaded.
+The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/app/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; nothing you encrypt is uploaded.
 
 - Folders you decrypt in the browser download as a `.zip`.
 - **Works offline.** After your first visit the site keeps a copy of itself, so it opens and encrypts or decrypts without a connection (Rooms still need one). When a new version is out, the site says so and switches when you press *Reload*.
@@ -45,7 +47,7 @@ The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entir
 - **Public keys:** the *Keys* page creates keys, imports a key backup (`.sfekey`) from the desktop app, and keeps the public keys of people you send files to. Your keys stay in that browser only, encrypted with their passphrase. Clearing the site's data or using a private window loses them, so save a backup of each key.
 - **Very large files:** in Chrome and Edge on a computer, turn on *Save straight to a folder* (it comes on by itself for files over 1 GB) and pick a folder; results are written to disk as they are made. Other browsers, and all phone browsers, hold each result in memory until it is saved, so files over about 2 GB may not work there; use the desktop app or the Android app for those. Folders you decrypt are still unpacked in memory before they are zipped.
 
-The source is in [`web/`](web/): plain JavaScript, WebCrypto for AES-256-GCM and HKDF, [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id, and [@noble/post-quantum](https://github.com/paulmillr/noble-post-quantum) for ML-KEM-768 + X25519. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
+The source is in [`web/`](web/): `app/index.html` is the web app and `index.html` is the home page at the site's address, whose download links come from the latest release (see `web/scripts/release.mjs`). It is plain JavaScript, with WebCrypto for AES-256-GCM and HKDF, [hash-wasm](https://github.com/Daninet/hash-wasm) for Argon2id, and [@noble/post-quantum](https://github.com/paulmillr/noble-post-quantum) for ML-KEM-768 + X25519. CI checks on every change that files made by the Python core decrypt in the web app and the other way round.
 
 ```bash
 cd web && npm ci

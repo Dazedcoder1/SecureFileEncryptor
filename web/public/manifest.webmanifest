@@ -1,9 +1,10 @@
 {
+  "id": "/SecureFileEncryptor/",
   "name": "Secure File Encryptor",
   "short_name": "Encryptor",
   "description": "Encrypt files and folders with a password, right in your browser.",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "./app/",
+  "scope": "./app/",
   "display": "standalone",
   "background_color": "#0E1016",
   "theme_color": "#4B5EE8",

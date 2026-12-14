@@ -11,7 +11,7 @@ describe('app version', () => {
   });
 
   it('is filled into the page, in the sidebar and on About', () => {
-    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8');
     expect(html.match(/%SFE_VERSION%/g)).toHaveLength(2);
     const out = versionHtml(html, '9.8.7');
     expect(out).not.toContain('%SFE_VERSION%');

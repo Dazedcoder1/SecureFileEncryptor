@@ -1,6 +1,11 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { offlinePlugin } from './scripts/offline.mjs';
 import { versionHtml } from './scripts/version.mjs';
+import { releaseHtml } from './scripts/release.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 // The room server's address is fixed at build time (VITE_SFE_RELAY_URL), and the
 // page's Content-Security-Policy allows connections to that one server only.
@@ -28,9 +33,18 @@ export default defineConfig(({ mode }) => {
   const relay = (process.env.VITE_SFE_RELAY_URL ?? env.VITE_SFE_RELAY_URL ?? '').trim();
   return {
     base: './',
-    plugins: [relayCsp(relay), { name: 'sfe-version', transformIndexHtml: (html) => versionHtml(html) }, offlinePlugin()],
+    plugins: [
+      relayCsp(relay),
+      { name: 'sfe-version', transformIndexHtml: (html) => versionHtml(html) },
+      { name: 'sfe-release', transformIndexHtml: (html) => releaseHtml(html) },
+      offlinePlugin(),
+    ],
     build: {
       target: 'es2022',
+      // Two pages: the home page at the site's address, and the web app in app/.
+      rollupOptions: {
+        input: { home: resolve(here, 'index.html'), app: resolve(here, 'app/index.html') },
+      },
       modulePreload: { polyfill: false },
       assetsInlineLimit: 0,
     },

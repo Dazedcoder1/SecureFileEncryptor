@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import vm from 'node:vm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { build } from 'vite';
-import { cacheName, serviceWorkerSource } from '../scripts/offline.mjs';
+import { appFiles, cacheName, pageFiles, serviceWorkerSource } from '../scripts/offline.mjs';
 import { keepOfflineCopy } from '../src/offline/register.js';
 
 const SITE = 'https://example.github.io/SecureFileEncryptor/';
@@ -216,21 +216,55 @@ describe('update notice', () => {
   });
 });
 
+describe('which files are kept offline', () => {
+  it('reads the files a page points to', () => {
+    const html = '<link href="../icon.svg"><img src="./a.png" srcset="../x.png 1x, ../y%20z.png 2x"><a href="#top"></a><a href="https://example.com/b.js"></a>';
+    expect([...pageFiles(html, 'app/')].sort()).toEqual(['app/a.png', 'icon.svg', 'x.png', 'y z.png']);
+  });
+
+  it("keeps the app's files, relative to app/, and leaves out the home page's", () => {
+    const contents = new Map([
+      ['index.html', '<script src="./go.js"></script><link href="./icon.svg"><img src="./assets/shot.png"><a href="./privacy.html"></a>'],
+      ['app/index.html', '<link href="../icon.svg"><a href="../privacy.html"></a>'],
+      ['assets/app-1.js', 'x'],
+      ['assets/shot.png', 'png'],
+      ['go.js', 'go'],
+      ['sw.js', 'old'],
+      ['icon.svg', 'svg'],
+      ['privacy.html', 'p'],
+    ]);
+    expect([...appFiles(contents).keys()].sort()).toEqual(['../assets/app-1.js', '../icon.svg', '../privacy.html', 'index.html']);
+  });
+});
+
 describe('built site', () => {
   const out = mkdtempSync(join(tmpdir(), 'sfe-web-'));
   afterAll(() => rmSync(out, { recursive: true, force: true }));
 
-  it('lists every built file in the service worker, and keeps the page locked down', async () => {
+  it("lists every file of the app in the app's service worker, and keeps the pages locked down", async () => {
     await build({ root: join(import.meta.dirname, '..'), logLevel: 'silent', build: { outDir: out, emptyOutDir: true } });
     const walk = (dir) =>
       readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
-    const built = walk(out).map((p) => relative(out, p).split(sep).join('/')).filter((p) => p !== 'sw.js');
-    const sw = readFileSync(join(out, 'sw.js'), 'utf8');
+    const built = walk(out).map((p) => relative(out, p).split(sep).join('/'));
+    const sw = readFileSync(join(out, 'app', 'sw.js'), 'utf8');
     const files = JSON.parse(sw.match(/const FILES = (\[.*\]);/)[1]);
-    expect(files.sort()).toEqual(built.map((p) => (p === 'index.html' ? '' : p)).sort());
+    const home = readFileSync(join(out, 'index.html'), 'utf8');
+    const homeOnly = built.filter((p) => p === 'index.html' || p === 'go.js' || /\.png$/.test(p) || /^assets\/home-/.test(p));
+    expect(homeOnly.filter((p) => p.endsWith('.png')).length).toBeGreaterThan(0);
+    const expected = built
+      .filter((p) => !homeOnly.includes(p) && p !== 'sw.js' && p !== 'app/sw.js')
+      .map((p) => (p === 'app/index.html' ? '' : `../${p}`));
+    expect(files.sort()).toEqual(expected.sort());
     expect(sw).toMatch(/const CACHE = "sfe-[0-9a-f]{16}";/);
-    const html = readFileSync(join(out, 'index.html'), 'utf8');
-    expect(html).toContain("worker-src 'self'");
-    expect(html).toContain("default-src 'self'");
+    const app = readFileSync(join(out, 'app', 'index.html'), 'utf8');
+    expect(app).toContain("worker-src 'self'");
+    expect(app).toContain("default-src 'self'");
+    expect(home).toContain("connect-src 'none'");
+    expect(home).not.toContain('%SFE_');
+    // The old address keeps a worker that only retires the old offline copy.
+    expect(readFileSync(join(out, 'sw.js'), 'utf8')).toContain('unregister()');
+    // The web app is installed from app/ and stays the same app as before it moved.
+    const manifest = JSON.parse(readFileSync(join(out, 'manifest.webmanifest'), 'utf8'));
+    expect(manifest).toMatchObject({ id: '/SecureFileEncryptor/', start_url: './app/', scope: './app/' });
   }, 60_000);
 });

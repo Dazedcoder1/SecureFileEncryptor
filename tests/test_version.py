@@ -32,7 +32,8 @@ def test_every_copy_matches_the_version_file():
 
 
 def test_no_app_hard_codes_a_version():
-    assert "Version 2." not in (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    for page in ("index.html", "app/index.html"):
+        assert "Version 2." not in (ROOT / "web" / page).read_text(encoding="utf-8")
     gradle = (ROOT / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     assert 'versionName = "' not in gradle
 
