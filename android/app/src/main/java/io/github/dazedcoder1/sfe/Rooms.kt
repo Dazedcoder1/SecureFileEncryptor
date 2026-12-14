@@ -9,7 +9,9 @@ import io.github.dazedcoder1.sfe.core.rooms.RelayConnector
 import io.github.dazedcoder1.sfe.core.rooms.RelayEvents
 import io.github.dazedcoder1.sfe.core.rooms.RelaySocket
 import io.github.dazedcoder1.sfe.core.rooms.RoomCode
+import io.github.dazedcoder1.sfe.core.rooms.RoomSaver
 import io.github.dazedcoder1.sfe.core.rooms.RoomSession
+import io.github.dazedcoder1.sfe.core.rooms.Unfinished
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,9 +24,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
-import java.io.BufferedOutputStream
 import java.io.IOException
-import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
@@ -89,6 +89,12 @@ data class Transfer(
 
 data class ReceivedItem(val uri: Uri, val name: String, val size: Long)
 
+/** Something picked to send: one file, or a folder and every file in it. */
+data class Queued(val uri: Uri, val name: String, val size: Long, val folder: Boolean, val files: List<RoomSession.Outgoing>)
+
+private fun shortList(names: List<String>): String =
+    names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else ""
+
 /**
  * The Rooms screen's state: one room at a time, files go straight into the
  * save folder. All state changes happen on the main thread.
@@ -106,7 +112,11 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
     var away by mutableStateOf<RoomSession.Away?>(null); private set
     var joinText by mutableStateOf("")
     var joinProblem by mutableStateOf<String?>(null)
-    val queue = mutableStateListOf<Storage.Picked>()
+    val queue = mutableStateListOf<Queued>()
+    /** Parts of files kept from a transfer that stopped part way, in the save folder. */
+    var unfinished by mutableStateOf<Unfinished?>(null); private set
+    /** Files that will go when Send is pressed. */
+    val queuedFiles: Int get() = queue.sumOf { it.files.size }
     val transfers = mutableStateListOf<Transfer>()
     val received = mutableStateListOf<ReceivedItem>()
 
@@ -139,12 +149,18 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
                 if (state == RoomSession.State.CONNECTED) peerApp = session?.peerApp
                 if (state == RoomSession.State.CLOSED) {
                     away = null
-                    this@Rooms.message = message
+                    // A transfer to this phone that stopped part way can continue in a new room (protocol 2).
+                    val kept = session?.protocol == 2 && transfers.any { it.active && it.incoming }
+                    this@Rooms.message = listOfNotNull(
+                        message,
+                        "What arrived is kept: send the same files again in a new room to continue.".takeIf { kept },
+                    ).joinToString(" ").ifEmpty { null }
                     offer = null
                     sending = null
                     for (i in transfers.indices) {
                         if (transfers[i].active) transfers[i] = transfers[i].copy(active = false, status = "Stopped")
                     }
+                    refreshUnfinished()
                 }
             }
             override fun onCode(code: String) = mine { this@Rooms.code = code }
@@ -158,8 +174,17 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
             override fun onCancelled(incoming: Boolean, id: Long) = mine {
                 finish(id, incoming, if (incoming) "The sender stopped" else "They stopped it")
             }
+            override fun onChanged(incoming: Boolean, id: Long, names: List<String>) = mine {
+                message = "${shortList(names)} changed since last time. Send ${if (names.size == 1) "it" else "them"} again."
+            }
+            override fun onFile(file: RoomSession.ReceivedFile) {
+                val uri = file.result as? Uri ?: return
+                // Shown with its folders; the name may have gained " (1)" if it was taken.
+                val name = (file.file.folders + (runCatching { storage.describe(uri).name }.getOrNull() ?: file.file.name)).joinToString("/")
+                mine { received.add(0, ReceivedItem(uri, name, file.file.size)) }
+            }
         }
-        val s = RoomSession(url, OkHttpConnector(), listener, app = "android") { meta -> sink(meta) }
+        val s = RoomSession(url, OkHttpConnector(), listener, app = "android", saver = saver)
         session = s
         me = s
         return s
@@ -219,9 +244,36 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
 
     fun add(uris: List<Uri>) {
         scope.launch(Dispatchers.IO) {
-            val picked = uris.map { storage.describe(it).let { p -> if (p.size == null) p.copy(size = storage.sizeOf(it)) else p } }
+            val picked = uris.map { uri ->
+                val p = storage.describe(uri).let { p -> if (p.size == null) p.copy(size = storage.sizeOf(uri)) else p }
+                val file = RoomSession.Outgoing(p.name, p.size ?: 0, storage.mimeFor(p.name), mtime = p.mtimeMillis?.let { it / 1000 }) { storage.open(uri) }
+                Queued(uri, p.name, p.size ?: 0, false, listOf(file))
+            }
             withContext(Dispatchers.Main) {
                 picked.forEach { p -> if (queue.none { it.uri == p.uri }) queue += p }
+            }
+        }
+    }
+
+    /** A folder picked with the system folder picker: every file in it, keeping its folders. */
+    fun addFolder(tree: Uri) {
+        scope.launch(Dispatchers.IO) {
+            val q = try {
+                val top = storage.treeName(tree)
+                val files = storage.walk(tree).filter { !it.isDirectory }.map { item ->
+                    val parts = item.path.split('/')
+                    RoomSession.Outgoing(parts.last(), item.size, storage.mimeFor(parts.last()), listOf(top) + parts.dropLast(1), item.mtimeSeconds.takeIf { it > 0 }, item.open)
+                }
+                Queued(tree, top, files.sumOf { it.size }, true, files)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { message = "Could not read that folder." }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                when {
+                    q.files.isEmpty() -> message = "${q.name} has no files to send."
+                    queue.none { it.uri == q.uri } -> queue += q
+                }
             }
         }
     }
@@ -230,18 +282,28 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
 
     fun send() {
         val s = session ?: return
-        val files = queue.toList()
+        val picked = queue.toList()
+        val files = picked.flatMap { it.files }
         if (files.isEmpty() || sending != null) return
         queue.clear()
-        val total = files.sumOf { it.size ?: 0 }
-        val label = if (files.size == 1) files[0].name else "${files.size} files"
+        val total = files.sumOf { it.size }
+        val label = if (picked.size == 1) picked[0].name else "${files.size} files"
         sending = -1
         scope.launch(Dispatchers.IO) {
             val result = try {
-                s.send(files.map { f -> RoomSession.Outgoing(f.name, f.size ?: 0, storage.mimeFor(f.name)) { storage.open(f.uri) } })
+                s.send(files)
             } catch (e: IOException) {
                 withContext(Dispatchers.Main) { message = e.message ?: "A file could not be read." }
                 RoomSession.SendResult.CANCELLED
+            } catch (e: IllegalArgumentException) {
+                // Nothing went (too many files, or folders to an older app): put them back to change.
+                withContext(Dispatchers.Main) {
+                    message = e.message
+                    transfers.removeAll { !it.incoming && it.id == -1L }
+                    queue.addAll(0, picked)
+                    sending = null
+                }
+                return@launch
             } catch (e: IllegalStateException) {
                 RoomSession.SendResult.CANCELLED
             }
@@ -302,22 +364,44 @@ class Rooms(private val vm: MainViewModel, private val scope: CoroutineScope) {
         if (i >= 0) transfers[i] = transfers[i].copy(status = status, active = false, done = if (status == "Received") transfers[i].total else transfers[i].done)
     }
 
-    /** Called on the session's thread for each incoming file. */
-    private fun sink(meta: RoomSession.IncomingFile): RoomSession.Sink {
-        val tree = vm.usableOutput() ?: throw IOException("No save folder")
-        val (uri, name) = storage.newOutputFile(tree, storage.rootDoc(tree), meta.name, replace = false, mime = meta.type.ifEmpty { storage.mimeFor(meta.name) })
-        val out: OutputStream = BufferedOutputStream(storage.write(uri), 256 * 1024)
-        return object : RoomSession.Sink {
-            override fun write(bytes: ByteArray, off: Int, len: Int) = out.write(bytes, off, len)
-            override fun close(): Any {
-                out.close()
-                main { received.add(0, ReceivedItem(uri, name, meta.size)) }
-                return uri
-            }
-            override fun abort() {
-                runCatching { out.close() }
-                runCatching { storage.delete(uri) }
-            }
+    /** Received files go into the save folder as it is when each transfer is accepted. Runs on the session's thread. */
+    private val saver = object : RoomSession.Saver {
+        private var current: RoomSaver? = null
+
+        override fun plan(offer: RoomSession.Offer): Map<Int, Long> {
+            val tree = vm.usableOutput() ?: throw IOException("No save folder")
+            return RoomSaver(SafFolder(storage, tree)).also { current = it }.plan(offer)
+        }
+
+        override fun open(offerId: Long, index: Int, file: RoomSession.IncomingFile, at: Long) =
+            (current ?: throw IOException("No save folder")).open(offerId, index, file, at)
+
+        override fun done(offerId: Long) {
+            current?.done(offerId)
+            current = null
+            refreshUnfinished()
+        }
+
+        override fun stop(offerId: Long, keep: Boolean) {
+            current?.stop(offerId, keep)
+            current = null
+            refreshUnfinished()
+        }
+    }
+
+    /** Look again for parts of files kept in the save folder (old ones are deleted). */
+    fun refreshUnfinished() {
+        scope.launch(Dispatchers.IO) {
+            val left = runCatching { vm.usableOutput()?.let { RoomSaver(SafFolder(storage, it)).unfinished() } }.getOrNull()
+            withContext(Dispatchers.Main) { unfinished = left?.takeIf { it.any } }
+        }
+    }
+
+    /** Delete the kept parts. Files that arrived in full stay. */
+    fun discardUnfinished() {
+        scope.launch(Dispatchers.IO) {
+            runCatching { vm.usableOutput()?.let { RoomSaver(SafFolder(storage, it)).discard() } }
+            withContext(Dispatchers.Main) { unfinished = null }
         }
     }
 }

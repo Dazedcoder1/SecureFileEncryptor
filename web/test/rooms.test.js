@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { WORDS } from '../src/rooms/words.js';
 import { completions, makeCode, normalizeCode, parseCode } from '../src/rooms/code.js';
 import { finish, start } from '../src/rooms/spake2.js';
-import { RoomSession } from '../src/rooms/session.js';
+import { RoomSession, startsFrom } from '../src/rooms/session.js';
+import { safeFolders } from '../src/core/names.js';
 
 const repo = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -37,6 +38,26 @@ describe('room codes', () => {
   it('suggest words', () => {
     expect(completions('gu')).toEqual(['guitar']);
     expect(completions('')).toEqual([]);
+  });
+});
+
+describe('room folders (protocol 2)', () => {
+  it('clean folder paths the same way as the desktop app', () => {
+    const { cases } = JSON.parse(readFileSync(repo('tests/data/room-paths.json'), 'utf8'));
+    expect(cases.length).toBeGreaterThan(10);
+    for (const c of cases) expect([c.in.slice(0, 40), safeFolders(c.in)]).toEqual([c.in.slice(0, 40), c.out]);
+  });
+
+  it('check where the receiver asks to continue from', () => {
+    const files = [{ size: 10 }, { size: 0 }];
+    expect(startsFrom(undefined, files)).toEqual(new Map());
+    expect(startsFrom([{ i: 0, bytes: 4 }], files)).toEqual(new Map([[0, 4]]));
+    expect(startsFrom([{ i: 0, bytes: 0 }], files)).toEqual(new Map());
+    expect(startsFrom([{ i: 0, bytes: 11 }], files)).toBeNull();
+    expect(startsFrom([{ i: 2, bytes: 1 }], files)).toBeNull();
+    expect(startsFrom([{ i: 0, bytes: 1 }, { i: 0, bytes: 2 }], files)).toBeNull();
+    expect(startsFrom([{ i: 0, bytes: -1 }], files)).toBeNull();
+    expect(startsFrom({ i: 0 }, files)).toBeNull();
   });
 });
 
@@ -115,9 +136,9 @@ describe.skipIf(!haveRelay)('sending through a room', () => {
       });
     });
 
-  async function pair() {
-    const host = new RoomSession({ relayUrl: relay.url, app: 'test' });
-    const guest = new RoomSession({ relayUrl: relay.url, app: 'test' });
+  async function pair(hostOpts = {}, guestOpts = {}, Guest = RoomSession) {
+    const host = new RoomSession({ relayUrl: relay.url, app: 'test', ...hostOpts });
+    const guest = new Guest({ relayUrl: relay.url, app: 'test', ...guestOpts });
     const code = await host.host();
     await guest.join(code);
     await Promise.all([until(host, 'connected'), until(guest, 'connected')]);
@@ -161,6 +182,121 @@ describe.skipIf(!haveRelay)('sending through a room', () => {
     guest.close();
     expect((await left).code).toBe('peer-left');
   }, 60_000);
+
+  const inFolders = (data, name, folders, mtime = 1_700_000_000) => {
+    const f = new File([data], name, { lastModified: mtime * 1000 });
+    f.folders = folders;
+    return f;
+  };
+
+  it('sends a folder, keeping its folders', async () => {
+    const { host, guest } = await pair();
+    expect(host.proto).toBe(2);
+    const files = [inFolders(content(200_000, 4), 'a.jpg', ['Trip', 'Day 1']), inFolders(content(10, 5), 'notes.txt', ['Trip']), new File(['x'], 'loose.txt')];
+    let offer;
+    const got = [];
+    guest.on('offer', (o) => {
+      offer = o;
+      guest.accept(o.id);
+    });
+    guest.on('file', (f) => got.push(f));
+    expect(await host.send(files)).toBe('sent');
+    expect(offer.files.map((f) => [f.folders, f.name, f.mtime])).toEqual([
+      [['Trip', 'Day 1'], 'a.jpg', 1_700_000_000],
+      [['Trip'], 'notes.txt', 1_700_000_000],
+      [[], 'loose.txt', expect.any(Number)],
+    ]);
+    expect(got.map((f) => [f.folders.join('/'), f.name])).toEqual([
+      ['Trip/Day 1', 'a.jpg'],
+      ['Trip', 'notes.txt'],
+      ['', 'loose.txt'],
+    ]);
+    expect(hex(new Uint8Array(await got[0].result.arrayBuffer()))).toBe(hex(content(200_000, 4)));
+    host.close();
+  }, 30_000);
+
+  it('asks for an update before sending folders to an older app', async () => {
+    const { host, guest } = await pair({}, { max: 1 });
+    expect(host.proto).toBe(1);
+    guest.on('offer', (o) => {
+      expect(o.files[0].folders).toEqual([]);
+      guest.accept(o.id);
+    });
+    await expect(host.send([inFolders('x', 'a.txt', ['Trip'])])).rejects.toThrow(/needs an update to receive folders/);
+    // Loose files still go.
+    expect(await host.send([new File(['x'], 'a.txt')])).toBe('sent');
+    host.close();
+  }, 30_000);
+
+  it('tells the receiver when a file did not arrive as sent', async () => {
+    const { host, guest } = await pair();
+    // Spoil the hash the sender reports for the second file, as if it changed while being read.
+    const sendJson = host.sendJson.bind(host);
+    host.sendJson = (m) => sendJson(m.t === 'file-end' && m.i === 1 ? { ...m, sha256: '0'.repeat(64) } : m);
+    const got = [];
+    const changed = { in: null, out: null };
+    guest.on('offer', (o) => guest.accept(o.id));
+    guest.on('file', (f) => got.push(f.name));
+    guest.on('changed', (c) => (changed.in = c.names));
+    host.on('changed', (c) => (changed.out = c.names));
+    expect(await host.send([new File(['one'], 'one.txt'), new File(['two'], 'two.txt')])).toBe('sent');
+    expect(got).toEqual(['one.txt']);
+    expect(changed).toEqual({ in: ['two.txt'], out: ['two.txt'] });
+    host.close();
+  }, 30_000);
+
+  it('sends only the rest of a file the other device already has part of', async () => {
+    // The website never continues a transfer itself (received files are kept in memory), but
+    // the desktop and Android apps do: act like one of them.
+    const data = content(300_000, 6);
+    const have = 128 * 1024;
+    class Continuing extends RoomSession {
+      accept(id) {
+        this.incoming.accepted = true;
+        this.sendJson({ t: 'accept', id, from: [{ i: 1, bytes: have }] });
+      }
+      async onFileStart(msg) {
+        if (msg.i !== 1) return super.onFileStart(msg);
+        this.startedAt = msg.at;
+        await super.onFileStart({ ...msg, at: 0 });
+        const job = this.incoming;
+        job.hasher.update(data.subarray(0, have));
+        await job.sink.write(data.slice(0, have));
+        job.fileBytes = have;
+        job.received += have;
+      }
+    }
+    const { host, guest } = await pair({}, {}, Continuing);
+    const got = [];
+    let sentBytes = 0;
+    const seal = host.seal.bind(host);
+    host.seal = (type, body) => {
+      sentBytes += body.length;
+      return seal(type, body);
+    };
+    guest.on('offer', (o) => guest.accept(o.id));
+    guest.on('file', (f) => got.push(f));
+    expect(await host.send([new File(['a'], 'a.txt'), new File([data], 'big.bin')])).toBe('sent');
+    expect(guest.startedAt).toBe(have);
+    expect(got.map((f) => f.name)).toEqual(['a.txt', 'big.bin']);
+    expect(hex(new Uint8Array(await got[1].result.arrayBuffer()))).toBe(hex(data));
+    // Only the missing part of big.bin crossed (plus a.txt and the messages).
+    expect(sentBytes).toBeLessThan(300_000 - have + 10_000);
+    host.close();
+  }, 30_000);
+
+  it('ends the room when asked to continue past the end of a file', async () => {
+    class Greedy extends RoomSession {
+      accept(id) {
+        this.incoming.accepted = true;
+        this.sendJson({ t: 'accept', id, from: [{ i: 0, bytes: 99 }] });
+      }
+    }
+    const { host, guest } = await pair({}, {}, Greedy);
+    guest.on('offer', (o) => guest.accept(o.id));
+    expect(await host.send([new File(['short'], 'a.txt')])).toBe('cancelled');
+    host.close();
+  }, 30_000);
 
   it('lets the receiver say no', async () => {
     const { host, guest } = await pair();

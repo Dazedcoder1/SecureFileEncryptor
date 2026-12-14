@@ -55,8 +55,23 @@ class RoomSession(
     private val app: String = "android",
     /** How long one try at reaching the relay may take. */
     private val connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
-    private val sinks: (IncomingFile) -> Sink,
+    /** Highest protocol to speak; tests use 1 to act like an older app. */
+    private val maxProtocol: Int = PROTOCOL_MAX,
+    private val saver: Saver,
 ) {
+    /** Received files go wherever [sinks] says; nothing is kept when a room closes part way. */
+    constructor(
+        relayUrl: String,
+        connector: RelayConnector,
+        listener: Listener,
+        app: String = "android",
+        connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
+        maxProtocol: Int = PROTOCOL_MAX,
+        sinks: (IncomingFile) -> Sink,
+    ) : this(relayUrl, connector, listener, app, connectTimeoutMs, maxProtocol, object : Saver {
+        override fun open(offerId: Long, index: Int, file: IncomingFile, at: Long): Sink = sinks(file)
+    })
+
     enum class State { IDLE, WAITING, CONNECTING, VERIFYING, CONNECTED, CLOSED }
     /** While connected: this device is getting back into the room, or the other device stepped away. */
     enum class Away { SELF, PEER }
@@ -74,6 +89,12 @@ class RoomSession(
         fun onSaveFailed(id: Long, message: String) {}
         /** A connection dropped and the room is waiting for it (null: both devices are back). */
         fun onAway(away: Away?) {}
+        /**
+         * Files that did not match their SHA-256 at the end (protocol 2), usually
+         * because they changed since part of them was sent in an earlier room.
+         * They were not kept; the rest of the transfer went on.
+         */
+        fun onChanged(incoming: Boolean, id: Long, names: List<String>) {}
     }
 
     /** Where a received file goes. Called on the session thread. */
@@ -81,10 +102,44 @@ class RoomSession(
         fun write(bytes: ByteArray, off: Int, len: Int)
         fun close(): Any?
         fun abort()
+        /** The room closed part way: leave what arrived for a later room (protocol 2). */
+        fun keep() = abort()
+        /** Continuing a file: add the bytes already here to [digest], before any new ones. */
+        fun hashKept(digest: MessageDigest) {}
     }
 
-    class Outgoing(val name: String, val size: Long, val type: String = "", val open: () -> InputStream)
-    data class IncomingFile(val name: String, val size: Long, val type: String)
+    /**
+     * Where received files go, transfer by transfer. Called on the session thread:
+     * [plan] when an offer is accepted, [open] for each file, then [done] or [stop].
+     */
+    interface Saver {
+        /** Bytes of each offered file already here from an earlier room, to continue from (protocol 2). */
+        fun plan(offer: Offer): Map<Int, Long> = emptyMap()
+        fun open(offerId: Long, index: Int, file: IncomingFile, at: Long): Sink
+        /** Everything arrived. */
+        fun done(offerId: Long) {}
+        /** The transfer stopped part way. [keep]: the room closed, so keep what arrived. */
+        fun stop(offerId: Long, keep: Boolean) {}
+    }
+
+    /** A file to offer. [folders] (from the top folder down) and [mtime] (seconds) go in protocol 2 only. */
+    class Outgoing(
+        val name: String,
+        val size: Long,
+        val type: String = "",
+        val folders: List<String> = emptyList(),
+        val mtime: Long? = null,
+        val open: () -> InputStream,
+    )
+    data class IncomingFile(
+        val name: String,
+        val size: Long,
+        val type: String,
+        /** Folders it goes into, cleaned, from the top folder down (protocol 2). */
+        val folders: List<String> = emptyList(),
+        /** When the sender's copy last changed, in seconds (protocol 2). */
+        val mtime: Long? = null,
+    )
     data class Offer(val id: Long, val files: List<IncomingFile>, val total: Long)
     data class Progress(val incoming: Boolean, val id: Long, val done: Long, val total: Long, val finished: Boolean = false)
     data class ReceivedFile(val id: Long, val index: Int, val file: IncomingFile, val result: Any?)
@@ -102,6 +157,9 @@ class RoomSession(
         private set
     /** The other device's hello message, once connected. */
     @Volatile var peerApp: String? = null
+        private set
+    /** 2 when both devices can send folders and continue a transfer (docs/ROOMS.md, "Protocol 2"). */
+    @Volatile var protocol = 1
         private set
 
     @Volatile private var socket: RelaySocket? = null
@@ -144,6 +202,8 @@ class RoomSession(
     private class OutJob(val id: Long, val total: Long) {
         val reply = CompletableFuture<String>()
         val received = CompletableFuture<Boolean>()
+        @Volatile var from: Any? = null
+        @Volatile var changed: List<Int> = emptyList()
         @Volatile var sent = 0L
         @Volatile var acked = 0L
         @Volatile var cancelled = false
@@ -151,8 +211,12 @@ class RoomSession(
 
     private class InJob(val id: Long, val files: List<IncomingFile>, val total: Long) {
         var accepted = false
+        var planned = false
+        var starts: Map<Int, Long> = emptyMap()
         var index = -1
         var sink: Sink? = null
+        var digest: MessageDigest? = null
+        val changed = mutableListOf<Int>()
         var fileBytes = 0L
         var received = 0L
         var lastAck = 0L
@@ -521,7 +585,7 @@ class RoomSession(
                 confirmed = true
                 exchangeTimer?.cancel(false)
                 pake = null
-                sendJson("t" to "hello", "v" to PROTOCOL, "app" to app, "rtc" to false, "resume" to (token != null))
+                sendJson("t" to "hello", "v" to PROTOCOL, "max" to maxProtocol, "app" to app, "rtc" to false, "resume" to (token != null))
             }
             FRAME_RESUME -> onResumeFrame(frame)
             FRAME_SEALED, FRAME_RESENT -> {
@@ -566,6 +630,7 @@ class RoomSession(
                 if (m.long("v") != PROTOCOL.toLong()) return fail("protocol")
                 gotHello = true
                 peerApp = m["app"] as? String
+                protocol = if ((m.long("max") ?: 1) >= 2 && maxProtocol >= 2) 2 else 1
                 peerResume = m["resume"] == true
                 if (!peerResume) synchronized(sendLock) {
                     ring.clear()
@@ -577,17 +642,24 @@ class RoomSession(
             "rtc-offer" -> sendJson("t" to "rtc-off")
             "rtc-ready" -> sendJson("t" to "rtc-off")
             "offer" -> onOffer(m)
-            "accept" -> outgoing?.takeIf { it.id == id }?.reply?.complete("accept")
+            "accept" -> outgoing?.takeIf { it.id == id }?.let { job ->
+                job.from = m["from"]
+                job.reply.complete("accept")
+            }
             "decline" -> outgoing?.takeIf { it.id == id }?.reply?.complete("decline")
-            "received" -> outgoing?.takeIf { it.id == id }?.received?.complete(true)
+            "received" -> outgoing?.takeIf { it.id == id }?.let { job ->
+                job.changed = (m["changed"] as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toDouble() }
+                    .filter { it == Math.floor(it) && it >= 0 }.map { it.toInt() }
+                job.received.complete(true)
+            }
             "ack" -> outgoing?.takeIf { it.id == id }?.let { job ->
                 synchronized(job) {
                     job.acked = maxOf(job.acked, m.long("bytes") ?: 0)
                     (job as Object).notifyAll()
                 }
             }
-            "file" -> onFileStart(id, m.long("i"))
-            "file-end" -> onFileEnd(id, m.long("i"), m.long("size"))
+            "file" -> onFileStart(id, m.long("i"), if (m.containsKey("at")) m.long("at") ?: -1 else 0)
+            "file-end" -> onFileEnd(id, m.long("i"), m.long("size"), m["sha256"])
             "offer-end" -> onOfferEnd(id)
             "cancel" -> onCancel(id)
             "bye" -> fail("peer-left")
@@ -602,22 +674,51 @@ class RoomSession(
      */
     fun send(files: List<Outgoing>): SendResult {
         check(state == State.CONNECTED) { "Not connected" }
-        require(files.isNotEmpty() && files.size <= MAX_FILES) { "Send between 1 and $MAX_FILES files at a time." }
+        val two = protocol >= 2
+        val limit = if (two) MAX_FILES_2 else MAX_FILES
+        require(files.isNotEmpty() && files.size <= limit) { "Send between 1 and ${"%,d".format(limit)} files at a time." }
+        require(two || files.none { it.folders.isNotEmpty() }) { "The other device needs an update to receive folders. Send the files on their own." }
         val total = files.sumOf { it.size }
         val job = synchronized(this) {
             check(outgoing == null) { "Already sending" }
             OutJob(++offerSeq, total).also { outgoing = it }
         }
         try {
-            val list = files.map { mapOf("name" to it.name, "size" to it.size, "type" to it.type) }
+            val list = files.map {
+                val entry = linkedMapOf<String, Any?>("name" to it.name, "size" to it.size, "type" to it.type)
+                if (two && it.folders.isNotEmpty()) entry["path"] = it.folders.joinToString("/")
+                if (two && it.mtime != null) entry["mtime"] = it.mtime
+                entry
+            }
             sendJson("t" to "offer", "id" to job.id, "files" to list)
             val reply = job.reply.get()
             if (reply != "accept") return if (reply == "decline") SendResult.DECLINED else SendResult.CANCELLED
+            val starts = if (two) startsFrom(job.from, files) else emptyMap()
+            if (starts == null) {
+                // Asked to continue from past the end of a file: not something to go along with.
+                job.cancelled = true
+                sendJson("t" to "cancel", "id" to job.id)
+                return SendResult.CANCELLED
+            }
             val buf = ByteArray(CHUNK)
             files.forEachIndexed { i, f ->
-                sendJson("t" to "file", "id" to job.id, "i" to i)
+                val at = starts[i] ?: 0L
+                val digest = if (two) MessageDigest.getInstance("SHA-256") else null
                 var fileSent = 0L
                 f.open().use { input ->
+                    // The part the other device has already: read only for the whole file's hash.
+                    while (fileSent < at) {
+                        if (job.cancelled || state != State.CONNECTED) return SendResult.CANCELLED
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), at - fileSent).toInt())
+                        if (n < 0) throw IOException("${f.name} changed while it was being sent.")
+                        digest!!.update(buf, 0, n)
+                        fileSent += n
+                    }
+                    if (at > 0) {
+                        sendJson("t" to "file", "id" to job.id, "i" to i, "at" to at)
+                        job.sent += at
+                        listener.onProgress(Progress(false, job.id, job.sent, total))
+                    } else sendJson("t" to "file", "id" to job.id, "i" to i)
                     while (true) {
                         if (job.cancelled || state != State.CONNECTED) return SendResult.CANCELLED
                         val n = readFully(input, buf)
@@ -628,18 +729,22 @@ class RoomSession(
                         }
                         while ((socket?.queued() ?: 0) > 2 * 1024 * 1024 && state == State.CONNECTED) Thread.sleep(20)
                         if (!seal(MSG_DATA, buf, 0, n)) return SendResult.CANCELLED
+                        digest?.update(buf, 0, n)
                         fileSent += n
                         job.sent += n
                         listener.onProgress(Progress(false, job.id, job.sent, total))
                     }
                 }
                 if (fileSent != f.size) throw IOException("${f.name} changed while it was being sent.")
-                sendJson("t" to "file-end", "id" to job.id, "i" to i, "size" to f.size)
+                if (digest != null) sendJson("t" to "file-end", "id" to job.id, "i" to i, "size" to f.size, "sha256" to hex(digest.digest()))
+                else sendJson("t" to "file-end", "id" to job.id, "i" to i, "size" to f.size)
             }
             sendJson("t" to "offer-end", "id" to job.id)
             // Once the other side says "received", the files are there, even if it leaves the room right after.
             if (!job.received.get()) return SendResult.CANCELLED
             listener.onProgress(Progress(false, job.id, total, total, finished = true))
+            val changed = job.changed.filter { it < files.size }.distinct().sorted()
+            if (two && changed.isNotEmpty()) listener.onChanged(false, job.id, changed.map { files[it].name })
             return SendResult.SENT
         } catch (e: IOException) {
             job.cancelled = true
@@ -684,14 +789,18 @@ class RoomSession(
     private fun onOffer(m: Map<*, *>) {
         discarding = null
         val id = m.long("id")
-        val raw = (m["files"] as? List<*>)?.take(MAX_FILES).orEmpty()
+        val two = protocol >= 2
+        val all = (m["files"] as? List<*>).orEmpty()
+        val raw = all.take(if (two) MAX_FILES_2 else MAX_FILES)
         val files = raw.mapNotNull { f ->
             val o = f as? Map<*, *> ?: return@mapNotNull null
             val name = o["name"] as? String ?: return@mapNotNull null
             val size = o.long("size")?.takeIf { it >= 0 } ?: return@mapNotNull null
-            IncomingFile(Names.safeFilename(name, "file"), size, (o["type"] as? String)?.take(100) ?: "")
+            val folders = if (two && o.containsKey("path")) (o["path"] as? String)?.let(Names::safeFolders) ?: return@mapNotNull null else emptyList()
+            val mtime = if (two) o.long("mtime") else null
+            IncomingFile(Names.safeFilename(name, "file"), size, (o["type"] as? String)?.take(100) ?: "", folders, mtime)
         }
-        if (id == null || files.isEmpty() || files.size != raw.size || incoming != null) {
+        if (id == null || files.isEmpty() || files.size != all.size || incoming != null) {
             sendJson("t" to "decline", "id" to id, "why" to if (incoming != null) "busy" else "invalid")
             return
         }
@@ -704,7 +813,15 @@ class RoomSession(
         val job = incoming
         if (job != null && job.id == id && !job.accepted) {
             job.accepted = true
-            sendJson("t" to "accept", "id" to id)
+            job.starts = try {
+                saver.plan(Offer(id, job.files, job.total))
+            } catch (e: Exception) {
+                throw SaveFailed(job.id, e)
+            }.filter { (i, n) -> protocol >= 2 && i in job.files.indices && n > 0 && n <= job.files[i].size }
+            job.planned = true
+            if (job.starts.isNotEmpty()) {
+                sendJson("t" to "accept", "id" to id, "from" to job.starts.toSortedMap().map { (i, n) -> mapOf("i" to i, "bytes" to n) })
+            } else sendJson("t" to "accept", "id" to id)
             listener.onProgress(Progress(true, id, 0, job.total))
         }
     }
@@ -716,16 +833,32 @@ class RoomSession(
         }
     }
 
-    private fun onFileStart(id: Long?, i: Long?) {
+    private fun onFileStart(id: Long?, i: Long?, at: Long) {
         if (id != null && id == discarding) return
         val job = incoming
         if (job == null || !job.accepted || job.id != id || i != job.index + 1L || i >= job.files.size) return fail("protocol")
+        // Only where this device asked to continue from.
+        if (at != (job.starts[i.toInt()] ?: 0L)) return fail("protocol")
         job.index = i.toInt()
-        job.fileBytes = 0
-        job.sink = try {
-            sinks(job.files[job.index])
+        job.fileBytes = at
+        val sink = try {
+            saver.open(job.id, job.index, job.files[job.index], at)
         } catch (e: Exception) {
             throw SaveFailed(job.id, e)
+        }
+        job.sink = sink
+        job.digest = if (protocol >= 2) MessageDigest.getInstance("SHA-256") else null
+        if (at > 0) {
+            try {
+                sink.hashKept(job.digest!!)
+            } catch (e: Exception) {
+                throw SaveFailed(job.id, e)
+            }
+            // Skipped bytes count as received; say so now, or the sender waits for its window.
+            job.received += at
+            job.lastAck = job.received
+            sendJson("t" to "ack", "id" to job.id, "bytes" to job.received)
+            listener.onProgress(Progress(true, job.id, job.received, job.total))
         }
     }
 
@@ -749,6 +882,7 @@ class RoomSession(
         } catch (e: Exception) {
             throw SaveFailed(job.id, e)
         }
+        job.digest?.update(b, off, len)
         job.fileBytes += len
         job.received += len
         if (job.received - job.lastAck >= ACK_EVERY) {
@@ -758,13 +892,23 @@ class RoomSession(
         listener.onProgress(Progress(true, job.id, job.received, job.total))
     }
 
-    private fun onFileEnd(id: Long?, i: Long?, size: Long?) {
+    private fun onFileEnd(id: Long?, i: Long?, size: Long?, sha256: Any?) {
         if (id != null && id == discarding) return
         val job = incoming
         val sink = job?.sink
         if (sink == null || job.id != id || i != job.index.toLong()) return fail("protocol")
         val meta = job.files[job.index]
         if (job.fileBytes != meta.size || size != meta.size) return fail("protocol")
+        val digest = job.digest
+        if (digest != null && !(sha256 is String && SHA256_HEX.matches(sha256))) return fail("protocol")
+        if (digest != null && hex(digest.digest()) != sha256) {
+            // Not the file that was sent (it changed since last time, or a kept part was damaged): not kept.
+            job.sink = null
+            runCatching { sink.abort() }
+            job.changed += job.index
+            sendJson("t" to "ack", "id" to job.id, "bytes" to job.received)
+            return
+        }
         val result = try {
             sink.close()
         } catch (e: Exception) {
@@ -780,8 +924,11 @@ class RoomSession(
         val job = incoming
         if (job == null || job.id != id || job.index != job.files.size - 1 || job.sink != null) return fail("protocol")
         incoming = null
-        sendJson("t" to "received", "id" to id)
+        runCatching { saver.done(id) }
+        if (job.changed.isNotEmpty()) sendJson("t" to "received", "id" to id, "changed" to job.changed.toList())
+        else sendJson("t" to "received", "id" to id)
         listener.onProgress(Progress(true, id, job.total, job.total, finished = true))
+        if (job.changed.isNotEmpty()) listener.onChanged(true, id, job.changed.map { job.files[it].name })
         listener.onReceived(id)
     }
 
@@ -800,11 +947,14 @@ class RoomSession(
         }
     }
 
-    private fun abortIncoming() {
+    /** Stop receiving. [keep]: the room closed, so keep what arrived for a later room (protocol 2). */
+    private fun abortIncoming(keep: Boolean = false) {
         val job = incoming ?: return
         incoming = null
         discarding = job.id
-        runCatching { job.sink?.abort() }
+        val kept = keep && protocol >= 2
+        runCatching { if (kept) job.sink?.keep() else job.sink?.abort() }
+        if (job.planned) runCatching { saver.stop(job.id, kept) }
     }
 
     // ------------------------------------------------------------ closing
@@ -829,10 +979,11 @@ class RoomSession(
 
     private fun shut(code: String?) {
         if (state == State.CLOSED) return
+        // Keep what arrived first, so the screen can say so when it hears the room closed.
+        abortIncoming(keep = true)
         setState(State.CLOSED, code)
         exchangeTimer?.cancel(false)
         keepAlive?.cancel(false)
-        abortIncoming()
         outgoing?.let { job ->
             job.cancelled = true
             job.reply.complete("cancel")
@@ -853,11 +1004,34 @@ class RoomSession(
     }
 
     companion object {
-        const val PROTOCOL = 1
+        const val PROTOCOL = 1 // "v" in hello; never changes
+        const val PROTOCOL_MAX = 2 // "max" in hello: protocol 2 adds folders and continuing
         const val CHUNK = 64 * 1024
         private const val WINDOW = 4L * 1024 * 1024
         private const val ACK_EVERY = 1024L * 1024
         private const val MAX_FILES = 1000
+        private const val MAX_FILES_2 = 10_000
+        private val SHA256_HEX = Regex("^[0-9a-f]{64}$")
+
+        internal fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+        /** The bytes of each file the receiver has already ("from" in its accept), or null if that makes no sense. */
+        internal fun startsFrom(raw: Any?, files: List<Outgoing>): Map<Int, Long>? {
+            if (raw == null) return emptyMap()
+            val list = raw as? List<*> ?: return null
+            val out = HashMap<Int, Long>()
+            val seen = HashSet<Int>()
+            for (e in list) {
+                val o = e as? Map<*, *> ?: return null
+                val i = (o["i"] as? Number)?.toDouble() ?: return null
+                val n = (o["bytes"] as? Number)?.toDouble() ?: return null
+                if (i != Math.floor(i) || n != Math.floor(n) || i < 0 || i >= files.size || n < 0 || n > 9e15) return null
+                val idx = i.toInt()
+                if (n.toLong() > files[idx].size || !seen.add(idx)) return null
+                if (n > 0) out[idx] = n.toLong()
+            }
+            return out
+        }
         private const val FRAME_PAKE: Byte = 0x50
         private const val FRAME_CONFIRM: Byte = 0x43
         private const val FRAME_SEALED: Byte = 0x45

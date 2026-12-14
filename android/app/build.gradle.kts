@@ -14,6 +14,14 @@ val sfeVersion = rootProject.file("../VERSION").readText().trim().also {
     require(Regex("""\d+\.\d+\.\d+""").matches(it)) { "VERSION holds '$it', not a version like 2.1.0" }
 }
 
+// The version code follows the version (MAJOR*10000 + MINOR*100 + PATCH, 20100 for 2.1.0),
+// so an update always counts higher. Codes before 2.1.0 were the CI run number (26 at most),
+// so codes must stay at 10000 or above. scripts/version.py has the same rule.
+val sfeVersionCode = sfeVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+    require(minor < 100 && patch < 100) { "MINOR and PATCH must be 0-99 for the version code, got $sfeVersion" }
+    major * 10000 + minor * 100 + patch
+}.also { require(it >= 10000) { "Version code $it is below 10000, the lowest allowed" } }
+
 android {
     namespace = "io.github.dazedcoder1.sfe"
     compileSdk = 35
@@ -22,7 +30,7 @@ android {
         applicationId = "io.github.dazedcoder1.sfe"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("SFE_VERSION_CODE") ?: "1").toInt()
+        versionCode = sfeVersionCode
         versionName = sfeVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The room server this build uses (see relay/README.md). Empty: set one in Settings.

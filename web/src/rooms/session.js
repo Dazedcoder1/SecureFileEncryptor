@@ -6,13 +6,17 @@
 // still encrypted.
 import { makeCode, nameplateFor, parseCode } from './code.js';
 import { finish, passwordScalar, sameBytes, start, trafficKeys } from './spake2.js';
-import { safeFilename } from '../core/names.js';
+import { createSHA256 } from 'hash-wasm';
+import { safeFilename, safeFolders } from '../core/names.js';
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 1; // "v" in hello; never changes
+export const PROTOCOL_MAX = 2; // "max" in hello: protocol 2 adds folders and continuing (docs/ROOMS.md)
 export const CHUNK = 64 * 1024;
 const WINDOW = 4 * 1024 * 1024; // unacknowledged bytes in flight
 const ACK_EVERY = 1024 * 1024;
 const MAX_FILES = 1000;
+const MAX_FILES_2 = 10_000;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 const FRAME_PAKE = 0x50; // 'P'
 const FRAME_CONFIRM = 0x43; // 'C'
 const FRAME_SEALED = 0x45; // 'E'
@@ -104,6 +108,20 @@ export function blobSink(meta) {
   };
 }
 
+/** The bytes of each file the receiver has already ("from" in its accept), or null if that makes no sense. */
+export function startsFrom(raw, files) {
+  const starts = new Map();
+  if (raw === undefined || raw === null) return starts;
+  if (!Array.isArray(raw)) return null;
+  for (const e of raw) {
+    const i = e?.i;
+    const n = e?.bytes;
+    if (!Number.isSafeInteger(i) || !Number.isSafeInteger(n) || i < 0 || i >= files.length || n < 0 || n > files[i].size || starts.has(i)) return null;
+    if (n) starts.set(i, n);
+  }
+  return starts;
+}
+
 const counterBytes = (n) => {
   const b = new Uint8Array(8);
   new DataView(b.buffer).setBigUint64(0, BigInt(n));
@@ -126,6 +144,7 @@ export class RoomSession extends Emitter {
    * @param {RTCIceServer[]} [opts.iceServers]
    * @param {(meta) => {write, close, abort}} [opts.sink] where received files go
    * @param {string} [opts.app] short label for the other device, e.g. "web"
+   * @param {number} [opts.max] highest protocol to speak (tests use 1 to act like an older app)
    * @param {number} [opts.connectTimeoutMs] how long one try at reaching the relay may take
    */
   constructor(opts) {
@@ -136,6 +155,7 @@ export class RoomSession extends Emitter {
     this.role = null;
     this.transport = null; // 'relay' | 'direct'
     this.peer = null; // the other device's hello
+    this.proto = 1; // 2 when both devices can send folders and continue a transfer
     this.ws = null;
     this.pc = null;
     this.dc = null;
@@ -582,7 +602,7 @@ export class RoomSession extends Emitter {
       this.confirmed = true;
       clearTimeout(this.exchangeTimer);
       this.pake = null;
-      this.sendJson({ t: 'hello', v: PROTOCOL, app: this.opts.app, rtc: !!this.opts.RTCPeerConnection, resume: !!this.token });
+      this.sendJson({ t: 'hello', v: PROTOCOL, max: this.opts.max ?? PROTOCOL_MAX, app: this.opts.app, rtc: !!this.opts.RTCPeerConnection, resume: !!this.token });
       return;
     }
     if (kind === FRAME_SEALED && this.confirmed) {
@@ -611,6 +631,7 @@ export class RoomSession extends Emitter {
         if (this.peer) return;
         if (msg.v !== PROTOCOL) return this.fail('protocol');
         this.peer = msg;
+        this.proto = Number.isSafeInteger(msg.max) && msg.max >= 2 && (this.opts.max ?? PROTOCOL_MAX) >= 2 ? 2 : 1;
         if (this.opts.RTCPeerConnection && msg.rtc) {
           this.setState('linking');
           // Not awaited: the answer and ICE candidates arrive as messages too.
@@ -797,15 +818,30 @@ export class RoomSession extends Emitter {
 
   /**
    * Offer files to the other device and send them if it accepts.
-   * files: Blob/File-like objects with name, size and slice().
+   * files: Blob/File-like objects with name, size and slice(). In protocol 2 a
+   * file may carry folders (["Trip", "day 1"], top first); its date
+   * (lastModified, or mtime in seconds) lets the other device continue it.
    * Resolves with 'sent', 'declined' or 'cancelled'.
    */
   async send(files) {
     if (this.state !== 'connected') throw new Error('Not connected');
     if (this.outgoing) throw new Error('Already sending');
-    if (!files.length || files.length > MAX_FILES) throw new Error(`Send between 1 and ${MAX_FILES} files at a time.`);
+    const two = this.proto >= 2;
+    const limit = two ? MAX_FILES_2 : MAX_FILES;
+    if (!files.length || files.length > limit) throw new Error(`Send between 1 and ${limit.toLocaleString('en')} files at a time.`);
+    if (!two && files.some((f) => f.folders?.length)) {
+      throw new Error('The other device needs an update to receive folders. Send the files on their own.');
+    }
     const id = ++this.offerSeq;
-    const list = files.map((f) => ({ name: f.name, size: f.size, type: f.type || '' }));
+    const list = files.map((f) => {
+      const entry = { name: f.name, size: f.size, type: f.type || '' };
+      if (two) {
+        if (f.folders?.length) entry.path = f.folders.join('/');
+        const mtime = Number.isSafeInteger(f.mtime) ? f.mtime : f.lastModified ? Math.floor(f.lastModified / 1000) : null;
+        if (mtime !== null) entry.mtime = mtime;
+      }
+      return entry;
+    });
     const total = list.reduce((n, f) => n + f.size, 0);
     const job = { id, files, total, sent: 0, acked: 0, cancelled: false, wake: null };
     this.outgoing = job;
@@ -814,10 +850,28 @@ export class RoomSession extends Emitter {
       this.emit('progress', { dir: 'out', id, phase: 'offered', done: 0, total });
       const reply = await Promise.race([this.waitFor(`accept:${id}`), this.closedPromise()]);
       if (!reply || reply.t === 'decline') return reply ? 'declined' : 'cancelled';
+      const starts = two ? startsFrom(reply.from, files) : new Map();
+      if (!starts) {
+        // The other device asked to continue from past the end of a file: not something to go along with.
+        job.cancelled = true;
+        this.sendJson({ t: 'cancel', id });
+        return 'cancelled';
+      }
       for (let i = 0; i < files.length; i++) {
-        await this.sendJson({ t: 'file', id, i });
         const f = files[i];
-        for (let off = 0; off < f.size; off += CHUNK) {
+        const at = starts.get(i) ?? 0;
+        const hasher = two ? await createSHA256() : null;
+        // The part the other device has already: read only for the whole file's hash.
+        for (let off = 0; off < at; off += 1024 * 1024) {
+          if (job.cancelled || this.state !== 'connected') return 'cancelled';
+          hasher.update(new Uint8Array(await f.slice(off, Math.min(off + 1024 * 1024, at)).arrayBuffer()));
+        }
+        if (at) {
+          await this.sendJson({ t: 'file', id, i, at });
+          job.sent += at;
+          this.emit('progress', { dir: 'out', id, phase: 'sending', done: job.sent, total, file: i });
+        } else await this.sendJson({ t: 'file', id, i });
+        for (let off = at; off < f.size; off += CHUNK) {
           if (job.cancelled || this.state !== 'connected') return 'cancelled';
           while (job.sent - job.acked > WINDOW && !job.cancelled && this.state === 'connected') {
             await new Promise((r) => {
@@ -828,15 +882,19 @@ export class RoomSession extends Emitter {
           await this.drain();
           const chunk = new Uint8Array(await f.slice(off, Math.min(off + CHUNK, f.size)).arrayBuffer());
           this.seal(MSG_DATA, chunk);
+          hasher?.update(chunk);
           job.sent += chunk.length;
           this.emit('progress', { dir: 'out', id, phase: 'sending', done: job.sent, total, file: i });
         }
-        await this.sendJson({ t: 'file-end', id, i, size: f.size });
+        if (hasher) await this.sendJson({ t: 'file-end', id, i, size: f.size, sha256: hasher.digest('hex') });
+        else await this.sendJson({ t: 'file-end', id, i, size: f.size });
       }
       await this.sendJson({ t: 'offer-end', id });
       const done = await Promise.race([this.waitFor(`received:${id}`), this.closedPromise()]);
       if (!done || job.cancelled) return 'cancelled';
       this.emit('progress', { dir: 'out', id, phase: 'done', done: total, total });
+      const changed = two && Array.isArray(done.changed) ? done.changed.filter((i) => Number.isSafeInteger(i) && i >= 0 && i < files.length) : [];
+      if (changed.length) this.emit('changed', { dir: 'out', id, names: [...new Set(changed)].sort((x, y) => x - y).map((i) => files[i].name) });
       return 'sent';
     } finally {
       if (this.outgoing === job) this.outgoing = null;
@@ -864,18 +922,27 @@ export class RoomSession extends Emitter {
 
   onOffer(msg) {
     this.discarding = undefined;
-    const files = Array.isArray(msg.files) ? msg.files.slice(0, MAX_FILES) : [];
+    const two = this.proto >= 2;
+    const files = Array.isArray(msg.files) ? msg.files : [];
+    const folders = files.map((f) => (two && f?.path !== undefined ? (typeof f.path === 'string' ? safeFolders(f.path) : null) : []));
     const valid =
       Number.isSafeInteger(msg.id) &&
       files.length > 0 &&
-      files.every((f) => typeof f.name === 'string' && Number.isSafeInteger(f.size) && f.size >= 0);
+      files.length <= (two ? MAX_FILES_2 : MAX_FILES) &&
+      files.every((f, i) => f && typeof f.name === 'string' && Number.isSafeInteger(f.size) && f.size >= 0 && folders[i]);
     if (!valid || this.incoming) {
       this.sendJson({ t: 'decline', id: msg.id, why: this.incoming ? 'busy' : 'invalid' });
       return;
     }
-    const clean = files.map((f) => ({ name: safeFilename(f.name, 'file'), size: f.size, type: typeof f.type === 'string' ? f.type.slice(0, 100) : '' }));
+    const clean = files.map((f, i) => ({
+      name: safeFilename(f.name, 'file'),
+      size: f.size,
+      type: typeof f.type === 'string' ? f.type.slice(0, 100) : '',
+      folders: folders[i],
+      mtime: two && Number.isSafeInteger(f.mtime) ? f.mtime : null,
+    }));
     const total = clean.reduce((n, f) => n + f.size, 0);
-    this.incoming = { id: msg.id, files: clean, total, accepted: false, index: -1, sink: null, fileBytes: 0, received: 0, lastAck: 0 };
+    this.incoming = { id: msg.id, files: clean, total, accepted: false, index: -1, sink: null, hasher: null, changed: [], fileBytes: 0, received: 0, lastAck: 0 };
     this.emit('offer', { id: msg.id, files: clean, total });
   }
 
@@ -904,8 +971,11 @@ export class RoomSession extends Emitter {
     if (!job || !job.accepted || job.id !== msg.id || msg.i !== job.index + 1 || msg.i >= job.files.length) {
       return this.fail('protocol');
     }
+    // This page keeps received files in memory, so it never asks to continue: every file starts at 0.
+    if ((msg.at ?? 0) !== 0) return this.fail('protocol');
     job.index = msg.i;
     job.fileBytes = 0;
+    job.hasher = this.proto >= 2 ? await createSHA256() : null;
     job.sink = await this.opts.sink(job.files[msg.i]);
   }
 
@@ -916,6 +986,7 @@ export class RoomSession extends Emitter {
     const meta = job.files[job.index];
     if (job.fileBytes + chunk.length > meta.size) return this.fail('protocol');
     await job.sink.write(chunk.slice());
+    job.hasher?.update(chunk);
     job.fileBytes += chunk.length;
     job.received += chunk.length;
     if (job.received - job.lastAck >= ACK_EVERY) {
@@ -931,10 +1002,18 @@ export class RoomSession extends Emitter {
     if (!job?.sink || msg.id !== job.id || msg.i !== job.index) return this.fail('protocol');
     const meta = job.files[job.index];
     if (job.fileBytes !== meta.size || msg.size !== meta.size) return this.fail('protocol');
-    const result = await job.sink.close();
+    if (job.hasher && !(typeof msg.sha256 === 'string' && SHA256_HEX.test(msg.sha256))) return this.fail('protocol');
+    const sink = job.sink;
     job.sink = null;
+    if (job.hasher && job.hasher.digest('hex') !== msg.sha256) {
+      await sink.abort?.();
+      job.changed.push(job.index);
+      this.sendJson({ t: 'ack', id: job.id, bytes: job.received });
+      return;
+    }
+    const result = await sink.close();
     this.sendJson({ t: 'ack', id: job.id, bytes: job.received });
-    this.emit('file', { id: job.id, index: job.index, name: meta.name, size: meta.size, type: meta.type, result });
+    this.emit('file', { id: job.id, index: job.index, name: meta.name, size: meta.size, type: meta.type, folders: meta.folders, result });
   }
 
   onOfferEnd(msg) {
@@ -942,8 +1021,9 @@ export class RoomSession extends Emitter {
     const job = this.incoming;
     if (!job || msg.id !== job.id || job.index !== job.files.length - 1 || job.sink) return this.fail('protocol');
     this.incoming = null;
-    this.sendJson({ t: 'received', id: msg.id });
+    this.sendJson(job.changed.length ? { t: 'received', id: msg.id, changed: job.changed } : { t: 'received', id: msg.id });
     this.emit('progress', { dir: 'in', id: msg.id, phase: 'done', done: job.total, total: job.total });
+    if (job.changed.length) this.emit('changed', { dir: 'in', id: msg.id, names: job.changed.map((i) => job.files[i].name) });
     this.emit('received', { id: msg.id, files: job.files, total: job.total });
   }
 
