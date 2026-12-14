@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
+
+Translations (Hindi), signed files, passkey and security key unlock, QR codes, rooms on the desktop with folders and continuing, a right-click menu, opt-in update notices, and fixes for rooms and very large files.
 
 ### Fixed
 

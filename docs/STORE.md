@@ -27,7 +27,7 @@ F-Droid update check and the manifest script below don't understand.
   app from source and signs it with its own key, so its copies can't update the GitHub
   ones (and the other way round).
 - F-Droid reads the store text and pictures from `fastlane/metadata/android/en-US/` in this
-  repo: title, short and full description, what's new for version code 20100, the 512 px icon
+  repo: title, short and full description, what's new for version code 20200, the 512 px icon
   and the 1024 × 500 banner (`scripts/store_images.py` draws both).
 - Phone screenshots: the *Android app* workflow's emulator job takes them from the release
   APK, in light and dark mode, and uploads them as the `store-screenshots` artifact
@@ -88,7 +88,7 @@ Flathub submission would start from later.
 
 ## Checklist of what only you can do
 
-- [ ] Tag the next release `v2.1.0` (or later)
+- [ ] Tag the next release `v2.2.0`
 - [ ] F-Droid: GitLab account, merge request to fdroiddata
 - [ ] winget: pull request to microsoft/winget-pkgs
 - [ ] Homebrew: create the `homebrew-tap` repository and add the cask
