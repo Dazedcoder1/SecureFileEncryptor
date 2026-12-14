@@ -10,6 +10,7 @@ import { invalidKey, SfeError } from './errors.js';
 import { equalBytes, subtle } from './kdf.js';
 import { publicKeyOf, SEED_SIZE } from './pq.js';
 import { keyId as keyIdOf } from './keys.js';
+import { signingKeyOf } from './sig.js';
 
 export const UNLOCK_VERSION = 1;
 export const PASSKEY = 'passkey';
@@ -147,11 +148,11 @@ export async function openSeed(stored, output) {
 
 /**
  * Unlock a key with a stored copy. `info` is keyFileInfo() of its `.sfekey` file.
- * @returns {Promise<{seed: Uint8Array, name: string, created: number, publicKey: Uint8Array}>}
+ * @returns {Promise<{seed: Uint8Array, name: string, created: number, publicKey: Uint8Array, signingKey: Uint8Array}>}
  */
 export async function openKey(stored, output, info) {
   if (stored?.key !== keyIdOf(info.publicKey)) throw invalidKey('This unlock belongs to another key.');
   const seed = await openSeed(stored, output);
   if (!equalBytes(publicKeyOf(seed), info.publicKey)) throw invalidKey('This unlock belongs to another key.');
-  return { seed, name: info.name, created: info.created, publicKey: info.publicKey };
+  return { seed, name: info.name, created: info.created, publicKey: info.publicKey, signingKey: signingKeyOf(seed) };
 }

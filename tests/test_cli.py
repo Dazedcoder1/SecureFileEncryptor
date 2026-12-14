@@ -146,3 +146,47 @@ def test_keys_backup_import_delete(tmp_path, monkeypatch, capsys):
     junk = tmp_path / "junk.txt"
     junk.write_text("not a key")
     assert cli.main(["keys", "import", str(junk)]) == 1
+
+
+def test_sign_and_see_who_signed(tmp_path, monkeypatch, capsys):
+    _keys_pytest_skip()
+    alice_dir, bob_dir = tmp_path / "alice", tmp_path / "bob"
+    monkeypatch.setenv("SFE_DATA_DIR", str(bob_dir))
+    assert run(monkeypatch, ["keys", "new", "Bob", "--password-stdin"], KEY_PHRASE + "\n") == 0
+    bob_pub = tmp_path / "bob.sfepub"
+    assert cli.main(["keys", "export", "Bob", "-o", str(bob_pub)]) == 0
+    assert "sfepub2" in bob_pub.read_text()
+
+    monkeypatch.setenv("SFE_DATA_DIR", str(alice_dir))
+    assert run(monkeypatch, ["keys", "new", "Alice", "--password-stdin"], KEY_PHRASE + "\n") == 0
+    alice_pub = tmp_path / "alice.sfepub"
+    assert cli.main(["keys", "export", "Alice", "-o", str(alice_pub)]) == 0
+    assert cli.main(["keys", "import", str(bob_pub)]) == 0
+    src = tmp_path / "plan.txt"
+    src.write_text("signed plan")
+    args = ["encrypt", "-q", "--password-stdin", "--to", "Bob", "--sign", "Alice", str(src)]
+    assert run(monkeypatch, args, KEY_PHRASE + "\n") == 0
+    enc = tmp_path / "plan.txt.sfep"
+    assert enc.read_bytes()[4] == 5
+    capsys.readouterr()
+    assert cli.main(["info", str(enc)]) == 0
+    assert "signed   yes" in capsys.readouterr().out
+    # A password file signed too: the password comes first on stdin, then the passphrase.
+    pw_file = tmp_path / "pw.txt"
+    pw_file.write_text("x")
+    phrases = "correct horse battery staple\n" + KEY_PHRASE + "\n"
+    assert run(monkeypatch, ["encrypt", "-q", "--password-stdin", "--sign", "Alice", str(pw_file)], phrases) == 0
+    assert (tmp_path / "pw.txt.sfep").read_bytes()[4] == 4
+
+    # Bob hasn't saved Alice's key yet, then has.
+    monkeypatch.setenv("SFE_DATA_DIR", str(bob_dir))
+    assert (
+        run(monkeypatch, ["decrypt", "--password-stdin", "-o", str(tmp_path / "o1"), str(enc)], KEY_PHRASE + "\n") == 0
+    )
+    assert "a key you haven't saved" in capsys.readouterr().out
+    assert cli.main(["keys", "import", str(alice_pub)]) == 0
+    assert (
+        run(monkeypatch, ["decrypt", "--password-stdin", "-o", str(tmp_path / "o2"), str(enc)], KEY_PHRASE + "\n") == 0
+    )
+    assert "signed by “Alice”" in capsys.readouterr().out
+    assert cli.main(["encrypt", "--to", "Alice", "--sign", "Alice", str(src)]) == 2  # Bob has no key called Alice

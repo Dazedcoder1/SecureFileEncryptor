@@ -94,6 +94,16 @@
                 <button class="link-btn accent manage-keys"><span data-icon="key"></span>Manage keys</button>
               </div>
 
+              <div class="card" id="sign-card" hidden>
+                <div class="section-title">SIGN AS</div>
+                <div class="select-wrap"><select id="sign-select" aria-label="Sign as"></select></div>
+                <div class="pw-field" id="sign-pass-wrap" hidden>
+                  <input type="password" id="sign-pass" autocomplete="off" placeholder="Key passphrase" spellcheck="false" />
+                  <button class="eye" data-target="sign-pass" aria-label="Show password"><span data-icon="eye"></span></button>
+                </div>
+                <p class="small" id="sign-note"></p>
+              </div>
+
               <div class="card" id="key-card" hidden>
                 <div class="section-title">YOUR KEY</div>
                 <div class="select-wrap" id="key-select-wrap"><select id="key-select" aria-label="Your key"></select></div>
@@ -227,7 +237,7 @@
               <div class="card">
                 <div class="section-title">ADD SOMEONE'S PUBLIC KEY</div>
                 <p class="small">Paste the public key they sent you, or open their .sfepub file.</p>
-                <textarea id="contact-text" class="text-input key-text" rows="5" spellcheck="false" placeholder="sfepub1…"></textarea>
+                <textarea id="contact-text" class="text-input key-text" rows="5" spellcheck="false" placeholder="sfepub2…"></textarea>
                 <input type="text" id="contact-name" class="text-input" placeholder="Their name (optional)" maxlength="64" autocomplete="off" />
                 <p class="small" id="contact-check">The fingerprint will show here. Check it with the person before you rely on the key.</p>
                 <div class="key-actions">

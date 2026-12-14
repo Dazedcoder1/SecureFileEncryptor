@@ -91,6 +91,21 @@ describe('the worker', () => {
       .rejects.toMatchObject({ code: 'wrong-mode' });
   });
 
+  it('signs with your key, reports who signed, and passes back the signing key it learned', async () => {
+    const mine = { id: 'me', file: key.file, passphrase: 'my key passphrase' };
+    const enc = await send({
+      type: 'encrypt', password: null, recipients: [key.publicKey], signKey: mine, run: 10,
+      item: { kind: 'file', file: new File(['signed'], 's.txt') },
+    });
+    expect(enc.signingKeys).toEqual({ me: key.signingKey });
+    await expect(
+      send({ type: 'encrypt', password: null, recipients: [key.publicKey], signKey: { ...mine, passphrase: 'nope' }, run: 11, item: { kind: 'file', file: new File(['x'], 'x') } }),
+    ).rejects.toMatchObject({ code: 'wrong-password' });
+    const out = await send({ type: 'decrypt', key: mine, run: 12, file: new File([enc.blob], enc.fileName) });
+    expect(out.version).toBe(5);
+    expect(out.signer).toEqual({ key: key.publicKey, signingKey: key.signingKey });
+  });
+
   it('seals a passkey unlock copy and opens files with it, without the passphrase', async () => {
     const output = new Uint8Array(32).fill(7);
     const credential = new Uint8Array([1, 2, 3]);

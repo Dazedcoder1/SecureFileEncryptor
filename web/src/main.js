@@ -2,10 +2,11 @@ import './styles.css';
 import { hydrateIcons, icon, setIcon } from './icons.js';
 import { estimate, generate, policyIssues } from './core/passwords.js';
 import { safeFilename } from './core/names.js';
+import { fingerprint, publicKeyText, sameSigner } from './core/keys.js';
 import { initRooms, roomsActive, showRooms } from './rooms/ui.js';
 import { keepOfflineCopy } from './offline/register.js';
 import { BIG, canSaveToFolder } from './save.js';
-import { initKeys, loadKeys, showKeys } from './keys/ui.js';
+import { addContactFrom, initKeys, keyStore, loadKeys, showKeys } from './keys/ui.js';
 import { passkeyOutput, passkeySupported } from './keys/passkey.js';
 
 // ------------------------------------------------------------------ helpers
@@ -23,6 +24,7 @@ function human(n) {
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
   return i === 0 ? `${n} B` : `${n.toFixed(1)} ${units[i]}`;
 }
+const fingerprintOf = (k) => fingerprint(k.key, k.signingKey);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function saveBlob(blob, name) {
@@ -37,14 +39,15 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
 
-/** The format version of an encrypted file (1, 2 or 3), or 0 for any other file. */
+/** The format version of an encrypted file (1 to 5), or 0 for any other file. */
 async function encryptedVersion(file) {
   if (file.size < 5) return 0;
   const b = new Uint8Array(await file.slice(0, 5).arrayBuffer());
   return b[0] === 0x53 && b[1] === 0x46 && b[2] === 0x45 && b[3] === 0x50 ? b[4] || 0 : 0;
 }
 const looksEncrypted = async (file) => (await encryptedVersion(file)) > 0;
-const PUBKEY_VERSION = 3;
+// Files encrypted for public keys: version 3, and version 5 when signed.
+const isPubkeyVersion = (v) => v === 3 || v === 5;
 
 // ------------------------------------------------------------------ theme
 const THEME_KEY = 'sfe-theme';
@@ -118,6 +121,7 @@ let itemSeq = 1;
 const LOCK_KEY = 'sfe-lock';
 let lockWith = localStorage.getItem(LOCK_KEY) === 'key' ? 'key' : 'password';
 let keyring = { mine: [], contacts: [], error: '' };
+const SIGN_KEY = 'sfe-sign-as';
 const ticked = new Set();
 let tickedOnce = false;
 let runSeq = 1;
@@ -387,9 +391,11 @@ async function pickFolder() {
 function itemSubtitle(item) {
   if (item.status === 'error') return item.error;
   if (item.status === 'done') {
-    return page === 'encrypt' || item.result.kind === 'file'
+    const saved = page === 'encrypt' || item.result.kind === 'file'
       ? `Saved as ${item.result.fileName}`
       : `Folder saved as ${item.result.fileName}`;
+    const who = signerNote(item);
+    return who ? `${saved} · ${who}` : saved;
   }
   if (item.status === 'working') {
     if (item.phase === 'key') return 'Preparing the key…';
@@ -425,6 +431,16 @@ function renderItem(item) {
     ok.append(icon('check'));
     // A result written straight to a folder isn't kept in the page, so it can't be saved again.
     if (item.result.blob) actions.append(dl);
+    if (item.signer && !signedBy(item.signer)) {
+      const save = el('button', 'btn small-btn');
+      save.append(icon('users'), document.createTextNode('Save key'));
+      save.title = "Save the signer's public key as a contact";
+      save.addEventListener('click', () => {
+        showPage('keys');
+        addContactFrom(publicKeyText(item.signer.key, '', item.signer.signingKey));
+      });
+      actions.append(save);
+    }
     actions.append(ok);
   }
   if (item.status !== 'working') {
@@ -515,7 +531,10 @@ function updateRunButton() {
 
 /** Whether what the run needs (password, people or key) has been given. */
 function ready() {
-  if (page === 'encrypt') return lockWith === 'key' ? chosenRecipients().length > 0 : !!$('pw').value;
+  if (page === 'encrypt') {
+    const signing = !chosenSigner() || !!$('sign-pass').value;
+    return signing && (lockWith === 'key' ? chosenRecipients().length > 0 : !!$('pw').value);
+  }
   const { needKey, needPassword } = needs();
   return (!needPassword || !!$('pw').value) && (!needKey || (!!chosenKey() && !!$('key-pass').value));
 }
@@ -531,12 +550,14 @@ function passkeyReady() {
 /** Which Decrypt needs: a password, a key, or both, from the versions of the files listed. */
 function needs() {
   const items = todoItems('decrypt');
-  const needKey = items.some((i) => i.version === PUBKEY_VERSION);
-  return { needKey, needPassword: !needKey || items.some((i) => i.version !== PUBKEY_VERSION) };
+  const needKey = items.some((i) => isPubkeyVersion(i.version));
+  return { needKey, needPassword: !needKey || items.some((i) => !isPubkeyVersion(i.version)) };
 }
 
 const chosenRecipients = () => [...keyring.mine, ...keyring.contacts].filter((k) => ticked.has(k.id));
 const chosenKey = () => keyring.mine.find((k) => k.id === $('key-select').value) || null;
+/** Your key chosen under Sign as, or null for Don't sign. */
+const chosenSigner = () => keyring.mine.find((k) => k.id === $('sign-select').value) || null;
 
 async function refreshKeys() {
   keyring = await loadKeys();
@@ -547,7 +568,9 @@ async function refreshKeys() {
   if (keyring.mine.length || keyring.contacts.length) tickedOnce = true;
   renderRecipients();
   renderKeySelect();
+  renderSignSelect();
   updateKeyCards();
+  if (PAGES[page]) renderList();
   updateRunButton();
 }
 
@@ -588,6 +611,33 @@ function renderKeySelect() {
   if (keyring.mine.some((k) => k.id === before)) select.value = before;
 }
 
+function renderSignSelect() {
+  const select = $('sign-select');
+  const wanted = select.value || localStorage.getItem(SIGN_KEY) || '';
+  select.replaceChildren(Object.assign(el('option', '', "Don't sign"), { value: '' }));
+  for (const k of keyring.mine) {
+    const opt = el('option', '', k.name);
+    opt.value = k.id;
+    opt.title = `Fingerprint: ${k.fingerprint}`;
+    select.append(opt);
+  }
+  select.value = keyring.mine.some((k) => k.id === wanted) ? wanted : '';
+}
+
+/** Who signed a decrypted file, in a few words, or '' for a file that isn't signed. */
+/** Your key or the contact that signed a decrypted file (full key match), or null. */
+function signedBy(signer) {
+  const people = [...keyring.mine.map((k) => ({ ...k, yours: true })), ...keyring.contacts];
+  return people.find((p) => sameSigner({ key: p.publicKey, signingKey: p.signingKey }, signer)) ?? null;
+}
+
+function signerNote(item) {
+  if (!item.signer) return '';
+  const who = signedBy(item.signer);
+  if (who) return `Signed by ${who.yours ? `you (${who.name})` : who.name}`;
+  return `Signed by a key you haven't saved (${fingerprintOf(item.signer)})`;
+}
+
 function updateKeyCards() {
   const enc = page === 'encrypt';
   const byKey = enc && lockWith === 'key';
@@ -596,6 +646,14 @@ function updateKeyCards() {
     ? "Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). No password to share: only their private keys open the files."
     : 'Anyone with the password can open the files.';
   $('recipients-card').hidden = !byKey;
+  $('sign-card').hidden = !enc;
+  const signer = chosenSigner();
+  $('sign-pass-wrap').hidden = !signer;
+  $('sign-note').textContent = !keyring.mine.length
+    ? 'To sign files, create a key on the Keys page.'
+    : signer
+      ? 'People who have your public key will see that the files came from you, unchanged.'
+      : 'Signing shows the people who open the files that they came from you.';
   $('level-wrap').hidden = byKey;
   const { needKey, needPassword } = enc ? { needKey: false, needPassword: !byKey } : needs();
   $('pw-card').hidden = !needPassword;
@@ -651,6 +709,8 @@ async function run({ passkey = false } = {}) {
       return;
     }
   }
+  const signer = mode === 'encrypt' ? chosenSigner() : null;
+  const signKey = signer ? { id: signer.id, file: signer.file, passphrase: $('sign-pass').value } : null;
   const runId = runSeq++;
   // The folder is asked for first, while the click still counts as the user's.
   const folder = folderSaving && $('to-folder').checked ? await pickFolder() : null;
@@ -691,6 +751,8 @@ async function run({ passkey = false } = {}) {
             recipients,
             level,
             hideName,
+            signKey,
+            run: runId,
             item: item.kind === 'folder' ? { kind: 'folder', name: item.name, entries: item.entries } : { kind: 'file', file: item.file },
           }
         : { type: 'decrypt', password: pw, key, run: runId, file: item.file };
@@ -704,6 +766,8 @@ async function run({ passkey = false } = {}) {
     running.jobId = job.id;
     try {
       item.result = await job.promise;
+      await learnSigningKeys(item.result.signingKeys);
+      item.signer = item.result.signer;
       item.status = 'done';
       ok++;
       if (!item.result.saved) saveBlob(item.result.blob, item.result.fileName);
@@ -724,7 +788,7 @@ async function run({ passkey = false } = {}) {
   }
   const cancelled = running.cancelled;
   running = null;
-  if (key) worker.postMessage({ type: 'forget', run: runId });
+  if (key || signKey) worker.postMessage({ type: 'forget', run: runId });
   if (page === mode) {
     renderList();
     const verb = mode === 'encrypt' ? 'encrypted' : 'decrypted';
@@ -734,6 +798,15 @@ async function run({ passkey = false } = {}) {
     else if (failed) showBanner(`${plural(ok, 'item')} ${verb}, ${failed} failed.`, where, true);
     else showBanner(`${plural(ok, 'item')} ${verb}`, where, false);
   }
+}
+
+/** Keeps the signing keys of your own keys that the worker learned while unlocking them. */
+async function learnSigningKeys(found) {
+  if (!found) return;
+  const store = await keyStore();
+  if (!store) return;
+  for (const [id, signingKey] of Object.entries(found)) await store.rememberSigningKey(id, signingKey);
+  keyring = await loadKeys();
 }
 
 // ------------------------------------------------------------------ offline copy
@@ -774,6 +847,12 @@ function init() {
   $('key-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
   $('key-select').addEventListener('change', updateRunButton);
   $('key-passkey').addEventListener('click', () => run({ passkey: true }));
+  $('sign-select').addEventListener('change', () => {
+    localStorage.setItem(SIGN_KEY, $('sign-select').value);
+    updateKeyCards();
+    updateRunButton();
+  });
+  $('sign-pass').addEventListener('input', updateRunButton);
   for (const b of document.querySelectorAll('[data-lock]')) {
     b.addEventListener('click', () => {
       lockWith = b.dataset.lock;

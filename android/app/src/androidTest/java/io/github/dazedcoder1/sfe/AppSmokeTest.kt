@@ -68,7 +68,8 @@ class AppSmokeTest {
         scrollTo("Public key")
         rule.onNodeWithText("Public key").performClick()
         seeTitle("Encrypt for")
-        rule.onNodeWithText("Manage keys").performClick()
+        // Both "Encrypt for" and "Sign as" have a Manage keys button; use the first.
+        rule.onAllNodesWithText("Manage keys")[0].performClick()
         seeTitle("Create a key")
         seeTitle("Add someone's key")
         scrollTo(" Back")

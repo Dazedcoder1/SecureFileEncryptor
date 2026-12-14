@@ -1,19 +1,23 @@
 /**
  * Encrypt and decrypt `.sfep` files in the browser or Node: format v2 (password),
- * v3 (public keys) and v1 (read only).
+ * v3 (public keys), v4 and v5 (v2 and v3 signed by the sender) and v1 (read only).
  * Byte-for-byte compatible with the desktop app (sfe/core/engine.py).
  */
+import { sha512 } from '@noble/hashes/sha2.js';
 import { downloadZip } from 'client-zip';
 import {
   DEFAULT_CHUNK_SIZE, HEADER_SIZE, LEGACY_VERSION, LEVELS, MAX_METADATA_SIZE, MIN_CHUNK_SIZE, MAX_CHUNK_SIZE,
   NONCE_PREFIX_SIZE, SALT_SIZE, TAG_SIZE, packHeader, peekVersion, segmentNonce, unpackHeader, describeParams,
+  isPubkeyVersion, SIGNATURE_SEGMENT_SIZE, SIGNED_FILE_DOMAIN,
 } from './format.js';
 import { checkCancel, corrupted, notRecipient, SfeError, wrongMode, wrongPassword } from './errors.js';
 import { deriveMasterKey, equalBytes, importAesKey, passwordBytes, splitMasterKey, subtle } from './kdf.js';
 import { estimateTarSize, TarReader, tarStream } from './tar.js';
 import { encryptedName, legacyOriginalName, safeFilename } from './names.js';
 import { decryptLegacy, LEGACY_HEADER_SIZE, readLegacyHeader } from './legacy.js';
-import { headerV3Size, newHeaderV3, PRELUDE_SIZE, PUBKEY_VERSION, readHeaderV3, unwrapFileKey } from './v3.js';
+import { headerV3Size, KEM_XWING, newHeaderV3, PRELUDE_SIZE, readHeaderV3, unwrapFileKey } from './v3.js';
+import { PUBLIC_KEY_SIZE, publicKeyOf } from './pq.js';
+import { sign, SIGNING_KEY_SIZE, signingKeyOf, verify } from './sig.js';
 
 export const MODE_PASSWORD = 'password';
 export const MODE_PUBLIC_KEY = 'public-key';
@@ -27,6 +31,42 @@ const u32 = (n) => {
   new DataView(b.buffer).setUint32(0, n);
   return b;
 };
+
+const concat = (...parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+
+/** SHA-512 over len(metadata) || metadata || content: the part of a signed file's message that grows. */
+function contentHasher(metadata) {
+  const h = sha512.create();
+  h.update(concat(u32(metadata.length), metadata));
+  return h;
+}
+
+/** What a signed file's signature covers. */
+const signedMessage = (raw, contentHash) => concat(SIGNED_FILE_DOMAIN, raw, contentHash);
+
+/**
+ * Check a signed file's last segment. Returns the signer's full public key
+ * ({key, signingKey}): who signed it is for the caller to look up among saved keys.
+ */
+function checkSignature(block, raw, contentHash) {
+  if (!block || block.length !== SIGNATURE_SEGMENT_SIZE) throw corrupted("The file's signature is damaged.");
+  if (block[0] !== KEM_XWING) throw corrupted('This file is signed with a kind of key this app does not know.');
+  const end = 1 + PUBLIC_KEY_SIZE;
+  const signer = { key: block.slice(1, end), signingKey: block.slice(end, end + SIGNING_KEY_SIZE) };
+  let valid;
+  try {
+    valid = verify(signer.signingKey, signedMessage(raw, contentHash), block.subarray(end + SIGNING_KEY_SIZE));
+  } catch {
+    throw corrupted("The file's signature is damaged.");
+  }
+  if (!valid) throw corrupted("The file's signature does not match: it was changed after it was signed.");
+  return signer;
+}
 
 /**
  * Where output goes when it shouldn't be held in memory: called once with the
@@ -70,16 +110,24 @@ class SegmentWriter {
  * (then the result is never held in memory and null is returned).
  * @param {AsyncIterable<Uint8Array>} body
  */
-async function encryptBody({ password, recipients, params, chunkSize, metadata, body, total, onProgress, signal, sink = null }) {
+async function encryptBody({ password, recipients, params, chunkSize, metadata, body, total, onProgress, signal, sink = null, signer = null }) {
   if (chunkSize < MIN_CHUNK_SIZE || chunkSize > MAX_CHUNK_SIZE) throw new Error('chunkSize out of range');
+  if (signer && signer.length !== 32) throw new Error('signer must be a 32-byte private key seed');
+  const signed = Boolean(signer);
   onProgress?.(0, total, 'key');
   const { header, noncePrefix, encKey } = recipients
-    ? await newHeaderV3(recipients, chunkSize)
-    : await newHeaderV2(password, params, chunkSize);
+    ? await newHeaderV3(recipients, chunkSize, signed)
+    : await newHeaderV2(password, params, chunkSize, signed);
   checkCancel(signal);
   if (sink) await sink.write(header);
   const writer = new SegmentWriter(await importAesKey(encKey), noncePrefix, header, sink);
-  await writer.write(new TextEncoder().encode(JSON.stringify(metadata)), false);
+  const metaBytes = new TextEncoder().encode(JSON.stringify(metadata));
+  await writer.write(metaBytes, false);
+  const hasher = signed ? contentHasher(metaBytes) : null;
+  const writeContent = async (data, final) => {
+    hasher?.update(data);
+    await writer.write(data, final);
+  };
 
   // Hold back one full chunk: only at the end do we know which one is final.
   let buf = new Uint8Array(chunkSize * 2);
@@ -94,7 +142,7 @@ async function encryptBody({ password, recipients, params, chunkSize, metadata, 
       fill += n;
       data = data.subarray(n);
       while (fill > chunkSize) {
-        await writer.write(buf.slice(0, chunkSize), false);
+        await writeContent(buf.slice(0, chunkSize), false);
         buf.copyWithin(0, chunkSize, fill);
         fill -= chunkSize;
       }
@@ -102,17 +150,22 @@ async function encryptBody({ password, recipients, params, chunkSize, metadata, 
     done += chunk.length;
     onProgress?.(Math.min(done, total), total, 'data');
   }
-  await writer.write(buf.slice(0, fill), true);
+  // A signed file's last content segment is not final: the signature segment follows it.
+  await writeContent(buf.slice(0, fill), !signed);
+  if (signed) {
+    const signature = sign(signer, signedMessage(header, hasher.digest()));
+    await writer.write(concat(Uint8Array.of(KEM_XWING), publicKeyOf(signer), signingKeyOf(signer), signature), true);
+  }
   onProgress?.(total, total, 'data');
   return sink ? null : new Blob([header, ...writer.parts], { type: 'application/octet-stream' });
 }
 
-async function newHeaderV2(password, params, chunkSize) {
+async function newHeaderV2(password, params, chunkSize, signed = false) {
   const salt = crypto.getRandomValues(new Uint8Array(SALT_SIZE));
   const noncePrefix = crypto.getRandomValues(new Uint8Array(NONCE_PREFIX_SIZE));
   const master = await deriveMasterKey(passwordBytes(password), salt, params);
   const { encKey, commitment } = await splitMasterKey(master);
-  return { header: packHeader({ params, salt, noncePrefix, chunkSize, commitment }), noncePrefix, encKey };
+  return { header: packHeader({ params, salt, noncePrefix, chunkSize, commitment, signed }), noncePrefix, encKey };
 }
 
 /** Public keys from the options, or null for a password file; never both. */
@@ -131,9 +184,11 @@ async function* blobChunks(blob, size = DEFAULT_CHUNK_SIZE) {
 
 /**
  * Encrypt one file, with a password (format v2) or, when `opts.recipients` lists
- * public keys and `password` is null, for those people (format v3).
+ * public keys and `password` is null, for those people (format v3). With
+ * `opts.signer` (an unlocked private key's 32-byte seed) the file is also signed
+ * (format v4 or v5).
  * @param {File|Blob} file
- * @param {{output?: Output, recipients?: Uint8Array[]}} opts with `output`, the result is written there and `blob` is null
+ * @param {{output?: Output, recipients?: Uint8Array[], signer?: Uint8Array}} opts with `output`, the result is written there and `blob` is null
  * @returns {Promise<{blob: Blob|null, fileName: string}>}
  */
 export async function encryptFile(file, password, opts = {}) {
@@ -145,7 +200,7 @@ export async function encryptFile(file, password, opts = {}) {
   const sink = opts.output ? await opts.output(fileName) : null;
   const blob = await encryptBody({
     password, recipients, params, chunkSize, metadata, body: blobChunks(file), total: file.size,
-    onProgress: opts.onProgress, signal: opts.signal, sink,
+    onProgress: opts.onProgress, signal: opts.signal, sink, signer: opts.signer ?? null,
   });
   return { blob, fileName };
 }
@@ -165,13 +220,16 @@ export async function encryptFolder(name, entries, password, opts = {}) {
   const sink = opts.output ? await opts.output(fileName) : null;
   const blob = await encryptBody({
     password, recipients, params, chunkSize, metadata, body: tarStream(full), total,
-    onProgress: opts.onProgress, signal: opts.signal, sink,
+    onProgress: opts.onProgress, signal: opts.signal, sink, signer: opts.signer ?? null,
   });
   return { blob, fileName };
 }
 
-/** Read and authenticate the segments of `blob` (v2 or v3; `raw` is the header), yielding plaintext. */
-async function* readSegments(blob, key, header, raw, signal) {
+/**
+ * Read and authenticate the segments of `blob` (`raw` is the header), yielding plaintext.
+ * In a signed file the final segment is the signature, not content.
+ */
+async function* readSegments(blob, key, header, raw, signal, signed = false) {
   const size = blob.size;
   let pos = raw.length;
   let counter = 0;
@@ -181,7 +239,8 @@ async function* readSegments(blob, key, header, raw, signal) {
     checkCancel(signal);
     if (pos + 4 > size) throw incomplete();
     const len = new DataView(await blob.slice(pos, pos + 4).arrayBuffer()).getUint32(0);
-    const limit = (counter === 0 ? MAX_METADATA_SIZE : header.chunkSize) + TAG_SIZE;
+    const contentLimit = signed ? Math.max(header.chunkSize, SIGNATURE_SEGMENT_SIZE) : header.chunkSize;
+    const limit = (counter === 0 ? MAX_METADATA_SIZE : contentLimit) + TAG_SIZE;
     if (len < TAG_SIZE || len > limit) throw corrupted('The file is damaged (invalid segment length).');
     const end = pos + 4 + len;
     if (end > size) throw incomplete();
@@ -199,6 +258,10 @@ async function* readSegments(blob, key, header, raw, signal) {
       throw corrupted();
     }
     if (counter === 0 && final) throw corrupted('The file is damaged (no content after the metadata).');
+    if (signed && final && counter === 1) throw corrupted('The file is damaged (no content before the signature).');
+    if (signed && !final && counter > 0 && pt.length > header.chunkSize) {
+      throw corrupted('The file is damaged (invalid segment length).');
+    }
     yield { pt, pos: end, final };
     counter++;
     pos = end;
@@ -219,7 +282,7 @@ async function* readSegments(blob, key, header, raw, signal) {
 export async function decryptFile(file, password, { onProgress, signal, fileName = file.name, output, identities } = {}) {
   const prefix = new Uint8Array(await file.slice(0, 5).arrayBuffer());
   const version = peekVersion(prefix);
-  if (version === PUBKEY_VERSION) {
+  if (isPubkeyVersion(version)) {
     return decryptV3(file, identities, { onProgress, signal, output });
   }
   if (!password) throw wrongMode('This file was locked with a password, not a key. Enter its password to open it.');
@@ -262,11 +325,12 @@ async function decryptV3(file, identities, { onProgress, signal, output }) {
   }
   const encKey = await unwrapFileKey(header, seeds);
   checkCancel(signal);
-  return decryptSegments(file, await importAesKey(encKey), header, raw, PUBKEY_VERSION, { onProgress, signal, output });
+  return decryptSegments(file, await importAesKey(encKey), header, raw, raw[4], { onProgress, signal, output });
 }
 
 async function decryptSegments(file, key, header, raw, version, { onProgress, signal, output }) {
-  const segments = readSegments(file, key, header, raw, signal);
+  const signed = Boolean(header.signed);
+  const segments = readSegments(file, key, header, raw, signal, signed);
   const first = await segments.next();
   let meta;
   try {
@@ -278,31 +342,48 @@ async function decryptSegments(file, key, header, raw, version, { onProgress, si
     throw corrupted("The file's metadata is damaged.");
   }
   const name = safeFilename(String(meta.name ?? ''));
+  const hasher = signed ? contentHasher(first.value.pt) : null;
+  let signatureBlock = null;
+  /** Content segments, with the signature segment kept aside (and the content hashed) in a signed file. */
+  async function* content() {
+    for await (const seg of segments) {
+      if (signed && seg.final) {
+        signatureBlock = seg.pt;
+        return;
+      }
+      hasher?.update(seg.pt);
+      yield seg;
+    }
+  }
+  // Checked after every byte has been read; output written so far must be thrown away if it fails.
+  const signerOf = () => (signed ? { signer: checkSignature(signatureBlock, raw, hasher.digest()) } : {});
 
   if (meta.kind === KIND_FILE) {
     const sink = output ? await output(name) : null;
     const parts = [];
     let size = 0;
-    for await (const { pt, pos } of segments) {
+    for await (const { pt, pos } of content()) {
       if (sink) await sink.write(pt);
       else parts.push(pt);
       size += pt.length;
       onProgress?.(pos, file.size, 'data');
     }
     const mtime = typeof meta.mtime === 'number' ? meta.mtime : undefined;
-    return { kind: KIND_FILE, name, version, size, blob: sink ? null : new Blob(parts), mtime };
+    const who = signerOf();
+    return { kind: KIND_FILE, name, version, size, blob: sink ? null : new Blob(parts), mtime, ...who };
   }
 
   const tar = new TarReader();
-  for await (const { pt, pos } of segments) {
+  for await (const { pt, pos } of content()) {
     tar.push(pt);
     onProgress?.(pos, file.size, 'data');
   }
   const all = tar.end();
+  const who = signerOf();
   const entries = all.filter((e) => e.path === name || e.path.startsWith(name + '/'));
   if (!entries.length) throw corrupted('The folder inside this file is damaged.');
   const size = Number.isInteger(meta.size) ? meta.size : 0;
-  return { kind: KIND_FOLDER, name, version, size, entries };
+  return { kind: KIND_FOLDER, name, version, size, entries, ...who };
 }
 
 /** Zip a decrypted folder so it can be downloaded as one file, or write the zip to `sink`. */
@@ -332,19 +413,22 @@ export async function inspect(file) {
     const h = readLegacyHeader(new Uint8Array(await file.slice(0, LEGACY_HEADER_SIZE).arrayBuffer()));
     return { version, kdf: `PBKDF2-HMAC-SHA256, ${h.iterations.toLocaleString('en')} iterations`, size: file.size };
   }
-  if (version === PUBKEY_VERSION) {
+  if (isPubkeyVersion(version)) {
     const head = new Uint8Array(await file.slice(0, PRELUDE_SIZE).arrayBuffer());
     const header = readHeaderV3(new Uint8Array(await file.slice(0, headerV3Size(head)).arrayBuffer()));
-    return { version, mode: MODE_PUBLIC_KEY, recipients: header.recipients.length, chunkSize: header.chunkSize, size: file.size };
+    return {
+      version, mode: MODE_PUBLIC_KEY, recipients: header.recipients.length, chunkSize: header.chunkSize, size: file.size,
+      signed: header.signed,
+    };
   }
   const header = unpackHeader(new Uint8Array(await file.slice(0, HEADER_SIZE).arrayBuffer()));
-  return { version, mode: MODE_PASSWORD, kdf: describeParams(header.params), chunkSize: header.chunkSize, size: file.size };
+  return { version, mode: MODE_PASSWORD, kdf: describeParams(header.params), chunkSize: header.chunkSize, size: file.size, signed: header.signed };
 }
 
 /** MODE_PASSWORD or MODE_PUBLIC_KEY for an encrypted file (throws if it isn't one). */
 export async function fileMode(file) {
   const version = peekVersion(new Uint8Array(await file.slice(0, 5).arrayBuffer()));
-  return version === PUBKEY_VERSION ? MODE_PUBLIC_KEY : MODE_PASSWORD;
+  return isPubkeyVersion(version) ? MODE_PUBLIC_KEY : MODE_PASSWORD;
 }
 
 export { LEVELS };

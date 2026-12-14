@@ -11,14 +11,19 @@ const jobs = new Map();
 // per file. The page sends 'forget' when the run ends; the seeds never leave this worker.
 const unlocked = new Map();
 
-function unlockFor(msg) {
-  const id = `${msg.run}:${msg.key.id}`;
+// Signing keys of your own keys learned while unlocking them, sent back with each result
+// so the page can keep them (they are public; the seeds never leave this worker).
+const learned = new Map();
+
+function unlockFor(msg, key = msg.key) {
+  const id = `${msg.run}:${key.id}`;
   if (!unlocked.has(id)) {
     const p = (
-      msg.key.passkey
-        ? openKey(msg.key.passkey.copy, msg.key.passkey.output, keyFileInfo(msg.key.file))
-        : unlockKey(msg.key.file, msg.key.passphrase)
-    ).then((k) => [k.seed]);
+      key.passkey ? openKey(key.passkey.copy, key.passkey.output, keyFileInfo(key.file)) : unlockKey(key.file, key.passphrase)
+    ).then((k) => {
+      learned.set(key.id, k.signingKey);
+      return [k.seed];
+    });
     p.catch(() => unlocked.delete(id));
     unlocked.set(id, p);
   }
@@ -72,7 +77,8 @@ self.onmessage = async (event) => {
       self.postMessage({ type: 'done', id: msg.id, result: copy });
       return;
     } else if (msg.type === 'encrypt') {
-      const options = { ...opts, level: msg.level, hideName: msg.hideName, recipients: msg.recipients };
+      const signer = msg.signKey ? (await unlockFor(msg, msg.signKey))[0] : undefined;
+      const options = { ...opts, level: msg.level, hideName: msg.hideName, recipients: msg.recipients, signer };
       const out =
         msg.item.kind === 'folder'
           ? await encryptFolder(msg.item.name, msg.item.entries, msg.password, options)
@@ -85,17 +91,21 @@ self.onmessage = async (event) => {
         self.postMessage({ type: 'progress', id: msg.id, done: 1, total: 1, phase: 'zip' });
         const sink = folder ? await folder.output(`${out.name}.zip`) : null;
         const zip = await folderToZip(out.entries, sink);
-        result = { blob: zip, fileName: `${out.name}.zip`, kind: 'folder', name: out.name, version: out.version };
+        result = { blob: zip, fileName: `${out.name}.zip`, kind: 'folder', name: out.name, version: out.version, signer: out.signer };
       } else {
         const type = guessType(out.name);
         const blob = out.blob && type ? new Blob([out.blob], { type }) : out.blob;
-        result = { blob, fileName: out.name, kind: 'file', name: out.name, version: out.version };
+        result = { blob, fileName: out.name, kind: 'file', name: out.name, version: out.version, signer: out.signer };
       }
     }
     if (folder) {
       await folder.finish();
       // The name in the folder can differ when a file with that name was already there.
       result = { ...result, blob: null, saved: true, fileName: folder.names[folder.names.length - 1] };
+    }
+    if (learned.size) {
+      result = { ...result, signingKeys: Object.fromEntries(learned) };
+      learned.clear();
     }
     self.postMessage({ type: 'done', id: msg.id, result });
   } catch (err) {

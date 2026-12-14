@@ -7,10 +7,14 @@ A key pair is an X-Wing key (ML-KEM-768 + X25519, see :mod:`sfe.core.pq`).
       # Secure File Encryptor public key
       # Name: Alice
       # Fingerprint: 3F2A 9C01 77DE 4B10 A5C2
-      sfepub1<base64url(kem_id || key || checksum)>
+      sfepub2<base64url(kem_id || key || signing key || checksum)>
 
-  Only the ``sfepub1`` line matters; the comment lines are for people.
+  Only the ``sfepub`` line matters; the comment lines are for people.
   The checksum (4 bytes of SHA-256) catches copy-and-paste damage.
+  ``sfepub2`` also carries the signing key (see :mod:`sfe.core.sig`),
+  so files signed by this key can be shown as coming from it. Older
+  ``sfepub1`` keys (encryption key only) still import and still work
+  for encrypting.
 
 * The **private key** never leaves the device unencrypted. On disk it is a
   ``.sfekey`` file: the 32-byte seed sealed with AES-256-GCM under a key
@@ -39,14 +43,15 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from sfe.core import pq
+from sfe.core import pq, sig
 from sfe.core.errors import InvalidKeyError, WrongPasswordError
 from sfe.core.kdf import KdfParams, SecurityLevel, default_params, derive_master_key
 
 KEM_XWING = 1  # X-Wing: ML-KEM-768 + X25519
 KEM_NAMES = {KEM_XWING: "ML-KEM-768 + X25519 (X-Wing)"}
 
-PUBLIC_PREFIX = "sfepub1"
+PUBLIC_PREFIX = "sfepub1"  # encryption key only
+PUBLIC_PREFIX_V2 = "sfepub2"  # encryption key and signing key
 PUBLIC_EXTENSION = ".sfepub"
 PRIVATE_EXTENSION = ".sfekey"
 MAX_NAME_LENGTH = 64
@@ -56,6 +61,7 @@ _PRIV_VERSION = 1
 _PRIV_HEAD = struct.Struct(">4sBBBIIB16s12sQH")  # magic ver kem kdf t m p salt nonce created name_len
 _PRIV_INFO = b"SFE private key file v1"
 _FINGERPRINT_DOMAIN = b"SFE public key fingerprint v1"
+_FINGERPRINT_DOMAIN_V2 = b"SFE public key fingerprint v2"
 
 
 def clean_name(name: str) -> str:
@@ -67,33 +73,64 @@ def clean_name(name: str) -> str:
 
 
 # --------------------------------------------------------------------- public
+def _group(hex_digits: str) -> str:
+    return " ".join(hex_digits[i : i + 4] for i in range(0, 20, 4))
+
+
 @dataclass(frozen=True)
 class PublicKey:
-    key: bytes  # 1216 bytes
+    key: bytes  # 1216 bytes, the X-Wing encryption key
     name: str = field(default="", compare=False)
     kem_id: int = KEM_XWING
+    signing_key: bytes = field(default=b"", compare=False)  # 1984 bytes, or empty for an sfepub1 key
 
     def __post_init__(self) -> None:
         if self.kem_id != KEM_XWING:
             raise InvalidKeyError("This key uses a kind of encryption this version of the app does not know.")
         if len(self.key) != pq.PUBLIC_KEY_SIZE:
             raise InvalidKeyError("This public key has the wrong length.")
+        if self.signing_key and len(self.signing_key) != sig.PUBLIC_KEY_SIZE:
+            raise InvalidKeyError("This public key has the wrong length.")
+
+    @property
+    def can_sign(self) -> bool:
+        """True if this key includes its signing key (an ``sfepub2`` key)."""
+        return bool(self.signing_key)
 
     @property
     def fingerprint(self) -> str:
-        """20 hex digits in groups of four, for checking a key over the phone."""
-        digest = hashlib.sha256(_FINGERPRINT_DOMAIN + bytes([self.kem_id]) + self.key).hexdigest()[:20].upper()
-        return " ".join(digest[i : i + 4] for i in range(0, 20, 4))
+        """20 hex digits in groups of four, for checking a key over the phone.
+
+        Covers the signing key too when the key has one (fingerprint v2).
+        """
+        if not self.signing_key:
+            return self.fingerprint_v1
+        data = _FINGERPRINT_DOMAIN_V2 + bytes([self.kem_id]) + self.key + self.signing_key
+        return _group(hashlib.sha256(data).hexdigest()[:20].upper())
+
+    @property
+    def fingerprint_v1(self) -> str:
+        """The fingerprint of the encryption key alone (what sfepub1 keys show)."""
+        data = _FINGERPRINT_DOMAIN + bytes([self.kem_id]) + self.key
+        return _group(hashlib.sha256(data).hexdigest()[:20].upper())
 
     @property
     def id(self) -> str:
-        """Fingerprint without spaces, used for file names and lookups."""
-        return self.fingerprint.replace(" ", "").lower()
+        """Version 1 fingerprint without spaces, used for file names and lookups.
+
+        It stays the same when a contact is upgraded from sfepub1 to sfepub2.
+        """
+        return self.fingerprint_v1.replace(" ", "").lower()
+
+    def same_signer(self, other: PublicKey) -> bool:
+        """True if both are the same complete key, signing key included."""
+        return self.can_sign and self.key == other.key and self.signing_key == other.signing_key
 
     def encode(self) -> str:
-        body = bytes([self.kem_id]) + self.key
+        body = bytes([self.kem_id]) + self.key + self.signing_key
         checksum = hashlib.sha256(body).digest()[:4]
-        return PUBLIC_PREFIX + base64.urlsafe_b64encode(body + checksum).decode().rstrip("=")
+        prefix = PUBLIC_PREFIX_V2 if self.signing_key else PUBLIC_PREFIX
+        return prefix + base64.urlsafe_b64encode(body + checksum).decode().rstrip("=")
 
     def to_text(self) -> str:
         lines = ["# Secure File Encryptor public key"]
@@ -103,12 +140,19 @@ class PublicKey:
         return "\n".join(lines)
 
     def with_name(self, name: str) -> PublicKey:
-        return PublicKey(self.key, clean_name(name), self.kem_id)
+        return PublicKey(self.key, clean_name(name), self.kem_id, self.signing_key)
+
+    def without_signing_key(self) -> PublicKey:
+        return PublicKey(self.key, self.name, self.kem_id)
 
     @classmethod
     def decode(cls, line: str, name: str = "") -> PublicKey:
         line = "".join(line.split())
-        if not line.startswith(PUBLIC_PREFIX):
+        if line.startswith(PUBLIC_PREFIX_V2):
+            signed = True
+        elif line.startswith(PUBLIC_PREFIX):
+            signed = False
+        else:
             raise InvalidKeyError("This is not a Secure File Encryptor public key.")
         data = line[len(PUBLIC_PREFIX) :]
         try:
@@ -120,8 +164,14 @@ class PublicKey:
         body, checksum = raw[:-4], raw[-4:]
         if hashlib.sha256(body).digest()[:4] != checksum:
             raise InvalidKeyError("This public key is damaged (it may have been copied incompletely).")
-        key = cls(body[1:], clean_name(name), body[0])
+        size = 1 + pq.PUBLIC_KEY_SIZE + (sig.PUBLIC_KEY_SIZE if signed else 0)
+        if len(body) != size:
+            raise InvalidKeyError("This public key has the wrong length.")
+        end = 1 + pq.PUBLIC_KEY_SIZE
+        key = cls(body[1:end], clean_name(name), body[0], body[end:])
         pq.check_public_key(key.key)
+        if signed:
+            sig.check_public_key(key.signing_key)
         return key
 
     @classmethod
@@ -139,7 +189,7 @@ class PublicKey:
                     name = comment[5:].strip()
                 continue
             if key_line is not None:
-                if line.startswith(PUBLIC_PREFIX):
+                if line.startswith((PUBLIC_PREFIX, PUBLIC_PREFIX_V2)):
                     raise InvalidKeyError("This text holds more than one public key. Add them one at a time.")
                 key_line += line  # a key wrapped over several lines
             else:
@@ -165,7 +215,12 @@ class PrivateKey:
 
     @property
     def public(self) -> PublicKey:
-        return PublicKey(pq.public_key(self.seed), self.name, self.kem_id)
+        """The full public key (``sfepub2``): encryption key and signing key."""
+        signing = sig.public_key(self.seed) if sig.available() else b""
+        return PublicKey(pq.public_key(self.seed), self.name, self.kem_id, signing)
+
+    def sign(self, message: bytes) -> bytes:
+        return sig.sign(self.seed, message)
 
     def decapsulate(self, ciphertext: bytes) -> bytes:
         return pq.decapsulate(self.seed, ciphertext)
@@ -189,7 +244,7 @@ class PrivateKey:
             self.created,
             len(name),
         )
-        clear = head + name + self.public.key
+        clear = head + name + pq.public_key(self.seed)
         sealed = AESGCM(_file_key(passphrase, salt, params)).encrypt(nonce, self.seed, clear)
         return clear + sealed
 
@@ -253,7 +308,7 @@ def unlock(data: bytes, passphrase: bytes) -> PrivateKey:
     except InvalidTag as exc:
         raise WrongPasswordError(f"The passphrase for the key “{info.name or 'unnamed'}” is incorrect.") from exc
     key = PrivateKey(seed, info.name, info.created, info.public.kem_id)
-    if key.public.key != info.public.key:  # cannot happen unless the file was forged with the passphrase
+    if pq.public_key(seed) != info.public.key:  # cannot happen unless the file was forged with the passphrase
         raise InvalidKeyError("This private key file is damaged.")
     return key
 
