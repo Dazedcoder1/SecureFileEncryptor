@@ -55,7 +55,12 @@ Settings in `wrangler.toml`: `WAIT_MINUTES` (how long a room waits for someone
 to join, 15), `MAX_HOURS` (the longest a room stays open, 6) and
 `HOST_SILENT_SECONDS` (how long the device that made a room may go without a
 keep-alive before a guest is told it isn't answering, 150) and `AWAY_SECONDS`
-(how long a room waits for a device whose connection dropped, 180).
+(how long a room waits for a device whose connection dropped, 180), and the
+attempt limits per network address: `HOST_ATTEMPTS` (rooms opened, 30),
+`JOIN_ATTEMPTS` (rooms joined, 20) and `ATTEMPT_MINUTES` (over how long, 10).
+A limit of 0 turns it off. The counts live in a second Durable Object class,
+`Limits` (migration `v2`), one per address, and are deleted once they have run
+down. Local tests with `wrangler dev` come from 127.0.0.1, which isn't limited.
 
 Updates to `relay/` on `main` are deployed by the *Room relay* workflow. If Cloudflare's
 daily free limits are reached, new rooms fail until the next day; see
