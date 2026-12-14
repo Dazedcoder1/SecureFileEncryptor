@@ -60,7 +60,7 @@ function button(label, iconName, onClick, title) {
 }
 
 function row(iconName, name, sub, buttons) {
-  const li = h.el('li', 'item');
+  const li = h.el('li', 'item has-actions');
   const box = h.el('div', 'item-icon');
   box.append(icon(iconName));
   const body = h.el('div', 'item-body');

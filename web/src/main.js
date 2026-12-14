@@ -145,8 +145,14 @@ function showPage(name) {
   if (PAGES[page]) passwords[page] = [$('pw').value, $('pw2').value];
   page = name;
   for (const b of document.querySelectorAll('.nav-btn')) {
-    if (b.dataset.page === name) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
+    if (b.dataset.page === name) {
+      b.setAttribute('aria-current', 'page');
+      // On phones the page buttons scroll sideways: keep the current one in view.
+      const nav = b.parentElement;
+      if (nav.scrollWidth > nav.clientWidth) {
+        nav.scrollLeft = Math.max(0, b.offsetLeft - nav.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2);
+      }
+    } else b.removeAttribute('aria-current');
   }
   $('about-page').hidden = name !== 'about';
   $('rooms-page').hidden = name !== 'rooms';
