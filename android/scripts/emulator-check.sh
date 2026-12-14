@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: install the release APK, run its built-in crypto
-# self-test, then the instrumented UI and on-device tests (debug build).
+# self-test, then the instrumented UI and on-device tests (debug build), then
+# store screenshots of the release APK.
 set -euo pipefail
 PKG=io.github.dazedcoder1.sfe
 
@@ -53,4 +54,9 @@ if [ ${#room_args[@]} -gt 0 ]; then
     echo "::error::The website's room engine did not receive the phone's file intact."
   fi
 fi
+# Store screenshots of the release APK. Only for the listing, so a problem here
+# never fails the job.
+python3 -I scripts/store_screenshots.py "${RUNNER_TEMP:-/tmp}/store-screenshots" \
+  || echo "::warning::Could not take the store screenshots."
+
 [ "${tests_failed:-0}" = 0 ] && [ "$selftest_ok" = 1 ] && [ "$room_ok" = 1 ]

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream data for Linux software centres, the AppImage and a future Flathub build. -->
+<component type="desktop-application">
+  <id>io.github.dazedcoder1.sfe</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Secure File Encryptor Pro</name>
+  <summary>Encrypt files and folders with a password or a public key</summary>
+  <developer id="io.github.dazedcoder1">
+    <name>Dazedcoder1</name>
+  </developer>
+  <description>
+    <p>
+      Secure File Encryptor locks files and folders on your own computer. Nothing is uploaded:
+      files are encrypted on your device and stay there.
+    </p>
+    <ul>
+      <li>Encrypt with a password (Argon2id and AES-256-GCM) or for someone's public key (ML-KEM-768 and X25519)</li>
+      <li>Send files to another device with a short code, end-to-end encrypted</li>
+      <li>Opens the same .sfep files as the website and the Android app</li>
+      <li>No accounts, no analytics</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.dazedcoder1.sfe.desktop</launchable>
+  <icon type="stock">secure-file-encryptor</icon>
+  <url type="homepage">https://github.com/Dazedcoder1/SecureFileEncryptor</url>
+  <url type="bugtracker">https://github.com/Dazedcoder1/SecureFileEncryptor/issues</url>
+  <categories>
+    <category>Utility</category>
+    <category>Security</category>
+  </categories>
+  <provides>
+    <binary>secure-file-encryptor</binary>
+    <mediatype>application/x-sfep</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Encrypt files with a password</caption>
+      <image>https://raw.githubusercontent.com/Dazedcoder1/SecureFileEncryptor/main/docs/screenshots/encrypt-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Decrypt a file</caption>
+      <image>https://raw.githubusercontent.com/Dazedcoder1/SecureFileEncryptor/main/docs/screenshots/decrypt-light.png</image>
+    </screenshot>
+  </screenshots>
+  <!-- scripts/appimage.py adds <releases> with the version being built. -->
+</component>

@@ -1,0 +1,1 @@
+Encrypt files and folders with a password. Send them to others with a code.

@@ -9,3 +9,12 @@ Terminal=false
 Categories=Utility;Security;Qt;
 MimeType=application/x-sfep;
 Keywords=encrypt;decrypt;password;privacy;aes;
+Actions=encrypt;decrypt;
+
+[Desktop Action encrypt]
+Name=Encrypt files
+Exec=secure-file-encryptor --encrypt -- %F
+
+[Desktop Action decrypt]
+Name=Decrypt files
+Exec=secure-file-encryptor --decrypt -- %F

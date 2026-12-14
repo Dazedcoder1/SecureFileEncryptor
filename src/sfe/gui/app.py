@@ -8,7 +8,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QThread
+from PySide6.QtCore import QEvent, QObject, QThread
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -46,6 +46,43 @@ def _pick_font(app: QApplication) -> None:
             return
 
 
+def parse_args(args: list[str]) -> tuple[str | None, list[Path]]:
+    """``[--encrypt | --decrypt] [--] PATH...`` from the right-click menus, or plain paths from "Open with"."""
+    if "--" in args:
+        cut = args.index("--")
+        options, rest = args[:cut], args[cut + 1 :]
+    else:
+        options, rest = args, []
+    mode = "encrypt" if "--encrypt" in options else "decrypt" if "--decrypt" in options else None
+    paths = [a for a in options if not a.startswith("-")] + rest
+    return mode, [Path(a).absolute() for a in paths]
+
+
+class FileOpenFilter(QObject):
+    """macOS sends Finder's "Open" and "Open With" as events, not as arguments."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.window = None
+        self.waiting: list[Path] = []
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.FileOpen and event.file():
+            path = Path(event.file())
+            if self.window is None:
+                self.waiting.append(path)
+            else:
+                self.window.open_for(None, [path])
+            return True
+        return False
+
+    def attach(self, window) -> None:
+        self.window = window
+        if self.waiting:
+            window.open_for(None, self.waiting)
+            self.waiting = []
+
+
 def build_window(settings: SettingsStore, data_dir: Path):
     from sfe.gui.main_window import MainWindow
 
@@ -65,6 +102,16 @@ def main(argv: list[str] | None = None) -> int:
     app.setOrganizationName(ORGANIZATION)
     app.setWindowIcon(icons.app_icon())
     _pick_font(app)
+    opened = FileOpenFilter()
+    app.installEventFilter(opened)
+
+    mode, files = parse_args(argv[1:])
+    from sfe.gui.single import claim_or_forward, server_name
+
+    listener = claim_or_forward(server_name(), mode, files)
+    if listener is None:
+        logger.info("Handed %d item(s) to the window that is already open", len(files))
+        return 0
 
     settings = SettingsStore(data_dir)
     theme.hub.set(app, theme.resolve(settings.settings.theme))
@@ -79,9 +126,18 @@ def main(argv: list[str] | None = None) -> int:
     except AttributeError:
         pass
 
-    files = [Path(a) for a in argv[1:] if not a.startswith("-")]
-    if files:
-        window.route_paths(files)
+    def bring_up(mode: str | None, paths: list[Path]) -> None:
+        window.open_for(mode, paths)
+        if window.isMinimized():
+            window.showNormal()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    listener.received.connect(bring_up)
+    opened.attach(window)
+    if files or mode:
+        window.open_for(mode, files)
     window.show()
     logger.info("%s %s started", APP_NAME, __version__)
     return app.exec()
