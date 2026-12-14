@@ -1,0 +1,286 @@
+// The Keys page: your key pairs and the public keys of people you send files to.
+// Keys live only in this browser (see keystore.js); nothing here is uploaded.
+import { icon } from '../icons.js';
+import { openKeyStore } from '../keystore.js';
+import { fingerprint, isKeyFile, parsePublicKey, PRIVATE_EXTENSION, PUBLIC_EXTENSION, publicKeyText } from '../core/keys.js';
+import { policyIssues } from '../core/passwords.js';
+import { safeFilename } from '../core/names.js';
+
+const $ = (id) => document.getElementById(id);
+let h; // helpers from main.js: el, saveBlob, runJob, onChange
+let store = null;
+let storeError = '';
+let mine = [];
+let contacts = [];
+let creating = false;
+
+/** The open key store, or null with storeError set when this browser can't keep keys. */
+export async function keyStore() {
+  if (store || storeError) return store;
+  try {
+    store = await openKeyStore();
+  } catch (err) {
+    storeError = err.message;
+  }
+  return store;
+}
+
+/** Your keys and contacts, as the Encrypt and Decrypt pages list them. */
+export async function loadKeys() {
+  const s = await keyStore();
+  if (!s) return { mine: [], contacts: [], error: storeError };
+  [mine, contacts] = await Promise.all([s.mine(), s.contacts()]);
+  return { mine, contacts, error: '' };
+}
+
+function banner(text, sub = '', isError = false) {
+  const b = $('keys-banner');
+  b.hidden = false;
+  b.classList.toggle('error', isError);
+  const ico = b.querySelector('.banner-icon');
+  ico.replaceWith(Object.assign(icon(isError ? 'alert' : 'check'), { className: 'ico banner-icon' }));
+  const t = $('keys-banner-text');
+  t.textContent = text;
+  if (sub) t.append(h.el('span', 'small', sub));
+}
+const hideBanner = () => { $('keys-banner').hidden = true; };
+
+function button(label, iconName, onClick, title) {
+  const b = h.el('button', 'btn small-btn');
+  b.append(icon(iconName), document.createTextNode(label));
+  if (title) b.title = title;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function row(iconName, name, sub, buttons) {
+  const li = h.el('li', 'item');
+  const box = h.el('div', 'item-icon');
+  box.append(icon(iconName));
+  const body = h.el('div', 'item-body');
+  body.append(h.el('div', 'item-name', name), sub);
+  const actions = h.el('div', 'item-actions wrap');
+  actions.append(...buttons);
+  li.append(box, body, actions);
+  return li;
+}
+
+function fp(text) {
+  const f = h.el('div', 'fp', text);
+  f.title = 'Fingerprint. Compare it with the other person (for example on a call) to be sure the key is theirs.';
+  return f;
+}
+
+async function copyPublic(publicKey, name) {
+  try {
+    await navigator.clipboard.writeText(publicKeyText(publicKey, name));
+    banner('Public key copied', `Paste it into an email or chat. Fingerprint: ${fingerprint(publicKey)}`);
+  } catch {
+    banner("Couldn't copy the public key", 'Save it to a file instead.', true);
+  }
+}
+
+function render() {
+  const list = $('my-keys');
+  list.replaceChildren();
+  if (storeError) {
+    list.append(h.el('li', 'empty', storeError));
+  } else if (!mine.length) {
+    list.append(h.el('li', 'empty', 'You have no key yet. Create one, then send your public key to the people who will send you files.'));
+  }
+  for (const key of mine) {
+    const created = key.created ? `Created ${new Date(key.created * 1000).toLocaleDateString()}` : '';
+    const sub = h.el('div', 'item-sub');
+    sub.append(fp(key.fingerprint));
+    if (created) sub.append(h.el('div', 'small', created));
+    list.append(
+      row('key', key.name, sub, [
+        button('Copy', 'copy', () => copyPublic(key.publicKey, key.name), 'Copy public key'),
+        button('Share', 'upload', () => savePublic(key), 'Save public key to share'),
+        button('Backup', 'download', () => backup(key), 'Save a backup of the private key'),
+        trash(`Delete your key “${key.name}”`, () => removeMine(key)),
+      ]),
+    );
+  }
+
+  const people = $('contacts');
+  people.replaceChildren();
+  if (!contacts.length && !storeError) people.append(h.el('li', 'empty', 'Add the public keys of people you want to send files to.'));
+  for (const c of contacts) {
+    const sub = h.el('div', 'item-sub');
+    sub.append(fp(c.fingerprint));
+    people.append(
+      row('users', c.name, sub, [
+        button('Copy', 'copy', () => copyPublic(c.publicKey, c.name), 'Copy public key'),
+        trash(`Remove “${c.name}”`, () => removeContact(c)),
+      ]),
+    );
+  }
+  for (const id of ['key-new', 'key-import', 'contact-open']) $(id).disabled = !!storeError;
+  updateContactCheck();
+}
+
+function trash(label, onClick) {
+  const b = h.el('button', 'icon-btn');
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  b.append(icon('trash'));
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+async function refresh() {
+  await loadKeys();
+  render();
+  h.onChange();
+}
+
+function savePublic(key) {
+  const name = safeFilename(key.name, 'public key') + PUBLIC_EXTENSION;
+  h.saveBlob(new Blob([publicKeyText(key.publicKey, key.name)], { type: 'text/plain' }), name);
+  banner('Public key saved', 'Send this file to the people who will send you files.');
+}
+
+function backup(key) {
+  h.saveBlob(new Blob([key.file], { type: 'application/octet-stream' }), safeFilename(key.name, 'key') + PRIVATE_EXTENSION);
+  banner('Private key backed up', 'The backup is encrypted with your passphrase. Keep it somewhere safe, like a USB drive or your password manager.');
+}
+
+async function removeMine(key) {
+  const ok = window.confirm(
+    `Delete your key “${key.name}”?\n\nFiles encrypted for this key can never be opened again unless you have a backup.`,
+  );
+  if (!ok) return;
+  await store.removeMine(key.id);
+  await refresh();
+  banner(`Deleted “${key.name}”`);
+}
+
+async function removeContact(c) {
+  if (!window.confirm(`Remove “${c.name}” from your contacts?\n\nYou can add their key again later.`)) return;
+  await store.removeContact(c.id);
+  await refresh();
+}
+
+// ---------------------------------------------------------------- create
+
+function showCreate(on) {
+  $('create-card').hidden = !on;
+  if (on) $('new-key-name').focus();
+}
+
+async function create() {
+  if (creating) return;
+  const name = $('new-key-name').value.trim();
+  const pass = $('new-key-pass').value;
+  const issues = [];
+  if (!name) issues.push('Give the key a name.');
+  issues.push(...policyIssues(pass, $('new-key-pass2').value).map((s) => s.replace(/password/g, 'passphrase')));
+  $('new-key-issue').hidden = !issues.length;
+  $('new-key-issue').textContent = issues[0] || '';
+  if (issues.length) return;
+  creating = true;
+  $('new-key-create').disabled = true;
+  $('new-key-label').textContent = 'Creating…';
+  try {
+    const key = await h.runJob({ type: 'create-key', name, passphrase: pass });
+    await store.addMine(key.file);
+    for (const id of ['new-key-name', 'new-key-pass', 'new-key-pass2']) $(id).value = '';
+    showCreate(false);
+    await refresh();
+    banner(`Created “${key.name}”`, 'Share your public key with the Copy or Share button. Save a backup of the private key somewhere safe.');
+  } catch (err) {
+    banner("Couldn't create the key", err.message, true);
+  } finally {
+    creating = false;
+    $('new-key-create').disabled = false;
+    $('new-key-label').textContent = 'Create key';
+  }
+}
+
+// ---------------------------------------------------------------- import and add
+
+async function importFile(file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  if (!isKeyFile(data)) {
+    // A public key file picked here is taken as someone else's key.
+    $('contact-text').value = new TextDecoder().decode(data.subarray(0, 20000));
+    updateContactCheck();
+    return addContact();
+  }
+  try {
+    const key = await store.addMine(data);
+    await refresh();
+    banner(`Imported “${key.name}”`, `Fingerprint: ${key.fingerprint}`);
+  } catch (err) {
+    banner("Couldn't import the key", err.message, true);
+  }
+}
+
+function updateContactCheck() {
+  const text = $('contact-text').value.trim();
+  const check = $('contact-check');
+  check.classList.remove('danger');
+  $('contact-add').disabled = !text || !!storeError;
+  if (!text) {
+    check.textContent = 'The fingerprint will show here. Check it with the person before you rely on the key.';
+    return;
+  }
+  try {
+    const { key, name } = parsePublicKey(text);
+    if (name && !$('contact-name').value) $('contact-name').placeholder = name;
+    check.textContent = `Valid key. Fingerprint: ${fingerprint(key)}. Ask the person to read theirs to you to be sure it really is their key.`;
+  } catch (err) {
+    check.textContent = err.message;
+    check.classList.add('danger');
+    $('contact-add').disabled = true;
+  }
+}
+
+async function addContact() {
+  try {
+    const c = await store.addContact($('contact-text').value, $('contact-name').value);
+    $('contact-text').value = '';
+    $('contact-name').value = '';
+    $('contact-name').placeholder = 'Their name (optional)';
+    await refresh();
+    banner(`Added “${c.name}”`, 'You can now encrypt files for them on the Encrypt page.');
+  } catch (err) {
+    banner("Couldn't add the contact", err.message, true);
+  }
+}
+
+// ---------------------------------------------------------------- wiring
+
+/** Called when the Keys page is shown. */
+export async function showKeys() {
+  await loadKeys();
+  render();
+}
+
+export function initKeys(helpers) {
+  h = helpers;
+  $('keys-banner-close').addEventListener('click', hideBanner);
+  $('key-new').addEventListener('click', () => showCreate($('create-card').hidden));
+  $('new-key-create').addEventListener('click', create);
+  for (const id of ['new-key-name', 'new-key-pass', 'new-key-pass2']) {
+    $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') create(); });
+    $(id).addEventListener('input', () => { $('new-key-issue').hidden = true; });
+  }
+  $('key-import').addEventListener('click', () => $('key-import-input').click());
+  $('key-import-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) await importFile(file);
+  });
+  $('contact-text').addEventListener('input', updateContactCheck);
+  $('contact-add').addEventListener('click', addContact);
+  $('contact-open').addEventListener('click', () => $('contact-input').click());
+  $('contact-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    $('contact-text').value = (await file.text()).slice(0, 20000);
+    updateContactCheck();
+  });
+}

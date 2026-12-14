@@ -34,10 +34,11 @@
         <ul>
           <li><strong>Settings</strong>, like the theme, the security level and where to save files.</li>
           <li><strong>Activity list</strong>, only if you turn it on (it is off by default). It holds the time, whether you encrypted or decrypted, the file name, its size and whether it worked. Passwords are never saved.</li>
-          <li><strong>Keys</strong>, if you make or add public keys. Your private key is encrypted with your passphrase. Other people's public keys are saved as you added them.</li>
+          <li><strong>Keys</strong>, if you make or add public keys. Your private keys are encrypted with their passphrase. Other people's public keys are saved as you added them. On the website, keys stay in that browser's storage.</li>
+          <li><strong>Fingerprint or face unlock</strong> on Android, only if you turn it on for a key. A second copy of the key is then sealed by Android's keystore and opens only after Android checks your fingerprint or face. The app never sees your fingerprints or face, and the copy is removed if you add a new fingerprint or face to the phone.</li>
           <li><strong>Unfinished room transfers.</strong> If a room closes part way, the desktop and Android apps keep what arrived for 24 hours so it can continue, then delete it. <em>Discard</em> deletes it sooner.</li>
-          <li>The website keeps only your theme and the <em>Direct connection</em> choice, in your browser's storage.</li>
-          <li>The Android app turns off Android's cloud backup for its data.</li>
+          <li>The website also keeps your theme, your last <em>Lock with</em> choice and the <em>Direct connection</em> choice in your browser's storage.</li>
+          <li>The Android app turns off Android's cloud backup for its data. Its only permissions are internet access, used by rooms and the update check, and the fingerprint permission, used only for fingerprint or face unlock.</li>
         </ul>
         <p>Your passwords and decrypted files are never written anywhere except the files you choose to save.</p>
       </section>

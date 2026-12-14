@@ -49,6 +49,8 @@ def test_page_loads_nothing_from_elsewhere(page):
         "off by default",
         "GitHub Pages",
         "cloud backup",
+        "fingerprint permission",
+        "browser's storage",
     ],
 )
 def test_page_covers(page, fact):
@@ -62,7 +64,10 @@ def test_page_matches_the_code(page):
     assert "stun:stun.cloudflare.com" in rooms_ui
     manifest = (ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
     assert 'android:allowBackup="false"' in manifest
-    assert manifest.count("uses-permission") == 1  # INTERNET only
+    assert re.findall(r'uses-permission android:name="([^"]+)"', manifest) == [
+        "android.permission.INTERNET",
+        "android.permission.USE_BIOMETRIC",
+    ], "the page lists the Android permissions"
 
 
 @pytest.mark.parametrize(
