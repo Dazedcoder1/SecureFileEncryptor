@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -46,7 +47,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.dazedcoder1.sfe.R
 import io.github.dazedcoder1.sfe.core.Qr
+import io.github.dazedcoder1.sfe.tr
 import java.util.concurrent.Executors
 
 /** Modules of light border around a QR code, as the QR standard asks. */
@@ -76,16 +79,16 @@ fun FingerprintQrDialog(name: String, fingerprint: String, onDismiss: () -> Unit
     val p = LocalPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = p.accent) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.close), color = p.accent) } },
         title = { Text(name) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                QrImage(Qr.fingerprintText(fingerprint), "Fingerprint $fingerprint as a QR code")
+                QrImage(Qr.fingerprintText(fingerprint), tr(R.string.fingerprint_as_a_qr_code, fingerprint))
                 Spacer(Modifier.height(10.dp))
                 Text(fingerprint, fontFamily = FontFamily.Monospace, fontSize = 16.sp, color = p.text)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "On their phone or the website, they open Keys and choose Scan fingerprint. It checks this against the key they saved for you.",
+                    tr(R.string.on_their_phone_or_the_website),
                     color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                 )
             }
@@ -96,9 +99,9 @@ fun FingerprintQrDialog(name: String, fingerprint: String, onDismiss: () -> Unit
 }
 
 /** What to scan: a room code or a key fingerprint. */
-enum class ScanKind(val wrong: String) {
-    ROOM("That QR code isn't a room code. Scan the code shown on the other device."),
-    FINGERPRINT("That QR code isn't a key fingerprint. On the other device, open Keys and show the key's QR code."),
+enum class ScanKind(@StringRes val wrong: Int) {
+    ROOM(R.string.qr_not_a_room_code),
+    FINGERPRINT(R.string.qr_not_a_fingerprint),
 }
 
 /**
@@ -113,13 +116,13 @@ fun ScanDialog(kind: ScanKind, title: String, onFound: (Qr.Scan) -> Unit, onDism
     var allowed by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
-    var note by remember { mutableStateOf("Point the camera at the QR code.") }
+    var note by remember { mutableStateOf(tr(R.string.point_the_camera_at_the_qr)) }
     var problem by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         allowed = ok
         if (!ok) {
-            note = "The app needs the camera to scan. Allow it in the phone's settings for this app, or type it in instead."
+            note = tr(R.string.the_app_needs_the_camera_to)
             problem = true
         }
     }
@@ -128,7 +131,7 @@ fun ScanDialog(kind: ScanKind, title: String, onFound: (Qr.Scan) -> Unit, onDism
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = p.accent) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.close), color = p.accent) } },
         title = { Text(title) },
         text = {
             Column(Modifier.fillMaxWidth()) {
@@ -145,12 +148,12 @@ fun ScanDialog(kind: ScanKind, title: String, onFound: (Qr.Scan) -> Unit, onDism
                                 done = true
                                 found(scan)
                             } else {
-                                note = kind.wrong
+                                note = tr(kind.wrong)
                                 problem = true
                             }
                         },
                         onFailed = {
-                            note = "No camera could be opened. Type it in instead."
+                            note = tr(R.string.no_camera_could_be_opened_type)
                             problem = true
                         },
                     )

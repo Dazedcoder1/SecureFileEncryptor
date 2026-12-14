@@ -15,6 +15,7 @@ import { equalBytes } from './core/kdf.js';
 import {
   decodePublicKeyLine, encodePublicKey, fingerprint, keyFileInfo, keyId, parsePublicKey, publicKeyText, sameSigner,
 } from './core/keys.js';
+import { N_ } from './core/text.js';
 
 const DB = 'sfe-keys';
 const VERSION = 2; // 2 added the unlock store
@@ -28,7 +29,7 @@ function request(req) {
 
 /** Opens the store. `indexedDB` can be passed in for tests. */
 export async function openKeyStore(idb = globalThis.indexedDB) {
-  if (!idb) throw new SfeError('unsupported', 'This browser cannot keep keys. Try another browser, or use the desktop app.');
+  if (!idb) throw new SfeError('unsupported', N_('This browser cannot keep keys. Try another browser, or use the desktop app.'));
   const open = idb.open(DB, VERSION);
   open.onupgradeneeded = () => {
     const db = open.result;
@@ -40,7 +41,7 @@ export async function openKeyStore(idb = globalThis.indexedDB) {
   try {
     db = await request(open);
   } catch {
-    throw new SfeError('unsupported', "This browser didn't let the page keep keys (private windows often don't).");
+    throw new SfeError('unsupported', N_("This browser didn't let the page keep keys (private windows often don't)."));
   }
 
   const tx = (store, mode, fn) =>
@@ -101,7 +102,7 @@ export async function openKeyStore(idb = globalThis.indexedDB) {
     /** Keeps a passkey unlock copy for one of your keys, replacing any earlier one. */
     async setUnlock(copy) {
       const mine = await tx('mine', 'readonly', (s) => s.get(copy.key));
-      if (!mine) throw new SfeError('invalid-key', 'That key is not in this browser.');
+      if (!mine) throw new SfeError('invalid-key', N_('That key is not in this browser.'));
       await tx('unlock', 'readwrite', (s) => s.put({ id: copy.key, copy }));
     },
 
@@ -130,7 +131,7 @@ export async function openKeyStore(idb = globalThis.indexedDB) {
       const parsed = parsePublicKey(text);
       const id = keyId(parsed.key);
       const mine = await tx('mine', 'readonly', (s) => s.get(id));
-      if (mine) throw new SfeError('invalid-key', 'This is the public key of one of your own keys.');
+      if (mine) throw new SfeError('invalid-key', N_('This is the public key of one of your own keys.'));
       const old = await tx('contacts', 'readonly', (s) => s.get(id));
       const before = old ? parsePublicKey(old.text) : null;
       let signingKey = parsed.signingKey;

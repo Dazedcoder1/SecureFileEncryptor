@@ -5,12 +5,14 @@ import { RoomSession } from './session.js';
 import { completions, normalizeCode, parseCode } from './code.js';
 import { drawQr, roomLink } from '../qr.js';
 import { canScan, scan } from '../scan.js';
+import { message, t, tn } from '../i18n.js';
 
 export const RELAY_URL = (import.meta.env?.VITE_SFE_RELAY_URL || '').trim();
 const ICE_SERVERS = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const DIRECT_KEY = 'sfe-room-direct';
 const folderPicker = typeof document !== 'undefined' && 'webkitdirectory' in document.createElement('input') && !/iPhone|iPad|iPod/.test(navigator.userAgent);
-const listNames = (names) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '));
+const listNames = (names) =>
+  names.length > 3 ? t('{names} and {n} more', { names: names.slice(0, 3).join(', '), n: names.length - 3 }) : names.join(', ');
 
 const $ = (id) => document.getElementById(id);
 let h; // helpers from main.js
@@ -40,9 +42,10 @@ export function showRooms(code) {
   render();
 }
 
+// Messages from the room session are English; message() translates them.
 function banner(text) {
   $('room-banner').hidden = !text;
-  $('room-banner-text').textContent = text || '';
+  $('room-banner-text').textContent = message(text || '');
 }
 
 async function holdWakeLock(on) {
@@ -73,7 +76,7 @@ function newSession() {
       if (e.message) banner(e.message);
       sending = null;
       pendingOffer = null;
-      for (const t of transfers) if (t.status === 'working' || t.status === 'waiting') t.status = 'stopped';
+      for (const x of transfers) if (x.status === 'working' || x.status === 'waiting') x.status = 'stopped';
       holdWakeLock(false);
     }
     if (e.state === 'connected') holdWakeLock(true);
@@ -84,7 +87,7 @@ function newSession() {
     render();
   });
   s.on('progress', (p) => {
-    const row = transfers.find((t) => t.offer === p.id && t.dir === p.dir && t.status !== 'done');
+    const row = transfers.find((x) => x.offer === p.id && x.dir === p.dir && x.status !== 'done');
     if (row && p.phase !== 'offered') {
       row.done = p.done;
       row.total = p.total;
@@ -102,7 +105,7 @@ function newSession() {
     received.push(item);
     if (folders.length) {
       // A folder shows as one row, saved as a .zip with its folders inside.
-      let row = transfers.find((t) => t.offer === f.id && t.dir === 'in' && t.folder === folders[0]);
+      let row = transfers.find((x) => x.offer === f.id && x.dir === 'in' && x.folder === folders[0]);
       if (!row) {
         row = { id: rowSeq++, dir: 'in', offer: f.id, folder: folders[0], name: folders[0], size: 0, status: 'done', items: [] };
         transfers.unshift(row);
@@ -115,14 +118,18 @@ function newSession() {
     renderTransfers();
   });
   // Same words as the desktop app: the file was not kept, the rest of the transfer went on.
-  s.on('changed', (c) => banner(`${listNames(c.names)} changed since last time. Send ${c.names.length === 1 ? 'it' : 'them'} again.`));
+  s.on('changed', (c) => banner(
+      tn('{names} changed since last time. Send it again.', '{names} changed since last time. Send them again.', c.names.length, {
+        names: listNames(c.names),
+      }),
+    ));
   s.on('received', (r) => {
-    transfers = transfers.filter((t) => !(t.dir === 'in' && t.offer === r.id && t.summary));
+    transfers = transfers.filter((x) => !(x.dir === 'in' && x.offer === r.id && x.summary));
     renderTransfers();
   });
   s.on('cancelled', (c) => {
-    for (const t of transfers) if (t.offer === c.id && t.dir === c.dir && t.status !== 'done') t.status = 'stopped';
-    if (c.dir === 'in') banner('The other device stopped sending.');
+    for (const x of transfers) if (x.offer === c.id && x.dir === c.dir && x.status !== 'done') x.status = 'stopped';
+    if (c.dir === 'in') banner(t('The other device stopped sending.'));
     renderTransfers();
   });
   return s;
@@ -146,7 +153,7 @@ async function joinRoom(e) {
   const parsed = parseCode($('room-code-input').value);
   const issue = $('room-code-issue');
   issue.hidden = !parsed.error;
-  issue.textContent = parsed.error || '';
+  issue.textContent = message(parsed.error || '');
   if (parsed.error) return;
   banner('');
   resetLists();
@@ -163,7 +170,7 @@ async function joinRoom(e) {
 
 function leave() {
   if (!session) return;
-  if ((sending || transfers.some((t) => t.status === 'working')) && !confirm('Leave the room? Files still on their way will stop.')) return;
+  if ((sending || transfers.some((x) => x.status === 'working')) && !confirm(t('Leave the room? Files still on their way will stop.'))) return;
   session.close();
   session = null;
   render();
@@ -194,7 +201,7 @@ function addFolder(name, entries) {
     return file;
   });
   if (!files.length) {
-    banner(`${name} has no files to send.`);
+    banner(t('{name} has no files to send.', { name }));
     return;
   }
   queue = queue.filter((q) => q.folder !== name);
@@ -260,7 +267,7 @@ async function send() {
   const row = {
     id: rowSeq++,
     dir: 'out',
-    name: picked.length === 1 ? (picked[0].folder ?? picked[0].file.name) : `${files.length} files`,
+    name: picked.length === 1 ? (picked[0].folder ?? picked[0].file.name) : h.plural(files.length, 'file'),
     size: total,
     status: 'waiting',
     done: 0,
@@ -284,7 +291,7 @@ async function send() {
   sending = null;
   if (result === 'error') {
     // Nothing went: put the picks back, so the person can change them.
-    transfers = transfers.filter((t) => t !== row);
+    transfers = transfers.filter((x) => x !== row);
     queue = [...picked, ...queue];
   }
   render();
@@ -305,7 +312,7 @@ function acceptOffer() {
     dir: 'in',
     offer: o.id,
     summary: true,
-    name: o.files.length === 1 ? o.files[0].name : `${o.files.length} files`,
+    name: o.files.length === 1 ? o.files[0].name : h.plural(o.files.length, 'file'),
     size: o.total,
     status: 'working',
     done: 0,
@@ -360,37 +367,37 @@ function render() {
   const connected = state === 'connected';
   $('room-dot').classList.toggle('on', connected && !session.away);
   $('room-leave').hidden = state === 'closed';
-  let title = 'Connecting…';
-  let sub = 'Checking the code with the other device.';
+  let title = t('Connecting…');
+  let sub = t('Checking the code with the other device.');
   if (state === 'opening') {
-    title = 'Opening a room…';
-    sub = 'Reaching the room server.';
+    title = t('Opening a room…');
+    sub = t('Reaching the room server.');
   }
-  if (state === 'connecting') sub = 'Reaching the room server.';
+  if (state === 'connecting') sub = t('Reaching the room server.');
   if (state === 'verifying' && session?.slow) {
     sub =
       session.role === 'guest'
-        ? 'Waiting for the device that made the room. Its room page needs to be open on screen.'
-        : 'Waiting for the other device to answer.';
+        ? t('Waiting for the device that made the room. Its room page needs to be open on screen.')
+        : t('Waiting for the other device to answer.');
   }
-  if (state === 'linking') sub = 'Trying a direct connection…';
+  if (state === 'linking') sub = t('Trying a direct connection…');
   if (connected) {
-    title = 'Connected';
+    title = t('Connected');
     sub =
       session.transport === 'direct'
-        ? 'Direct connection to the other device.'
-        : 'Through the room server, end-to-end encrypted.';
+        ? t('Direct connection to the other device.')
+        : t('Through the room server, end-to-end encrypted.');
     if (session.away === 'self') {
-      title = 'Reconnecting…';
-      sub = 'This device lost its connection to the room. Getting back in, and nothing sent so far is lost.';
+      title = t('Reconnecting…');
+      sub = t('This device lost its connection to the room. Getting back in, and nothing sent so far is lost.');
     } else if (session.away === 'peer') {
-      title = 'Waiting for the other device…';
-      sub = 'It stepped away, for example to pick a file. The room stays open for a few minutes until it comes back.';
+      title = t('Waiting for the other device…');
+      sub = t('It stepped away, for example to pick a file. The room stays open for a few minutes until it comes back.');
     }
   }
   if (state === 'closed') {
-    title = 'Room closed';
-    sub = 'Files you received are still here to save.';
+    title = t('Room closed');
+    sub = t('Files you received are still here to save.');
   }
   $('room-status-title').textContent = title;
   $('room-status-sub').textContent = sub;
@@ -400,10 +407,10 @@ function render() {
   const offer = connected ? pendingOffer : null;
   $('room-offer').hidden = !offer;
   if (offer) {
-    $('room-offer-text').textContent = `The other device wants to send you ${h.plural(offer.files.length, 'file')} (${h.human(offer.total)}).`;
+    $('room-offer-text').textContent = t('The other device wants to send you {count} ({size}).', { count: h.plural(offer.files.length, 'file'), size: h.human(offer.total) });
     const ul = $('room-offer-list');
     ul.replaceChildren(...offer.files.slice(0, 50).map((f) => fileRow([...(f.folders ?? []), f.name].join('/'), h.human(f.size), 'file')));
-    if (offer.files.length > 50) ul.append(h.el('li', 'small', `and ${offer.files.length - 50} more`));
+    if (offer.files.length > 50) ul.append(h.el('li', 'small', t('and {n} more', { n: offer.files.length - 50 })));
   }
   renderQueue();
   renderTransfers();
@@ -427,7 +434,7 @@ function renderQueue() {
       const name = q.folder ?? q.file.name;
       const actions = h.el('div', 'item-actions');
       const rm = h.el('button', 'icon-btn');
-      rm.setAttribute('aria-label', `Remove ${name}`);
+      rm.setAttribute('aria-label', t('Remove {name}', { name }));
       rm.append(icon('x'));
       rm.addEventListener('click', () => {
         queue.splice(i, 1);
@@ -442,25 +449,27 @@ function renderQueue() {
   const connected = session?.state === 'connected';
   const count = queuedFiles(queue).length;
   $('room-send').disabled = !connected || !queue.length || !!sending;
-  $('room-send-label').textContent = count > 1 ? `Send ${count.toLocaleString('en')} files` : 'Send';
+  $('room-send-label').textContent = count > 1 ? t('Send {n} files', { n: count.toLocaleString('en') }) : t('Send');
   $('room-send').hidden = !!sending;
   $('room-stop').hidden = !sending;
 }
 
-function transferSub(t) {
-  const pct = t.total ? Math.floor((t.done / t.total) * 100) : 0;
-  const out = t.dir === 'out';
-  switch (t.status) {
+function transferSub(x) {
+  const pct = x.total ? Math.floor((x.done / x.total) * 100) : 0;
+  const out = x.dir === 'out';
+  switch (x.status) {
     case 'waiting':
-      return 'Waiting for the other device to accept…';
+      return t('Waiting for the other device to accept…');
     case 'working':
-      return `${out ? 'Sending' : 'Receiving'}… ${pct}% of ${h.human(t.total)}`;
+      return out
+        ? t('Sending… {pct}% of {size}', { pct, size: h.human(x.total) })
+        : t('Receiving… {pct}% of {size}', { pct, size: h.human(x.total) });
     case 'done':
-      return out ? `Sent · ${h.human(t.size)}` : `Received · ${h.human(t.size)}`;
+      return out ? t('Sent · {size}', { size: h.human(x.size) }) : t('Received · {size}', { size: h.human(x.size) });
     case 'declined':
-      return 'The other device said no.';
+      return t('The other device said no.');
     default:
-      return 'Stopped';
+      return t('Stopped');
   }
 }
 
@@ -469,31 +478,31 @@ function renderTransfers() {
   $('room-transfers-head').hidden = !transfers.length;
   $('room-save-all').hidden = received.length < 2;
   ul.replaceChildren(
-    ...transfers.map((t) => {
+    ...transfers.map((x) => {
       let actions = null;
-      if (t.dir === 'in' && t.status === 'done' && (t.blob || t.items)) {
+      if (x.dir === 'in' && x.status === 'done' && (x.blob || x.items)) {
         actions = h.el('div', 'item-actions');
         const dl = h.el('button', 'btn small-btn');
-        dl.append(icon('download'), document.createTextNode(t.items ? 'Save as .zip' : 'Save'));
-        dl.addEventListener('click', () => (t.items ? saveZip(t.items, `${t.name}.zip`) : h.saveBlob(t.blob, t.name)));
+        dl.append(icon('download'), document.createTextNode(x.items ? t('Save as .zip') : t('Save')));
+        dl.addEventListener('click', () => (x.items ? saveZip(x.items, `${x.name}.zip`) : h.saveBlob(x.blob, x.name)));
         actions.append(dl);
       }
-      if (t.dir === 'in' && t.summary && t.status === 'working') {
+      if (x.dir === 'in' && x.summary && x.status === 'working') {
         actions = h.el('div', 'item-actions');
         const stop = h.el('button', 'icon-btn');
-        stop.setAttribute('aria-label', 'Stop receiving');
+        stop.setAttribute('aria-label', t('Stop receiving'));
         stop.append(icon('x'));
-        stop.addEventListener('click', () => session?.cancel(t.offer));
+        stop.addEventListener('click', () => session?.cancel(x.offer));
         actions.append(stop);
       }
-      const sub = t.items && t.status === 'done' ? `Received · ${h.plural(t.items.length, 'file')} · ${h.human(t.size)}` : transferSub(t);
-      const li = fileRow(t.name, sub, t.dir === 'out' ? 'send' : t.items ? 'folder' : 'download', actions);
-      li.classList.toggle('done', t.status === 'done');
-      li.classList.toggle('error', t.status === 'declined' || t.status === 'stopped');
-      if (t.status === 'working' || t.status === 'waiting') {
-        const bar = h.el('div', `item-progress${t.status === 'waiting' ? ' indeterminate' : ''}`);
+      const sub = x.items && x.status === 'done' ? t('Received · {count} · {size}', { count: h.plural(x.items.length, 'file'), size: h.human(x.size) }) : transferSub(x);
+      const li = fileRow(x.name, sub, x.dir === 'out' ? 'send' : x.items ? 'folder' : 'download', actions);
+      li.classList.toggle('done', x.status === 'done');
+      li.classList.toggle('error', x.status === 'declined' || x.status === 'stopped');
+      if (x.status === 'working' || x.status === 'waiting') {
+        const bar = h.el('div', `item-progress${x.status === 'waiting' ? ' indeterminate' : ''}`);
         const fill = h.el('div');
-        if (t.status === 'working' && t.total) fill.style.width = `${(t.done / t.total) * 100}%`;
+        if (x.status === 'working' && x.total) fill.style.width = `${(x.done / x.total) * 100}%`;
         bar.append(fill);
         li.querySelector('.item-body').append(bar);
       }
@@ -508,7 +517,7 @@ async function copy(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
     const label = btn.lastChild.textContent;
-    btn.lastChild.textContent = 'Copied';
+    btn.lastChild.textContent = t('Copied');
     setTimeout(() => (btn.lastChild.textContent = label), 1500);
   } catch {
     /* clipboard not allowed: the code is on screen */
@@ -538,7 +547,7 @@ export function initRooms(helpers) {
   $('room-join-form').addEventListener('submit', joinRoom);
   $('room-scan').hidden = !canScan();
   $('room-scan').addEventListener('click', async () => {
-    const found = await scan('room', 'Scan a room code');
+    const found = await scan('room', t('Scan a room code'));
     if (!found) return;
     $('room-code-input').value = found.value;
     $('room-join-form').requestSubmit();
@@ -606,7 +615,7 @@ export function initRooms(helpers) {
     e.preventDefault();
     depth = 0;
     zone.classList.remove('active');
-    addDropped(e.dataTransfer).catch(() => banner('Could not read what was dropped. Try Add files or Add folder.'));
+    addDropped(e.dataTransfer).catch(() => banner(t('Could not read what was dropped. Try Add files or Add folder.')));
   });
   render();
 }

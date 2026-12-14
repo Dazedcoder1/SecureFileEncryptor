@@ -2,6 +2,7 @@
 // two words that only the two devices know. The whole code is the password for
 // the key exchange (see docs/ROOMS.md).
 import { WORDS } from './words.js';
+import { N_, fill } from '../core/text.js';
 
 const INDEX = new Map(WORDS.map((w, i) => [w, i]));
 
@@ -35,11 +36,11 @@ export function parseCode(text) {
   const code = normalizeCode(text);
   const parts = code.split('-');
   if (parts.length !== 3 || !/^[1-9][0-9]{0,3}$/.test(parts[0])) {
-    return { error: 'A room code is a number and two words, like 7-guitar-orbit.' };
+    return { error: N_('A room code is a number and two words, like 7-guitar-orbit.') };
   }
   const unknown = parts.slice(1).filter((w) => !INDEX.has(w));
   if (unknown.length) {
-    return { error: `"${unknown[0]}" isn't one of the code words. Check the spelling.` };
+    return { error: fill(N_("\"{word}\" isn't one of the code words. Check the spelling."), { word: unknown[0] }) };
   }
   return { code, nameplate: parts[0] };
 }

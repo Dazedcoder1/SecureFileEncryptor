@@ -5,6 +5,7 @@ import { createKey, keyFileInfo, keyId, unlockKey } from './core/keys.js';
 import { openKey, PASSKEY, sealCopy } from './core/unlock.js';
 import { LEVELS } from './core/format.js';
 import { folderOutput } from './save.js';
+import { N_, fill } from './core/text.js';
 
 const jobs = new Map();
 // Private keys unlocked for the current run, so a passphrase is checked once, not once
@@ -117,7 +118,7 @@ self.onmessage = async (event) => {
       type: 'error',
       id: msg.id,
       code: known ? err.code : saving ? 'save' : 'internal',
-      message: known ? err.message : saving || `Something went wrong: ${err && err.message ? err.message : err}`,
+      message: known ? err.message : saving || fill(N_('Something went wrong: {reason}'), { reason: err && err.message ? err.message : err }),
     });
   } finally {
     jobs.delete(msg.id);
@@ -125,9 +126,9 @@ self.onmessage = async (event) => {
 };
 
 const SAVE_ERRORS = {
-  QuotaExceededError: "There isn't enough free space on the disk.",
-  NotAllowedError: "The browser didn't let the page write to that folder. Try again and allow it.",
-  NoModificationAllowedError: "That folder can't be written to. Pick another one.",
+  QuotaExceededError: N_("There isn't enough free space on the disk."),
+  NotAllowedError: N_("The browser didn't let the page write to that folder. Try again and allow it."),
+  NoModificationAllowedError: N_("That folder can't be written to. Pick another one."),
 };
 
 const TYPES = {

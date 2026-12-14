@@ -30,6 +30,7 @@ from sfe.gui.pages.keys_page import KeysPage
 from sfe.gui.pages.rooms_page import RoomsPage
 from sfe.gui.pages.settings_page import SettingsPage
 from sfe.gui.update_check import UpdateChecker
+from sfe.i18n import N_, tr, trn
 from sfe.storage.history import History, HistoryError
 from sfe.storage.keyring import Keyring
 from sfe.storage.settings import SettingsStore
@@ -38,12 +39,12 @@ logger = logging.getLogger(__name__)
 
 PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_KEYS, PAGE_ROOMS, PAGE_ACTIVITY, PAGE_SETTINGS = range(6)
 _NAV = (
-    ("Encrypt", "lock"),
-    ("Decrypt", "unlock"),
-    ("Keys", "key"),
-    ("Rooms", "rooms"),
-    ("Activity", "clock"),
-    ("Settings", "settings"),
+    (N_("Encrypt"), "lock"),
+    (N_("Decrypt"), "unlock"),
+    (N_("Keys"), "key"),
+    (N_("Rooms"), "rooms"),
+    (N_("Activity"), "clock"),
+    (N_("Settings"), "settings"),
 )
 
 
@@ -139,7 +140,7 @@ class MainWindow(QMainWindow):
         self.nav.setExclusive(True)
         self._nav_buttons: list[QPushButton] = []
         for index, (text, _icon_name) in enumerate(_NAV):
-            btn = QPushButton(f"  {text}")
+            btn = QPushButton("  " + tr(text))
             btn.setObjectName("NavButton")
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
@@ -164,7 +165,7 @@ class MainWindow(QMainWindow):
         self.theme_btn.clicked.connect(self._toggle_theme)
         lay.addWidget(self.theme_btn, 0, Qt.AlignLeft)
         theme.hub.subscribe(self._retint_theme_btn)
-        foot = w.label(f"Version {__version__}  ·  AES-256-GCM", "SidebarFoot")
+        foot = w.label(tr("Version {version}", version=__version__) + "  ·  AES-256-GCM", "SidebarFoot")
         lay.addWidget(foot)
         return side
 
@@ -174,13 +175,13 @@ class MainWindow(QMainWindow):
 
     def _retint_theme_btn(self, p: theme.Palette) -> None:
         dark = p.name == "dark"
-        self.theme_btn.setText("  Light mode" if dark else "  Dark mode")
+        self.theme_btn.setText("  " + (tr("Light mode") if dark else tr("Dark mode")))
         self.theme_btn.setIcon(icons.icon("sun" if dark else "moon", p.muted, 18))
 
     def _update_found(self, release) -> None:
         if release is not None:
-            self.update_btn.setText(f"  Version {release.version} is out")
-            self.update_btn.setToolTip("Opens the release page on GitHub")
+            self.update_btn.setText("  " + tr("Version {version} is out", version=release.version))
+            self.update_btn.setToolTip(tr("Opens the release page on GitHub"))
         self.update_btn.setVisible(release is not None)
 
     def _open_update(self) -> None:
@@ -208,8 +209,8 @@ class MainWindow(QMainWindow):
             if skipped:
                 self.decrypt_page.banner.show_message(
                     "info",
-                    f"{skipped} item{'s were' if skipped != 1 else ' was'} not added",
-                    "Only files encrypted with this app can be decrypted.",
+                    trn("{n} item was not added", "{n} items were not added", skipped),
+                    tr("Only files encrypted with this app can be decrypted."),
                 )
         elif paths:
             self.route_paths(paths)
@@ -231,8 +232,8 @@ class MainWindow(QMainWindow):
                 n = len(to_decrypt)
                 self.encrypt_page.banner.show_message(
                     "info",
-                    f"{n} encrypted file{'s were' if n != 1 else ' was'} added to Decrypt",
-                    "Already-encrypted files go to the Decrypt list automatically.",
+                    trn("{n} encrypted file was added to Decrypt", "{n} encrypted files were added to Decrypt", n),
+                    tr("Already-encrypted files go to the Decrypt list automatically."),
                 )
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
@@ -297,7 +298,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802
         if self.encrypt_page.is_busy() or self.decrypt_page.is_busy():
             answer = QMessageBox.question(
-                self, APP_NAME, "An operation is still running. Cancel it and quit? Unfinished files are removed."
+                self, APP_NAME, tr("An operation is still running. Cancel it and quit? Unfinished files are removed.")
             )
             if answer != QMessageBox.Yes:
                 event.ignore()
@@ -308,7 +309,7 @@ class MainWindow(QMainWindow):
             for thread in self.findChildren(type(self.thread())):
                 thread.wait(5000)
         elif self.rooms_page.is_busy():
-            answer = QMessageBox.question(self, APP_NAME, "A room is open. Leave the room and quit?")
+            answer = QMessageBox.question(self, APP_NAME, tr("A room is open. Leave the room and quit?"))
             if answer != QMessageBox.Yes:
                 event.ignore()
                 return

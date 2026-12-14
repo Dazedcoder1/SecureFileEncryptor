@@ -2,6 +2,7 @@
 // Frames stay in the browser. The browser's own detector is used where there is
 // one; otherwise ZXing (zxing-wasm), loaded from this site only when needed.
 import { readScan } from './qr.js';
+import { t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const EVERY_MS = 200;
@@ -38,8 +39,8 @@ async function makeDecoder() {
 }
 
 const WRONG = {
-  room: "That QR code isn't a room code. Scan the code shown on the other device.",
-  fingerprint: "That QR code isn't a key fingerprint. On the other device, open Keys and show the key's QR code.",
+  room: t("That QR code isn't a room code. Scan the code shown on the other device."),
+  fingerprint: t("That QR code isn't a key fingerprint. On the other device, open Keys and show the key's QR code."),
 };
 
 /**
@@ -51,7 +52,7 @@ export function scan(kind, title) {
   const video = $('scan-video');
   const note = $('scan-note');
   $('scan-title').textContent = title;
-  note.textContent = 'Point the camera at the QR code.';
+  note.textContent = t('Point the camera at the QR code.');
   note.classList.remove('danger');
   let stream = null;
   let timer = 0;
@@ -81,8 +82,8 @@ export function scan(kind, title) {
       } catch (err) {
         problem(
           err?.name === 'NotAllowedError'
-            ? 'The camera is blocked for this site. Allow it in the browser’s site settings, or type it in instead.'
-            : 'No camera could be opened. Type it in instead.',
+            ? t('The camera is blocked for this site. Allow it in the browser’s site settings, or type it in instead.')
+            : t('No camera could be opened. Type it in instead.'),
         );
         return;
       }
@@ -93,7 +94,7 @@ export function scan(kind, title) {
       try {
         decode = await makeDecoder();
       } catch {
-        problem("The QR reader couldn't start in this browser. Type it in instead.");
+        problem(t("The QR reader couldn't start in this browser. Type it in instead."));
         return;
       }
       const canvas = document.createElement('canvas');

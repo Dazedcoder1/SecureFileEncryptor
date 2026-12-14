@@ -8,14 +8,15 @@
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { corrupted, invalidKey } from './errors.js';
+import { N_ } from './text.js';
 
 export const SEED_SIZE = 32;
 export const PUBLIC_KEY_SIZE = 1216;
 export const CAPSULE_SIZE = 1120;
 const MLKEM_PK = 1184;
 
-const badKey = () => invalidKey('This public key is not valid.');
-const badCapsule = () => corrupted('The file header is damaged (bad key capsule).');
+const badKey = () => invalidKey(N_('This public key is not valid.'));
+const badCapsule = () => corrupted(N_('The file header is damaged (bad key capsule).'));
 
 export function newSeed() {
   return globalThis.crypto.getRandomValues(new Uint8Array(SEED_SIZE));
@@ -30,7 +31,7 @@ export function publicKeyOf(seed) {
 /** Throw unless `pk` is a well-formed X-Wing public key (FIPS 203 encapsulation key check). */
 export function checkPublicKey(pk) {
   if (!(pk instanceof Uint8Array) || pk.length !== PUBLIC_KEY_SIZE) {
-    throw invalidKey('This public key has the wrong length.');
+    throw invalidKey(N_('This public key has the wrong length.'));
   }
   try {
     // Throws when any ML-KEM coefficient is out of range.

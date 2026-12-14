@@ -20,8 +20,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sfe import i18n
 from sfe.core import passwords
 from sfe.gui import icons, theme
+from sfe.i18n import tr, trn
 
 
 def human_size(n: float) -> str:
@@ -37,10 +39,10 @@ def human_duration(seconds: float | None) -> str:
         return ""
     seconds = int(seconds + 0.5)
     if seconds < 60:
-        return f"{seconds} s"
+        return tr("{s} s", s=seconds)
     if seconds < 3600:
-        return f"{seconds // 60} min {seconds % 60:02d} s"
-    return f"{seconds // 3600} h {(seconds % 3600) // 60:02d} min"
+        return tr("{m} min {s} s", m=seconds // 60, s=f"{seconds % 60:02d}")
+    return tr("{h} h {m} min", h=seconds // 3600, m=f"{(seconds % 3600) // 60:02d}")
 
 
 def label(text: str = "", name: str | None = None, wrap: bool = False) -> QLabel:
@@ -209,11 +211,11 @@ class DropZone(QFrame):
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addStretch(1)
-        self.files_btn = icon_button("Add files", "file")
+        self.files_btn = icon_button(tr("Add files"), "file")
         self.files_btn.clicked.connect(self.add_files)
         buttons.addWidget(self.files_btn)
         if allow_folders:
-            self.folder_btn = icon_button("Add folder", "folder")
+            self.folder_btn = icon_button(tr("Add folder"), "folder")
             self.folder_btn.clicked.connect(self.add_folder)
             buttons.addWidget(self.folder_btn)
         buttons.addStretch(1)
@@ -278,7 +280,7 @@ class QueueRow(QFrame):
         lay.addWidget(self.status)
         self.remove_btn = QPushButton()
         self.remove_btn.setObjectName("Ghost")
-        self.remove_btn.setToolTip("Remove from list")
+        self.remove_btn.setToolTip(tr("Remove from list"))
         self.remove_btn.setCursor(Qt.PointingHandCursor)
         self.remove_btn.setFixedSize(32, 32)
         theme.hub.subscribe(lambda p: self.remove_btn.setIcon(icons.icon("x", p.muted, 16)))
@@ -295,8 +297,10 @@ class QueueRow(QFrame):
                         count += 1
                         size += p.stat().st_size
                         if count >= 5000:
-                            return f"Folder · {count:,}+ files"
-                return f"Folder · {count:,} file{'s' if count != 1 else ''} · {human_size(size)}"
+                            return tr("Folder · {n}+ files", n=f"{count:,}")
+                return trn(
+                    "Folder · {n} file · {size}", "Folder · {n} files · {size}", count, size=human_size(size)
+                ).replace(str(count), f"{count:,}", 1)
             return f"{human_size(path.stat().st_size)} · {str(path.parent)}"
         except OSError:
             return str(path.parent)
@@ -307,7 +311,7 @@ class QueueRow(QFrame):
         if state == "done":
             self.status.set_icon("check", "success")
             self.status.show()
-            self.detail.setText(message or "Done")
+            self.detail.setText(message or tr("Done"))
             self.detail.setObjectName("Success")
         elif state == "failed":
             self.status.set_icon("alert", "danger")
@@ -335,7 +339,7 @@ class PasswordField(QLineEdit):
         self.setPlaceholderText(placeholder)
         self.setClearButtonEnabled(False)
         self._eye = QAction(self)
-        self._eye.setToolTip("Show password")
+        self._eye.setToolTip(tr("Show password"))
         self._eye.triggered.connect(self.toggle_visible)
         self.addAction(self._eye, QLineEdit.TrailingPosition)
         theme.hub.subscribe(self._retint)
@@ -347,7 +351,7 @@ class PasswordField(QLineEdit):
     def toggle_visible(self) -> None:
         visible = self.echoMode() == QLineEdit.Password
         self.setEchoMode(QLineEdit.Normal if visible else QLineEdit.Password)
-        self._eye.setToolTip("Hide password" if visible else "Show password")
+        self._eye.setToolTip(tr("Hide password") if visible else tr("Show password"))
         self._retint(theme.current())
 
     def set_error(self, error: bool) -> None:
@@ -381,9 +385,11 @@ class StrengthMeter(QWidget):
         self.bar.setValue(max(report.score, 4) if password else 0)
         self.bar.setProperty("level", int(report.strength))
         repolish(self.bar)
-        self.level.setText(f"Strength: {report.strength.label}" if password else "Strength")
+        self.level.setText(tr("Strength: {level}", level=tr(report.strength.label)) if password else tr("Strength"))
         self.hint.setText(
-            report.hint if password else "Long passphrases of unrelated words are strong and easy to type."
+            i18n.message(report.hint)
+            if password
+            else tr("Long passphrases of unrelated words are strong and easy to type.")
         )
         return report
 
@@ -395,7 +401,7 @@ class ProgressCard(Card):
     def __init__(self) -> None:
         super().__init__(padding=18, spacing=10)
         top = QHBoxLayout()
-        self.title = label("Working…")
+        self.title = label(tr("Working…"))
         self.title.setStyleSheet("font-weight: 700;")
         self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         top.addWidget(self.title, 1)
@@ -410,33 +416,34 @@ class ProgressCard(Card):
         bottom = QHBoxLayout()
         self.detail = label("", "Small")
         bottom.addWidget(self.detail, 1)
-        self.cancel = QPushButton("Cancel")
+        self.cancel = QPushButton(tr("Cancel"))
         self.cancel.setCursor(Qt.PointingHandCursor)
         self.cancel.clicked.connect(self.cancel_requested)
         bottom.addWidget(self.cancel)
         self.body.addLayout(bottom)
 
-    def start(self, verb: str, count: int, detail: str = "Deriving key from your password…") -> None:
-        self.title.setText(f"{verb} {count} item{'s' if count != 1 else ''}…")
+    def start(self, title: str, detail: str | None = None) -> None:
+        self.title.setText(title)
+        detail = tr("Deriving key from your password…") if detail is None else detail
         self.bar.setValue(0)
         self.percent.setText("0%")
         self.detail.setText(detail)
         self.cancel.setEnabled(True)
-        self.cancel.setText("Cancel")
+        self.cancel.setText(tr("Cancel"))
 
     def update_progress(self, p) -> None:
         self.bar.setValue(int(p.overall_fraction * 1000))
         self.percent.setText(f"{int(p.overall_fraction * 100)}%")
-        parts = [f"{p.item_index} of {p.item_count} · {p.item_name}"]
+        parts = [tr("{index} of {count} · {name}", index=p.item_index, count=p.item_count, name=p.item_name)]
         if p.speed_bps:
             parts.append(f"{human_size(p.speed_bps)}/s")
         if p.eta_seconds is not None and p.eta_seconds >= 1:
-            parts.append(f"about {human_duration(p.eta_seconds)} left")
+            parts.append(tr("about {time} left", time=human_duration(p.eta_seconds)))
         self.detail.setText("  ·  ".join(parts))
 
     def cancelling(self) -> None:
         self.cancel.setEnabled(False)
-        self.cancel.setText("Cancelling…")
+        self.cancel.setText(tr("Cancelling…"))
 
 
 # ---------------------------------------------------------------------- QR code
@@ -500,7 +507,7 @@ class Banner(QFrame):
         text.addWidget(self.title)
         text.addWidget(self.message)
         lay.addLayout(text, 1)
-        self.button = icon_button("Show in folder", "open")
+        self.button = icon_button(tr("Show in folder"), "open")
         self.button.clicked.connect(self.action)
         lay.addWidget(self.button, 0, Qt.AlignVCenter)
         close = QPushButton()
@@ -520,6 +527,7 @@ class Banner(QFrame):
             {"success": "success", "error": "danger", "info": "accent"}[kind],
         )
         self.title.setText(title)
+        message = i18n.message(message)
         self.message.setText(message)
         self.message.setVisible(bool(message))
         self.button.setVisible(action_text is not None)

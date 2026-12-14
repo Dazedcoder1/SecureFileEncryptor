@@ -87,7 +87,7 @@ class Storage(context: Context) {
         if (colon < 0) return treeName(tree)
         val volume = id.substring(0, colon)
         val path = id.substring(colon + 1)
-        val where = if (volume == "primary") "Phone storage" else "SD card"
+        val where = if (volume == "primary") tr(R.string.phone_storage) else tr(R.string.sd_card)
         return if (tree.authority == "com.android.externalstorage.documents") {
             listOf(where).plus(path.split('/').filter { it.isNotEmpty() }).joinToString(" › ")
         } else {

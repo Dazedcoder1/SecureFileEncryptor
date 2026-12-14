@@ -36,13 +36,14 @@ a = Analysis(
         "PySide6.QtSvg", "PySide6.QtNetwork", "sfe.gui.single", "sfe.menus", "segno",
         "cryptography.hazmat.primitives.asymmetric.mlkem", *collect_submodules("fido2"),
     ],
-    datas=collect_data_files("fido2"),
+    # Translations (sfe/locale/*.ts) are read by the app at run time.
+    datas=[*collect_data_files("fido2"), (str(ROOT / "src" / "sfe" / "locale"), "sfe/locale")],
     excludes=EXCLUDES,
     noarchive=False,
 )
 # Drop Qt pieces pulled in only by plugins the app never uses (virtual keyboard
 # needs QML/Quick, the PDF image plugin needs QtPdf) and Qt's own translations
-# (the app is English only). Saves about 30 MB on Linux.
+# (the app's buttons come from its own catalog in sfe/locale). Saves about 30 MB on Linux.
 _DROP = ("qtvirtualkeyboard", "qpdf", "Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6VirtualKeyboard")
 
 

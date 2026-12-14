@@ -30,9 +30,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -66,10 +66,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dazedcoder1.sfe.MainViewModel
-import io.github.dazedcoder1.sfe.core.Qr
+import io.github.dazedcoder1.sfe.R
 import io.github.dazedcoder1.sfe.Transfer
+import io.github.dazedcoder1.sfe.core.Qr
 import io.github.dazedcoder1.sfe.core.rooms.RoomSession
 import io.github.dazedcoder1.sfe.core.rooms.RoomSession.State
+import io.github.dazedcoder1.sfe.tr
+import io.github.dazedcoder1.sfe.trn
 
 private const val WEBSITE = "https://dazedcoder1.github.io/SecureFileEncryptor/"
 
@@ -90,10 +93,10 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave the room?") },
-            text = { Text("Files still on their way will stop.") },
-            confirmButton = { TextButton(onClick = { confirmLeave = false; rooms.leave() }) { Text("Leave", color = p.danger) } },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
+            title = { Text(tr(R.string.leave_the_room)) },
+            text = { Text(tr(R.string.files_still_on_their_way_will)) },
+            confirmButton = { TextButton(onClick = { confirmLeave = false; rooms.leave() }) { Text(tr(R.string.leave), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(tr(R.string.stay)) } },
         )
     }
     val leave: () -> Unit = {
@@ -103,7 +106,7 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
     var scanning by remember { mutableStateOf(false) }
     if (scanning) {
         ScanDialog(
-            ScanKind.ROOM, "Scan a room code",
+            ScanKind.ROOM, tr(R.string.scan_a_room_code),
             onFound = { found ->
                 scanning = false
                 if (found is Qr.Scan.Room) {
@@ -118,14 +121,14 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
     }
 
     PageList {
-        item { PageHeader("Rooms", "Send files to another phone or computer with a short code. Files are encrypted on this device and only the other device can open them.") }
+        item { PageHeader(tr(R.string.rooms), tr(R.string.send_files_to_another_phone_or)) }
 
         if (rooms.relayUrl == null) {
             item {
                 SfeCard {
-                    SectionTitle("Not set up")
+                    SectionTitle(tr(R.string.not_set_up))
                     Text(
-                        "This copy of the app has no room server. Add one under Settings, in Rooms.",
+                        tr(R.string.this_copy_of_the_app_has),
                         color = p.text, fontSize = 14.sp, lineHeight = 20.sp,
                     )
                 }
@@ -136,16 +139,16 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
         rooms.unfinished?.let { left ->
             item {
                 SfeCard {
-                    SectionTitle("Unfinished from earlier")
+                    SectionTitle(tr(R.string.unfinished_from_earlier))
                     val saved = Formatter.formatShortFileSize(context, left.saved)
                     val size = Formatter.formatShortFileSize(context, left.size)
                     Text(
-                        "${left.arrived} of ${left.files} ${if (left.files == 1) "file" else "files"} arrived ($saved of $size). " +
-                            "If the same files are sent again, they continue where they stopped. What arrived is kept for 24 hours.",
+                        "${trn(R.plurals.n_of_files_arrived, left.files, left.arrived, saved, size)} " +
+                            tr(R.string.if_the_same_files_are_sent),
                         color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                     )
                     Spacer(Modifier.height(8.dp))
-                    SecondaryButton("Discard", null, { rooms.discardUnfinished() }, enabled = rooms.state != State.CONNECTED || !rooms.busy)
+                    SecondaryButton(tr(R.string.discard), null, { rooms.discardUnfinished() }, enabled = rooms.state != State.CONNECTED || !rooms.busy)
                 }
             }
         }
@@ -155,19 +158,19 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                 rooms.message?.let { msg -> item { Banner(msg, good = false) } }
                 item {
                     SfeCard {
-                        SectionTitle("Start a room")
-                        Text("You get a code to give the other person. Only one device can join.", color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        SectionTitle(tr(R.string.start_a_room))
+                        Text(tr(R.string.you_get_a_code_to_give), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
                         Spacer(Modifier.height(12.dp))
-                        PrimaryButton("Start a room", Icons.Outlined.SwapHoriz, enabled = true, onClick = { rooms.reset(); rooms.start() })
+                        PrimaryButton(tr(R.string.start_a_room), Icons.Outlined.SwapHoriz, enabled = true, onClick = { rooms.reset(); rooms.start() })
                     }
                 }
                 item {
                     SfeCard {
-                        SectionTitle("Join a room")
+                        SectionTitle(tr(R.string.join_a_room))
                         OutlinedTextField(
                             value = rooms.joinText,
                             onValueChange = { rooms.joinText = it; rooms.joinProblem = null },
-                            label = { Text("Room code, like 7-guitar-orbit") },
+                            label = { Text(tr(R.string.room_code_like_7_guitar_orbit)) },
                             singleLine = true,
                             isError = rooms.joinProblem != null,
                             keyboardOptions = KeyboardOptions(
@@ -198,8 +201,8 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                         rooms.joinProblem?.let { Text(it, color = p.danger, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PrimaryButton("Join", Icons.Outlined.Login, enabled = rooms.joinText.isNotBlank(), onClick = { rooms.reset(); rooms.join() })
-                            SecondaryButton("Scan code", Icons.Outlined.QrCodeScanner, { scanning = true })
+                            PrimaryButton(tr(R.string.join), Icons.Outlined.Login, enabled = rooms.joinText.isNotBlank(), onClick = { rooms.reset(); rooms.join() })
+                            SecondaryButton(tr(R.string.scan_code), Icons.Outlined.QrCodeScanner, { scanning = true })
                         }
                     }
                 }
@@ -208,29 +211,29 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
             State.WAITING -> item {
                 val code = rooms.code.orEmpty()
                 SfeCard {
-                    SectionTitle("Your room code")
+                    SectionTitle(tr(R.string.your_room_code))
                     Text(code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = p.text)
                     if (code.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            QrImage(Qr.roomLink(code), "Room code $code as a QR code", size = 200.dp)
+                            QrImage(Qr.roomLink(code), tr(R.string.room_code_as_a_qr_code, code), size = 200.dp)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Give this code to the other person. They can type it or scan the QR code in this app, or scan it with their phone's camera to join on the website. The code works once. Keep this screen open until they join.",
+                        tr(R.string.give_this_code_to_the_other),
                         color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SecondaryButton("Copy", Icons.Outlined.ContentCopy, { context.copy(code) })
-                        SecondaryButton("Share", Icons.Outlined.Share, { context.shareCode(code) })
+                        SecondaryButton(tr(R.string.copy), Icons.Outlined.ContentCopy, { context.copy(code) })
+                        SecondaryButton(tr(R.string.share), Icons.Outlined.Share, { context.shareCode(code) })
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
-                        Text("Waiting for them to join…", color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
-                        TextButton(onClick = { rooms.leave() }) { Text("Cancel", color = p.danger) }
+                        Text(tr(R.string.waiting_for_them_to_join), color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
+                        TextButton(onClick = { rooms.leave() }) { Text(tr(R.string.cancel), color = p.danger) }
                     }
                 }
             }
@@ -241,13 +244,13 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = p.accent)
                         Text(
                             when {
-                                rooms.state == State.VERIFYING -> "Checking the code with the other device…"
-                                rooms.code == null -> "Opening a room…"
-                                else -> "Reaching the room server…"
+                                rooms.state == State.VERIFYING -> tr(R.string.checking_the_code_with_the_other)
+                                rooms.code == null -> tr(R.string.opening_a_room)
+                                else -> tr(R.string.reaching_the_room_server)
                             },
                             color = p.text, modifier = Modifier.padding(start = 10.dp).weight(1f),
                         )
-                        TextButton(onClick = { rooms.leave() }) { Text("Cancel", color = p.danger) }
+                        TextButton(onClick = { rooms.leave() }) { Text(tr(R.string.cancel), color = p.danger) }
                     }
                 }
             }
@@ -261,22 +264,22 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                                 Text(
                                     when (away) {
-                                        RoomSession.Away.SELF -> "Reconnecting…"
-                                        RoomSession.Away.PEER -> "Waiting for the other device…"
-                                        null -> "Connected"
+                                        RoomSession.Away.SELF -> tr(R.string.reconnecting)
+                                        RoomSession.Away.PEER -> tr(R.string.waiting_for_the_other_device)
+                                        null -> tr(R.string.connected)
                                     },
                                     color = p.text, fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     when (away) {
-                                        RoomSession.Away.SELF -> "This phone lost its connection to the room. Getting back in, and nothing sent so far is lost."
-                                        RoomSession.Away.PEER -> "It stepped away, for example to pick a file. The room stays open for a few minutes until it comes back."
-                                        null -> "End-to-end encrypted through the room server. ${peerName(rooms.peerApp)}"
+                                        RoomSession.Away.SELF -> tr(R.string.this_phone_lost_its_connection_to)
+                                        RoomSession.Away.PEER -> tr(R.string.it_stepped_away_for_example_to)
+                                        null -> tr(R.string.end_to_end_encrypted_through_the, peerName(rooms.peerApp))
                                     },
                                     color = p.muted, fontSize = 12.sp, lineHeight = 16.sp,
                                 )
                             }
-                            TextButton(onClick = leave) { Text("Leave", color = p.danger) }
+                            TextButton(onClick = leave) { Text(tr(R.string.leave), color = p.danger) }
                         }
                     }
                 }
@@ -284,35 +287,35 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                 rooms.offer?.let { offer ->
                     item {
                         SfeCard {
-                            SectionTitle("They want to send you")
+                            SectionTitle(tr(R.string.they_want_to_send_you))
                             val size = Formatter.formatShortFileSize(context, offer.total)
                             val tops = offer.files.mapNotNull { it.folders.firstOrNull() }.distinct()
                             Text(
                                 when {
-                                    tops.isNotEmpty() -> "${offer.files.size} ${if (offer.files.size == 1) "file" else "files"} in ${tops.joinToString(", ")}, $size in all"
+                                    tops.isNotEmpty() -> trn(R.plurals.files_in_folders, offer.files.size, tops.joinToString(", "), size)
                                     offer.files.size == 1 -> "${offer.files[0].name} ($size)"
-                                    else -> "${offer.files.size} files, $size in all"
+                                    else -> trn(R.plurals.files_in_all, offer.files.size, size)
                                 },
                                 color = p.text, fontWeight = FontWeight.SemiBold,
                             )
                             offer.files.take(5).takeIf { offer.files.size > 1 }?.forEach {
                                 Text("• ${(it.folders + it.name).joinToString("/")}", color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (offer.files.size > 5) Text("and ${offer.files.size - 5} more", color = p.muted, fontSize = 13.sp)
+                            if (offer.files.size > 5) Text(tr(R.string.and_more, offer.files.size - 5), color = p.muted, fontSize = 13.sp)
                             Spacer(Modifier.height(10.dp))
                             if (vm.outputLabel == null || vm.needsOutputFolder()) {
-                                Text("Choose a folder to save them in first.", color = p.warning, fontSize = 13.sp)
+                                Text(tr(R.string.choose_a_folder_to_save_them), color = p.warning, fontSize = 13.sp)
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    PrimaryButton("Choose folder", null, enabled = true, onClick = chooseSaveFolder)
-                                    SecondaryButton("Decline", null, { rooms.decline() })
+                                    PrimaryButton(tr(R.string.choose_folder), null, enabled = true, onClick = chooseSaveFolder)
+                                    SecondaryButton(tr(R.string.decline), null, { rooms.decline() })
                                 }
                             } else {
-                                Text("They go to ${vm.outputLabel}.", color = p.muted, fontSize = 12.sp)
+                                Text(tr(R.string.they_go_to, vm.outputLabel.orEmpty()), color = p.muted, fontSize = 12.sp)
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    PrimaryButton("Accept", null, enabled = true, onClick = { rooms.accept() })
-                                    SecondaryButton("Decline", null, { rooms.decline() })
+                                    PrimaryButton(tr(R.string.accept), null, enabled = true, onClick = { rooms.accept() })
+                                    SecondaryButton(tr(R.string.decline), null, { rooms.decline() })
                                 }
                             }
                         }
@@ -320,9 +323,9 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                 }
                 item {
                     SfeCard {
-                        SectionTitle("Send files")
+                        SectionTitle(tr(R.string.send_files))
                         if (rooms.queue.isEmpty()) {
-                            Text("Pick files or a folder to send. They see the names and sizes and choose whether to accept.", color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                            Text(tr(R.string.pick_files_or_a_folder_to), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
                         }
                         rooms.queue.forEach { f ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -331,19 +334,19 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                                 val size = Formatter.formatShortFileSize(context, f.size)
                                 Text(if (f.folder) "${f.files.size} ${if (f.files.size == 1) "file" else "files"} · $size" else size, color = p.muted, fontSize = 12.sp)
                                 IconButton(onClick = { rooms.remove(f.uri) }, enabled = rooms.sending == null, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Remove ${f.name}", tint = p.muted, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Close, contentDescription = tr(R.string.remove, f.name), tint = p.muted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SecondaryButton("Add files", Icons.Outlined.Add, { pick.launch(arrayOf("*/*")) }, enabled = rooms.sending == null)
-                            SecondaryButton("Add folder", Icons.Outlined.CreateNewFolder, { pickFolder.launch(null) }, enabled = rooms.sending == null)
+                            SecondaryButton(tr(R.string.add_files), Icons.Outlined.Add, { pick.launch(arrayOf("*/*")) }, enabled = rooms.sending == null)
+                            SecondaryButton(tr(R.string.add_folder), Icons.Outlined.CreateNewFolder, { pickFolder.launch(null) }, enabled = rooms.sending == null)
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PrimaryButton(
-                                if (rooms.queuedFiles > 1) "Send ${rooms.queuedFiles} files" else "Send",
+                                if (rooms.queuedFiles > 1) trn(R.plurals.send_n_files, rooms.queuedFiles) else tr(R.string.send),
                                 Icons.Outlined.SwapHoriz,
                                 enabled = rooms.queue.isNotEmpty() && rooms.sending == null,
                                 onClick = { rooms.send() },
@@ -355,13 +358,13 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
         }
 
         if (rooms.transfers.isNotEmpty()) {
-            item { SectionTitle("Transfers", Modifier.padding(top = 4.dp)) }
+            item { SectionTitle(tr(R.string.transfers), Modifier.padding(top = 4.dp)) }
             items(rooms.transfers) { t ->
                 TransferRow(t, onStop = { rooms.stop(t) })
             }
         }
         if (rooms.received.isNotEmpty()) {
-            item { SectionTitle("Received", Modifier.padding(top = 4.dp)) }
+            item { SectionTitle(tr(R.string.received), Modifier.padding(top = 4.dp)) }
             items(rooms.received, key = { it.uri.toString() }) { r ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.surface)
@@ -379,7 +382,7 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
         if (rooms.active) {
             item {
                 Text(
-                    "Keep the app open while files are on their way. Both devices need to stay in the room.",
+                    tr(R.string.keep_the_app_open_while_files),
                     color = p.muted, fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
@@ -394,10 +397,10 @@ private fun TransferRow(t: Transfer, onStop: () -> Unit) {
     SfeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                (if (t.incoming) "From them: " else "To them: ") + t.label,
+                if (t.incoming) tr(R.string.from_them, t.label) else tr(R.string.to_them, t.label),
                 color = p.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            if (t.active && t.id >= 0) TextButton(onClick = onStop) { Text("Stop", color = p.danger) }
+            if (t.active && t.id >= 0) TextButton(onClick = onStop) { Text(tr(R.string.stop), color = p.danger) }
         }
         if (t.active && t.total > 0) {
             Spacer(Modifier.height(6.dp))
@@ -409,36 +412,36 @@ private fun TransferRow(t: Transfer, onStop: () -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "${t.status} · ${Formatter.formatShortFileSize(context, t.done)} of ${Formatter.formatShortFileSize(context, t.total)}",
-            color = if (t.status.startsWith("Could not")) p.danger else p.muted, fontSize = 12.sp,
+            tr(R.string.of, t.status, Formatter.formatShortFileSize(context, t.done), Formatter.formatShortFileSize(context, t.total)),
+            color = if (t.failed) p.danger else p.muted, fontSize = 12.sp,
         )
         Spacer(Modifier.width(1.dp))
     }
 }
 
 private fun peerName(app: String?): String = when (app) {
-    "android" -> "They're on the Android app."
-    "web" -> "They're on the website."
+    "android" -> tr(R.string.they_re_on_the_android_app)
+    "web" -> tr(R.string.they_re_on_the_website)
     else -> ""
 }
 
 private fun Context.copy(code: String) {
     val clip = getSystemService(ClipboardManager::class.java)
-    clip?.setPrimaryClip(ClipData.newPlainText("Room code", code))
-    Toast.makeText(this, "Code copied", Toast.LENGTH_SHORT).show()
+    clip?.setPrimaryClip(ClipData.newPlainText(tr(R.string.room_code), code))
+    Toast.makeText(this, tr(R.string.code_copied), Toast.LENGTH_SHORT).show()
 }
 
 private fun Context.shareCode(code: String) {
-    val text = "Join my Secure File Encryptor room with the code $code, in the app or at ${WEBSITE}#room=$code"
+    val text = tr(R.string.join_my_secure_file_encryptor_room, code, WEBSITE, code)
     val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    startActivity(Intent.createChooser(intent, "Share the room code"))
+    startActivity(Intent.createChooser(intent, tr(R.string.share_the_room_code)))
 }
 
 private fun Context.openFile(uri: android.net.Uri, mime: String, name: String) {
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
-        startActivity(Intent.createChooser(intent, "Open $name"))
+        startActivity(Intent.createChooser(intent, tr(R.string.open_name, name)))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(this, "No app on this phone can open this file.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, tr(R.string.no_app_on_this_phone_can), Toast.LENGTH_SHORT).show()
     }
 }

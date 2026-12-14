@@ -6,6 +6,7 @@
 import { createSHA256 } from 'hash-wasm';
 import { checkCancel, corrupted, invalidFormat, wrongPassword } from './errors.js';
 import { equalBytes, subtle } from './kdf.js';
+import { N_ } from './text.js';
 
 export const LEGACY_HEADER_SIZE = 85; // >4sBI16s4sQ16s32s
 const CHUNK = 4 * 1024 * 1024;
@@ -13,10 +14,10 @@ const TAG = 16;
 const MAX_ITERATIONS = 10_000_000;
 
 export function readLegacyHeader(raw) {
-  if (raw.length !== LEGACY_HEADER_SIZE) throw invalidFormat('The file is too short to be an encrypted file.');
+  if (raw.length !== LEGACY_HEADER_SIZE) throw invalidFormat(N_('The file is too short to be an encrypted file.'));
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const iterations = dv.getUint32(5);
-  if (iterations < 1 || iterations > MAX_ITERATIONS) throw invalidFormat('The file header is damaged (bad iteration count).');
+  if (iterations < 1 || iterations > MAX_ITERATIONS) throw invalidFormat(N_('The file header is damaged (bad iteration count).'));
   return {
     iterations,
     salt: raw.slice(9, 25),
@@ -50,10 +51,10 @@ export async function decryptLegacy(blob, passwordBytes, { onProgress, signal } 
   const size = blob.size;
   while (pos < size) {
     checkCancel(signal);
-    if (pos + 4 > size) throw corrupted('The file is incomplete (it may have been cut off).');
+    if (pos + 4 > size) throw corrupted(N_('The file is incomplete (it may have been cut off).'));
     const len = new DataView(await blob.slice(pos, pos + 4).arrayBuffer()).getUint32(0);
-    if (!(len > TAG && len <= CHUNK + TAG)) throw corrupted('The file is damaged (invalid segment length).');
-    if (pos + 4 + len > size) throw corrupted('The file is incomplete (it may have been cut off).');
+    if (!(len > TAG && len <= CHUNK + TAG)) throw corrupted(N_('The file is damaged (invalid segment length).'));
+    if (pos + 4 + len > size) throw corrupted(N_('The file is incomplete (it may have been cut off).'));
     const ct = await blob.slice(pos + 4, pos + 4 + len).arrayBuffer();
     const iv = new Uint8Array(12);
     iv.set(h.prefix, 0);
@@ -72,7 +73,7 @@ export async function decryptLegacy(blob, passwordBytes, { onProgress, signal } 
     if (onProgress) onProgress(pos, size);
   }
   if (written !== h.total || !equalBytes(digest.digest('binary'), h.hash)) {
-    throw corrupted('The file is incomplete or damaged.');
+    throw corrupted(N_('The file is incomplete or damaged.'));
   }
   return new Blob(parts);
 }

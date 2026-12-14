@@ -1,0 +1,502 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hindi. Every name in values/strings.xml has its translation here. -->
+<resources>
+    <string name="app_name">Secure File Encryptor</string>
+    <string name="a_file_could_not_be_read">एक फ़ाइल पढ़ी नहीं जा सकी।</string>
+    <string name="a_list_of_what_you_encrypted">आपने क्या एन्क्रिप्ट और डिक्रिप्ट किया, उसकी सूची। पासवर्ड कभी सहेजे नहीं जाते।</string>
+    <string name="about">परिचय</string>
+    <string name="accept">स्वीकार करें</string>
+    <string name="activity">गतिविधि</string>
+    <string name="add">जोड़ें</string>
+    <string name="add_a_file_or_folder_first">पहले कोई फ़ाइल या फ़ोल्डर जोड़ें।</string>
+    <string name="add_a_fingerprint_or_face_in">पहले फ़ोन की सेटिंग्स में फ़िंगरप्रिंट या चेहरा जोड़ें।</string>
+    <string name="add_an_encrypted_file_first">पहले एक एन्क्रिप्ट की गई फ़ाइल जोड़ें।</string>
+    <string name="add_files">फ़ाइलें जोड़ें</string>
+    <string name="add_files_from_your_phone_drive">अपने फ़ोन, Drive या किसी भी ऐप से फ़ाइलें जोड़ें, या पूरा फ़ोल्डर।</string>
+    <string name="add_folder">फ़ोल्डर जोड़ें</string>
+    <string name="add_someone_s_key">किसी की कुंजी जोड़ें</string>
+    <string name="add_two_or_more_items_to">साथ पैक करने के लिए दो या ज़्यादा आइटम जोड़ें।</string>
+    <string name="add_your_key_on_the_keys">आपके लिए एन्क्रिप्ट की गई फ़ाइलें खोलने के लिए कुंजियाँ पेज पर अपनी कुंजी जोड़ें।</string>
+    <string name="added">जोड़ दिया गया।</string>
+    <string name="added_2">“%1$s” जोड़ा गया।</string>
+    <string name="added_check_the_fingerprint_with_them">“%1$s” जोड़ा गया। फ़िंगरप्रिंट %2$s उनसे जाँच लें।</string>
+    <string name="added_your_key_its_passphrase_is">आपकी कुंजी “%1$s” जोड़ी गई। इसका पासफ़्रेज़ वही है जिससे यह बनी थी।</string>
+    <string name="adding">जोड़ रहे हैं…</string>
+    <string name="aes_256_gcm_with_argon2id_or">Argon2id के साथ AES-256-GCM, या ML-KEM-768 + X25519 वाली पब्लिक कुंजियाँ। फ़ाइलें डेस्कटॉप ऐप और वेबसाइट के साथ काम करती हैं। एन्क्रिप्शन इसी फ़ोन पर होता है; कुछ भी अपलोड नहीं होता। रूम फ़ाइलों को रूम सर्वर के ज़रिए एंड-टू-एंड एन्क्रिप्ट करके भेजते हैं।</string>
+    <string name="and_more">और %1$s अन्य</string>
+    <string name="anyone_with_the_password_can_open">जिसके पास पासवर्ड है, वह इसे खोल सकता है।</string>
+    <string name="appearance">रूप-रंग</string>
+    <string name="back">वापस</string>
+    <string name="back_up">बैकअप लें</string>
+    <string name="block_screenshots">स्क्रीनशॉट रोकें</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="cancelled_nothing_was_left_half_written">रद्द किया गया। कुछ भी अधूरा लिखा नहीं छूटा।</string>
+    <string name="change">बदलें</string>
+    <string name="changed_since_last_time_send_it">%1$s पिछली बार से बदल गई। इसे फिर से भेजें।</string>
+    <string name="changed_since_last_time_send_them">%1$s पिछली बार से बदल गईं। इन्हें फिर से भेजें।</string>
+    <string name="check_it_with_them_in_person">भरोसा करने से पहले इसे उनसे मिलकर या कॉल पर जाँच लें।</string>
+    <string name="check_now">अभी जाँचें</string>
+    <string name="checking">जाँच हो रही है…</string>
+    <string name="checking_the_code_with_the_other">दूसरे डिवाइस के साथ कोड जाँच रहे हैं…</string>
+    <string name="checking_the_passphrase">पासफ़्रेज़ जाँच रहे हैं…</string>
+    <string name="checking_the_password_for">%1$s का पासवर्ड जाँच रहे हैं…</string>
+    <string name="choices_are_saved_on_this_phone">आपकी पसंद इसी फ़ोन पर सहेजी जाती है।</string>
+    <string name="choose">चुनें…</string>
+    <string name="choose_a_folder_to_save_them">पहले उन्हें सहेजने के लिए एक फ़ोल्डर चुनें।</string>
+    <string name="choose_a_password">पासवर्ड चुनें।</string>
+    <string name="choose_a_save_folder_outside_the">सहेजने के लिए ऐसा फ़ोल्डर चुनें जो एन्क्रिप्ट हो रहे फ़ोल्डर के बाहर हो।</string>
+    <string name="choose_at_least_one_person_to">कम से कम एक व्यक्ति चुनें जिसके लिए एन्क्रिप्ट करना है।</string>
+    <string name="choose_encrypted_files">एन्क्रिप्ट की गई फ़ाइलें चुनें</string>
+    <string name="choose_folder">फ़ोल्डर चुनें</string>
+    <string name="choose_what_to_protect">चुनें कि क्या सुरक्षित करना है</string>
+    <string name="choose_where_to_save_the_encrypted">चुनें कि एन्क्रिप्ट की गई फ़ाइलें कहाँ सहेजनी हैं।</string>
+    <string name="choose_where_to_save_the_opened">चुनें कि खोली गई फ़ाइलें कहाँ सहेजनी हैं।</string>
+    <string name="chosen_folder">चुना गया फ़ोल्डर</string>
+    <string name="clear">हटाएँ</string>
+    <string name="close">बंद करें</string>
+    <string name="code_copied">कोड कॉपी हुआ</string>
+    <string name="connected">जुड़ गए</string>
+    <string name="continue_button">जारी रखें</string>
+    <string name="copied">कॉपी हुआ</string>
+    <string name="copy">कॉपी करें</string>
+    <string name="could_not_read_or_write">पढ़ा या लिखा नहीं जा सका: %1$s</string>
+    <string name="could_not_read_or_write_the">फ़ाइल पढ़ी या लिखी नहीं जा सकी।</string>
+    <string name="could_not_read_that_folder">वह फ़ोल्डर पढ़ा नहीं जा सका।</string>
+    <string name="could_not_save">सहेजा नहीं जा सका: %1$s</string>
+    <string name="couldn_t_reach_github_the_app">GitHub तक नहीं पहुँच सके। ऐप कल फिर कोशिश करेगा।</string>
+    <string name="create_a_key">कुंजी बनाएँ</string>
+    <string name="create_key">कुंजी बनाएँ</string>
+    <string name="created_your_key_back_it_up">आपकी कुंजी “%1$s” बन गई। इसका बैकअप लें और अपनी पब्लिक कुंजी साझा करें।</string>
+    <string name="creating_your_key">आपकी कुंजी बन रही है…</string>
+    <string name="dark">डार्क</string>
+    <string name="decline">मना करें</string>
+    <string name="decrypt">डिक्रिप्ट</string>
+    <string name="decrypt_2">%1$s डिक्रिप्ट करें</string>
+    <string name="decrypted_saved_in">%1$s डिक्रिप्ट किए गए। %2$s में सहेजे गए।</string>
+    <string name="decrypted_some_failed">%1$s डिक्रिप्ट किए गए, %2$s नहीं हो पाए। नीचे की सूची देखें।</string>
+    <string name="decrypting">%1$s डिक्रिप्ट हो रहा है</string>
+    <string name="delete">मिटाएँ</string>
+    <string name="delete_your_key">अपनी कुंजी “%1$s” हटाएँ</string>
+    <string name="delete_your_key_2">अपनी कुंजी “%1$s” मिटाएँ?</string>
+    <string name="deleted_the_key">कुंजी मिटा दी गई।</string>
+    <string name="deleting">मिटा रहे हैं…</string>
+    <string name="deriving_key_for">%1$s के लिए कुंजी बना रहे हैं…</string>
+    <string name="discard">छोड़ दें</string>
+    <string name="don_t_sign">हस्ताक्षर न करें</string>
+    <string name="done">हो गया</string>
+    <string name="encrypt">एन्क्रिप्ट</string>
+    <string name="encrypt_2">%1$s एन्क्रिप्ट करें</string>
+    <string name="encrypt_for">किसके लिए एन्क्रिप्ट करें</string>
+    <string name="encrypt_for_people_s_public_keys">लोगों की पब्लिक कुंजियों के लिए एन्क्रिप्ट करें। हर व्यक्ति इसे अपनी कुंजी से खोलता है। कोई पासवर्ड साझा नहीं करना पड़ता।</string>
+    <string name="encrypt_into_one_file">एक फ़ाइल में एन्क्रिप्ट करें</string>
+    <string name="encrypted_files_get_random_names_so">एन्क्रिप्ट की गई फ़ाइलों को बेतरतीब नाम मिलते हैं, ताकि नाम से कुछ पता न चले।</string>
+    <string name="encrypted_saved_in">%1$s एन्क्रिप्ट किए गए। %2$s में सहेजे गए।</string>
+    <string name="encrypted_some_failed">%1$s एन्क्रिप्ट किए गए, %2$s नहीं हो पाए। नीचे की सूची देखें।</string>
+    <string name="encrypting">%1$s एन्क्रिप्ट हो रहा है</string>
+    <string name="end_to_end_encrypted_through_the">रूम सर्वर के ज़रिए एंड-टू-एंड एन्क्रिप्टेड। %1$s</string>
+    <string name="failed">विफल</string>
+    <string name="files_encrypted_for_this_key_can">इस कुंजी के लिए एन्क्रिप्ट की गई फ़ाइलें अब इस फ़ोन पर नहीं खुलेंगी। सिर्फ़ बैकअप से यह वापस आती है।</string>
+    <string name="files_opened_later_always_use_the">बाद में खोली जाने वाली फ़ाइलें हमेशा उसी स्तर का उपयोग करती हैं जिससे वे बनी थीं।</string>
+    <string name="files_still_on_their_way_will">जो फ़ाइलें अभी रास्ते में हैं, वे रुक जाएँगी।</string>
+    <string name="files_you_encrypt_or_decrypt_will">आप जो फ़ाइलें एन्क्रिप्ट या डिक्रिप्ट करेंगे, वे यहाँ दिखेंगी। पासवर्ड कभी सहेजे नहीं जाते।</string>
+    <string name="fingerprint">फ़िंगरप्रिंट %1$s</string>
+    <string name="fingerprint_as_a_qr_code">फ़िंगरप्रिंट %1$s QR कोड के रूप में</string>
+    <string name="fingerprint_unlock_for">“%1$s” के लिए फ़िंगरप्रिंट अनलॉक</string>
+    <string name="fingerprint_unlock_is_off_for_use">“%1$s” के लिए फ़िंगरप्रिंट अनलॉक बंद है। इसका पासफ़्रेज़ इस्तेमाल करें।</string>
+    <string name="fingerprint_unlock_is_on_for_its">“%1$s” के लिए फ़िंगरप्रिंट अनलॉक चालू है। इसका पासफ़्रेज़ अब भी काम करता है।</string>
+    <string name="folder">फ़ोल्डर</string>
+    <string name="folder_2">फ़ोल्डर · %1$s · %2$s</string>
+    <string name="folder_counting_files">फ़ोल्डर · फ़ाइलें गिन रहे हैं…</string>
+    <string name="for_your_key">आपकी कुंजी “%1$s” के लिए</string>
+    <string name="format_v">· फ़ॉर्मैट v%1$s</string>
+    <string name="from_them">उनसे: %1$s</string>
+    <string name="give_people_your_public_key_so">लोगों को अपनी पब्लिक कुंजी दें, ताकि वे ऐसी फ़ाइलें एन्क्रिप्ट कर सकें जिन्हें सिर्फ़ आप खोल सकें। अपनी कुंजी का पासफ़्रेज़ अपने तक रखें।</string>
+    <string name="give_the_key_a_name_so">कुंजी को नाम दें, ताकि लोग जानें कि यह किसकी है।</string>
+    <string name="give_this_code_to_the_other">यह कोड दूसरे व्यक्ति को दें। वे इसे इस ऐप में टाइप कर सकते हैं या QR कोड स्कैन कर सकते हैं, या वेबसाइट पर जुड़ने के लिए अपने फ़ोन के कैमरे से स्कैन कर सकते हैं। कोड एक ही बार काम करता है। उनके जुड़ने तक यह स्क्रीन खुली रखें।</string>
+    <string name="has_no_files_to_send">%1$s में भेजने के लिए कोई फ़ाइल नहीं है।</string>
+    <string name="hide_file_names">फ़ाइल नाम छिपाएँ</string>
+    <string name="hide_file_names_by_default">डिफ़ॉल्ट रूप से फ़ाइल नाम छिपाएँ</string>
+    <string name="hide_password">पासवर्ड छिपाएँ</string>
+    <string name="hides_the_app_in_the_recent">हाल के ऐप वाली स्क्रीन में ऐप को छिपाता है और स्क्रीनशॉट रोकता है।</string>
+    <string name="history_is_off_turn_it_on">इतिहास बंद है। इसे सेटिंग्स में चालू करें।</string>
+    <string name="if_a_file_with_the_same">अगर उसी नाम की फ़ाइल मौजूद हो</string>
+    <string name="if_the_same_files_are_sent">अगर वही फ़ाइलें फिर से भेजी जाएँ, तो वे वहीं से जारी होती हैं जहाँ रुकी थीं। जो आ चुका है, वह 24 घंटे रखा जाता है।</string>
+    <string name="import_a_file">फ़ाइल इम्पोर्ट करें</string>
+    <string name="import_takes_a_public_key_file">इम्पोर्ट में पब्लिक कुंजी की फ़ाइल (.sfepub) या आपकी अपनी कुंजी का बैकअप (.sfekey) चलता है।</string>
+    <string name="importing">इम्पोर्ट हो रहा है…</string>
+    <string name="it_matches_the_key_you_are">यह उस कुंजी से मेल खाता है जिसे आप जोड़ रहे हैं। आप इसे जोड़ सकते हैं।</string>
+    <string name="it_matches_the_key_you_saved">यह उस कुंजी से मेल खाता है जो आपने %1$s के लिए सेव की थी।</string>
+    <string name="it_s_your_own_key">यह आपकी अपनी कुंजी “%1$s” है।</string>
+    <string name="it_stepped_away_for_example_to">वह कुछ देर के लिए हटा है, जैसे कोई फ़ाइल चुनने के लिए। उसके लौटने तक रूम कुछ मिनट खुला रहता है।</string>
+    <string name="join">जुड़ें</string>
+    <string name="join_a_room">रूम में जुड़ें</string>
+    <string name="join_my_secure_file_encryptor_room">मेरे Secure File Encryptor रूम में कोड %1$s से जुड़ें, ऐप में या %2$s#room=%3$s पर</string>
+    <string name="keep_activity_history">गतिविधि इतिहास रखें</string>
+    <string name="keep_both">दोनों रखें</string>
+    <string name="keep_the_app_open_until_it">काम पूरा होने तक ऐप खुला रखें।</string>
+    <string name="keep_the_app_open_while_files">जब तक फ़ाइलें रास्ते में हैं, ऐप खुला रखें। दोनों डिवाइस का रूम में रहना ज़रूरी है।</string>
+    <string name="key_passphrase">कुंजी का पासफ़्रेज़</string>
+    <string name="keys">कुंजियाँ</string>
+    <string name="language">भाषा</string>
+    <string name="language_note">आप जो भाषा चुनेंगे, स्क्रीन उसी में फिर से खुलेगी।</string>
+    <string name="leave">छोड़ें</string>
+    <string name="leave_empty_to_use_the_app">ऐप का अपना रूम सर्वर इस्तेमाल करने के लिए खाली छोड़ें। सर्वर सिर्फ़ एन्क्रिप्ट किया गया डेटा आगे भेजता है।</string>
+    <string name="leave_the_room">रूम छोड़ें?</string>
+    <string name="light">लाइट</string>
+    <string name="lock">लॉक करें</string>
+    <string name="lock_files_and_folders_with_a">फ़ाइलों और फ़ोल्डरों को पासवर्ड से लॉक करें, या उन लोगों के लिए जिन्हें आप चुनें। सिर्फ़ वही उन्हें खोल सकते हैं।</string>
+    <string name="lock_with">किससे लॉक करें</string>
+    <string name="manage">संभालें</string>
+    <string name="manage_keys">कुंजियाँ संभालें</string>
+    <string name="my_files">मेरी फ़ाइलें</string>
+    <string name="name_for_the_packed_file">पैक की गई फ़ाइल का नाम</string>
+    <string name="name_like_sam_s_phone">नाम, जैसे “सैम का फ़ोन”</string>
+    <string name="name_optional">नाम (वैकल्पिक)</string>
+    <string name="names_and_more">%1$s और %2$s अन्य</string>
+    <string name="new_encrypted_files_get_random_names">नई एन्क्रिप्ट की गई फ़ाइलों को बेतरतीब नाम मिलते हैं।</string>
+    <string name="no_app_on_this_phone_can">इस फ़ोन पर कोई ऐप यह फ़ाइल नहीं खोल सकता।</string>
+    <string name="no_camera_could_be_opened_type">कोई कैमरा नहीं खुल सका। इसके बजाय टाइप करें।</string>
+    <string name="no_key_yet_a_key_lets">अभी कोई कुंजी नहीं। कुंजी से लोग ऐसी फ़ाइलें एन्क्रिप्ट कर सकते हैं जिन्हें सिर्फ़ आप खोल सकें।</string>
+    <string name="no_key_you_saved_has_the">आपकी सेव की गई किसी कुंजी का फ़िंगरप्रिंट %1$s नहीं है। जब तक फ़िंगरप्रिंट मेल न खाए, किसी कुंजी पर भरोसा न करें।</string>
+    <string name="no_keys_yet_create_your_own">अभी कोई कुंजी नहीं है। कुंजियाँ पेज पर अपनी कुंजी बनाएँ, या किसी की पब्लिक कुंजी जोड़ें।</string>
+    <string name="no_one_yet_add_the_public">अभी कोई नहीं। जिन लोगों को आप फ़ाइलें भेजते हैं, उनकी पब्लिक कुंजियाँ जोड़ें।</string>
+    <string name="no_save_folder">सहेजने का कोई फ़ोल्डर नहीं</string>
+    <string name="not_chosen_yet">अभी चुना नहीं गया</string>
+    <string name="not_set_up">सेट अप नहीं है</string>
+    <string name="nothing_was_decrypted">कुछ भी डिक्रिप्ट नहीं हुआ। नीचे की सूची देखें।</string>
+    <string name="nothing_was_encrypted">कुछ भी एन्क्रिप्ट नहीं हुआ। नीचे की सूची देखें।</string>
+    <string name="nothing_yet">अभी कुछ नहीं</string>
+    <string name="of">%1$s · %3$s में से %2$s</string>
+    <string name="older_format_v1">पुराना फ़ॉर्मैट (v1)</string>
+    <string name="on_their_phone_or_the_website">वे अपने फ़ोन या वेबसाइट पर कुंजियाँ खोलकर फ़िंगरप्रिंट स्कैन करें चुनें। यह इसे उस कुंजी से मिलाता है जो उन्होंने आपके लिए सहेजी है।</string>
+    <string name="once_a_day_the_app_asks">दिन में एक बार ऐप GitHub से सबसे नए संस्करण का नंबर पूछता है। आपके या आपकी फ़ाइलों के बारे में कुछ नहीं भेजा जाता। डिफ़ॉल्ट रूप से बंद।</string>
+    <string name="open_file">फ़ाइल खोलें</string>
+    <string name="open_name">%1$s खोलें</string>
+    <string name="open_release_page">रिलीज़ पेज खोलें</string>
+    <string name="open_sfep_files_made_by_this">इस ऐप, डेस्कटॉप ऐप या वेबसाइट से बनी .sfep फ़ाइलें उनके पासवर्ड या अपनी कुंजी से खोलें।</string>
+    <string name="opening_a_room">रूम खुल रहा है…</string>
+    <string name="optional_create_your_own_key_on">वैकल्पिक। फ़ाइलों पर हस्ताक्षर करने के लिए कुंजियाँ पेज पर अपनी कुंजी बनाएँ, ताकि लोग देख सकें कि वे आपसे आई हैं।</string>
+    <string name="optional_signing_shows_who_the_files">वैकल्पिक। हस्ताक्षर से पता चलता है कि फ़ाइलें किससे आईं, और किसी ने उन्हें बदला नहीं।</string>
+    <string name="optional_the_passphrase_always_works_too">वैकल्पिक। पासफ़्रेज़ भी हमेशा काम करता है।</string>
+    <string name="options">विकल्प</string>
+    <string name="pack_into_one_file">एक फ़ाइल में पैक करें</string>
+    <string name="packed_into">%1$s में पैक किया गया</string>
+    <string name="passphrase">पासफ़्रेज़</string>
+    <string name="passphrase_of">“%1$s” का पासफ़्रेज़</string>
+    <string name="password">पासवर्ड</string>
+    <string name="paste_their_public_key">उनकी पब्लिक कुंजी चिपकाएँ</string>
+    <string name="people">लोग</string>
+    <string name="phone_language">फ़ोन की भाषा</string>
+    <string name="phone_storage">फ़ोन स्टोरेज</string>
+    <string name="pick_files_or_a_folder_to">भेजने के लिए फ़ाइलें या एक फ़ोल्डर चुनें। वे नाम और आकार देखते हैं और तय करते हैं कि स्वीकार करें या नहीं।</string>
+    <string name="pick_one_or_more_sfep_files">एक या ज़्यादा .sfep फ़ाइलें चुनें। उनके अंदर के फ़ोल्डर, फ़ोल्डर बनकर ही वापस आते हैं।</string>
+    <string name="point_the_camera_at_the_qr">कैमरा QR कोड की ओर करें।</string>
+    <string name="preparing">तैयारी हो रही है…</string>
+    <string name="privacy">निजता</string>
+    <string name="privacy_policy">निजता नीति</string>
+    <string name="public_key">पब्लिक कुंजी</string>
+    <string name="public_key_2">%1$s की पब्लिक कुंजी</string>
+    <string name="public_key_for">पब्लिक कुंजी · %1$s के लिए</string>
+    <string name="put_everything_into_a_single_encrypted">सब कुछ एक ही एन्क्रिप्ट की गई फ़ाइल में रखें। भेजना आसान रहता है।</string>
+    <string name="qr">QR</string>
+    <string name="qr_not_a_fingerprint">वह QR कोड कुंजी का फ़िंगरप्रिंट नहीं है। दूसरे डिवाइस पर कुंजियाँ खोलें और कुंजी का QR कोड दिखाएँ।</string>
+    <string name="qr_not_a_room_code">वह QR कोड रूम कोड नहीं है। दूसरे डिवाइस पर दिखाया गया कोड स्कैन करें।</string>
+    <string name="reaching_the_room_server">रूम सर्वर तक पहुँच रहे हैं…</string>
+    <string name="received">मिल गईं</string>
+    <string name="receiving">मिल रही हैं</string>
+    <string name="reconnecting">फिर से जुड़ रहे हैं…</string>
+    <string name="remove">%1$s हटाएँ</string>
+    <string name="remove_2">“%1$s” हटाएँ</string>
+    <string name="remove_3">“%1$s” को हटाएँ?</string>
+    <string name="remove_4">हटाएँ</string>
+    <string name="removed">हटा दिया गया।</string>
+    <string name="removing">हटा रहे हैं…</string>
+    <string name="replace_it">उसे बदल दें</string>
+    <string name="restored_as">%1$s के रूप में वापस लाया गया</string>
+    <string name="restored_the_folder">फ़ोल्डर %1$s वापस लाया गया</string>
+    <string name="room_code">रूम कोड</string>
+    <string name="room_code_as_a_qr_code">रूम कोड %1$s QR कोड के रूप में</string>
+    <string name="room_code_like_7_guitar_orbit">रूम कोड, जैसे 7-guitar-orbit</string>
+    <string name="room_server">रूम सर्वर</string>
+    <string name="rooms">रूम</string>
+    <string name="save_the_signer_s_key">हस्ताक्षर करने वाले की कुंजी सहेजें</string>
+    <string name="save_this_password_somewhere_safe_like">एन्क्रिप्ट करने से पहले इस पासवर्ड को किसी सुरक्षित जगह, जैसे पासवर्ड मैनेजर में, सहेज लें।</string>
+    <string name="save_to">यहाँ सहेजें</string>
+    <string name="saved_a_backup_of_it_still">“%1$s” का बैकअप सहेजा गया। इसे खोलने के लिए अब भी इसका पासफ़्रेज़ चाहिए।</string>
+    <string name="saved_as">%1$s के रूप में सेव हुआ</string>
+    <string name="saving">सहेजना</string>
+    <string name="saving_2">सहेज रहे हैं…</string>
+    <string name="scan_a_key_fingerprint">कुंजी का फ़िंगरप्रिंट स्कैन करें</string>
+    <string name="scan_a_room_code">रूम कोड स्कैन करें</string>
+    <string name="scan_code">कोड स्कैन करें</string>
+    <string name="scan_fingerprint">फ़िंगरप्रिंट स्कैन करें</string>
+    <string name="sd_card">SD कार्ड</string>
+    <string name="security_change_it_in_settings">सुरक्षा: %1$s। इसे सेटिंग्स में बदलें।</string>
+    <string name="security_level_for_new_files">नई फ़ाइलों के लिए सुरक्षा स्तर</string>
+    <string name="selected">%1$s चुने गए</string>
+    <string name="send">भेजें</string>
+    <string name="send_files">फ़ाइलें भेजें</string>
+    <string name="send_files_to_another_phone_or">एक छोटे कोड से दूसरे फ़ोन या कंप्यूटर पर फ़ाइलें भेजें। फ़ाइलें इसी डिवाइस पर एन्क्रिप्ट होती हैं और सिर्फ़ दूसरा डिवाइस उन्हें खोल सकता है।</string>
+    <string name="sending">भेजी जा रही हैं</string>
+    <string name="sent">भेज दी गईं</string>
+    <string name="settings">सेटिंग्स</string>
+    <string name="share">साझा करें</string>
+    <string name="share_and_copy_give_your_public">साझा करें और कॉपी करें आपकी पब्लिक कुंजी देते हैं, जिसे भेजना सुरक्षित है। बैकअप लें आपकी निजी कुंजी सहेजता है, जो अपने पासफ़्रेज़ से लॉक रहती है। बैकअप रखें: उसके बिना फ़ोन खोने का मतलब फ़ाइलें खोना है।</string>
+    <string name="share_the_room_code">रूम कोड साझा करें</string>
+    <string name="share_your_public_key">अपनी पब्लिक कुंजी साझा करें</string>
+    <string name="show_password">पासवर्ड दिखाएँ</string>
+    <string name="sign_as">किस नाम से हस्ताक्षर करें</string>
+    <string name="signed">· हस्ताक्षरित</string>
+    <string name="signed_by">%1$s द्वारा हस्ताक्षरित</string>
+    <string name="signed_by_a_key_you_haven">ऐसी कुंजी के हस्ताक्षर जो आपने सेव नहीं की (%1$s)</string>
+    <string name="signed_by_you">आपके हस्ताक्षर (%1$s)</string>
+    <string name="some_files_here_were_encrypted_for">यहाँ की कुछ फ़ाइलें पब्लिक कुंजी के लिए एन्क्रिप्ट की गई थीं। उन्हें खोलने के लिए कुंजियाँ पेज पर अपनी कुंजी का बैकअप (.sfekey) इम्पोर्ट करें।</string>
+    <string name="something_went_wrong">कुछ गड़बड़ हो गई।</string>
+    <string name="source_code">सोर्स कोड</string>
+    <string name="start_a_room">रूम शुरू करें</string>
+    <string name="stay">रुकें</string>
+    <string name="stop">रोकें</string>
+    <string name="stopped">रुका</string>
+    <string name="strength">मज़बूती: %1$s</string>
+    <string name="suggest_a_strong_password">मज़बूत पासवर्ड सुझाएँ</string>
+    <string name="system">सिस्टम</string>
+    <string name="tap_a_restored_file_to_open">वापस लाई गई फ़ाइल खोलने के लिए उस पर टैप करें।</string>
+    <string name="tell_me_about_new_versions">नए संस्करणों के बारे में बताएँ</string>
+    <string name="the_address_of_a_room_server">रूम सर्वर का पता। रूम को काम करने के लिए इसकी ज़रूरत होती है।</string>
+    <string name="the_app_lost_access_to_this">ऐप की इस फ़ाइल या फ़ोल्डर तक पहुँच नहीं रही। इसे फिर से जोड़ें।</string>
+    <string name="the_app_needs_the_camera_to">स्कैन करने के लिए ऐप को कैमरा चाहिए। फ़ोन की सेटिंग्स में इस ऐप के लिए इसकी अनुमति दें, या इसके बजाय टाइप करें।</string>
+    <string name="the_fingerprint_check_didn_t_finish">फ़िंगरप्रिंट जाँच पूरी नहीं हुई। फिर से कोशिश करें।</string>
+    <string name="the_passphrase_protects_the_key_on">पासफ़्रेज़ इस फ़ोन पर और बैकअप में कुंजी को सुरक्षित रखता है। इसे वापस नहीं पाया जा सकता।</string>
+    <string name="the_phone_keeps_a_copy_of">फ़ोन कुंजी की एक कॉपी रखता है जिसे सिर्फ़ आपका फ़िंगरप्रिंट या चेहरा खोल सकता है। यह कभी इस फ़ोन से बाहर नहीं जाती।</string>
+    <string name="the_phone_ran_out_of_memory">इस फ़ाइल के लिए फ़ोन की मेमोरी कम पड़ गई।</string>
+    <string name="the_save_folder">सहेजने का फ़ोल्डर</string>
+    <string name="the_sender_stopped">भेजने वाले ने रोक दिया</string>
+    <string name="there_is_no_way_to_recover">भूला हुआ पासवर्ड वापस पाने का कोई तरीका नहीं है।</string>
+    <string name="they_declined">उन्होंने मना कर दिया</string>
+    <string name="they_go_to">वे %1$s में जाएँगी।</string>
+    <string name="they_re_on_the_android_app">वे Android ऐप पर हैं।</string>
+    <string name="they_re_on_the_website">वे वेबसाइट पर हैं।</string>
+    <string name="they_stopped_it">उन्होंने रोक दिया</string>
+    <string name="they_want_to_send_you">वे आपको भेजना चाहते हैं</string>
+    <string name="this_copy_of_the_app_has">ऐप की इस कॉपी में कोई रूम सर्वर नहीं है। सेटिंग्स में, रूम के नीचे एक जोड़ें।</string>
+    <string name="this_file_can_t_be_read">यह फ़ाइल पढ़ी नहीं जा सकती।</string>
+    <string name="this_file_is_too_big_to">यह फ़ाइल कुंजी होने के लिए बहुत बड़ी है।</string>
+    <string name="this_folder_can_t_be_read">यह फ़ोल्डर पढ़ा नहीं जा सकता। इसे फिर से जोड़ें।</string>
+    <string name="this_is_not_a_public_key">यह पब्लिक कुंजी नहीं है।</string>
+    <string name="this_phone_gives_the_app_mib">यह फ़ोन ऐप को %1$s MiB मेमोरी देता है। ऊँचे स्तर को लगभग 280 MiB चाहिए, इसलिए यह यहाँ और फ़ाइल खोलने वाले दूसरे फ़ोनों पर विफल हो सकता है।</string>
+    <string name="this_phone_lost_its_connection_to">इस फ़ोन का रूम से कनेक्शन टूट गया। फिर से जुड़ रहे हैं, और अब तक भेजा गया कुछ भी नहीं खोया है।</string>
+    <string name="tick_yourself_too_if_you_want">अगर आप बाद में फ़ाइलें खोलना चाहते हैं, तो खुद को भी चुनें।</string>
+    <string name="to_check_a_key_ask_the">कुंजी जाँचने के लिए व्यक्ति से उसका QR कोड दिखाने को कहें (उनके फ़ोन या कंप्यूटर पर कुंजियाँ, फिर QR) और उसे स्कैन करें। इसे आपकी सहेजी कुंजियों और जोड़ी जा रही कुंजी से मिलाया जाता है।</string>
+    <string name="to_share_a_key_that_can">ऐसी कुंजी साझा करने के लिए जो हस्ताक्षर भी कर सके, पहले उसे एक बार इस्तेमाल करें: उससे कोई फ़ाइल खोलें या हस्ताक्षर करें। तब तक साझा करें पुरानी कुंजी देता है, जो सिर्फ़ एन्क्रिप्ट करती है।</string>
+    <string name="to_them">उन्हें: %1$s</string>
+    <string name="transfers">भेजना और पाना</string>
+    <string name="turn_on_fingerprint_unlock">फ़िंगरप्रिंट अनलॉक चालू करें</string>
+    <string name="turning_off">बंद कर रहे हैं…</string>
+    <string name="type_it_again">फिर से टाइप करें</string>
+    <string name="type_the_key_s_passphrase_once">कुंजी का पासफ़्रेज़ एक बार टाइप करें, फिर सेंसर छुएँ या फ़ोन की ओर देखें।</string>
+    <string name="type_the_passphrase_of_the_key">जिस कुंजी से आप हस्ताक्षर करते हैं, उसका पासफ़्रेज़ टाइप करें।</string>
+    <string name="type_the_password_used_to_encrypt">एन्क्रिप्ट करते समय इस्तेमाल किया गया पासवर्ड टाइप करें।</string>
+    <string name="type_your_key_s_passphrase">अपनी कुंजी का पासफ़्रेज़ टाइप करें।</string>
+    <string name="unfinished_from_earlier">पहले का अधूरा</string>
+    <string name="unknown_size">आकार पता नहीं</string>
+    <string name="unlock_with_fingerprint_or_face">फ़िंगरप्रिंट या चेहरे से अनलॉक करें</string>
+    <string name="unlock_your_key">अपनी कुंजी अनलॉक करें</string>
+    <string name="unlock_your_key_with_your_fingerprint">अपनी कुंजी फ़िंगरप्रिंट से अनलॉक करें, या उसका पासफ़्रेज़ टाइप करें।</string>
+    <string name="unlocked_with_your_fingerprint">आपके फ़िंगरप्रिंट से अनलॉक हुई</string>
+    <string name="unlocking_the_key_you_sign_with">हस्ताक्षर वाली कुंजी अनलॉक कर रहे हैं…</string>
+    <string name="unlocking_your_key_for">%1$s के लिए आपकी कुंजी अनलॉक कर रहे हैं…</string>
+    <string name="updated_with_the_key_they_sign">“%1$s” को उस कुंजी से अपडेट किया गया जिससे वे हस्ताक्षर करते हैं। नया फ़िंगरप्रिंट %2$s उनसे मिलाएँ।</string>
+    <string name="updated_with_the_key_they_sign_2">“%1$s” को उस कुंजी से अपडेट किया गया जिससे वे हस्ताक्षर करते हैं। इसका फ़िंगरप्रिंट अब %2$s है। इसे एक बार फिर उनसे मिलाएँ।</string>
+    <string name="use_fingerprint_or_face">फ़िंगरप्रिंट या चेहरा इस्तेमाल करें</string>
+    <string name="use_passphrase">पासफ़्रेज़ इस्तेमाल करें</string>
+    <string name="version">संस्करण %1$s</string>
+    <string name="version_is_out">संस्करण %1$s आ गया है।</string>
+    <string name="version_is_out_see_settings">संस्करण %1$s आ गया है। सेटिंग्स देखें।</string>
+    <string name="waiting_for_the_other_device">दूसरे डिवाइस का इंतज़ार है…</string>
+    <string name="waiting_for_them_to_accept">उनके स्वीकार करने का इंतज़ार</string>
+    <string name="waiting_for_them_to_join">उनके जुड़ने का इंतज़ार…</string>
+    <string name="website">वेबसाइट</string>
+    <string name="what_arrived_is_kept_send_the">जो आया वह रखा गया है: आगे बढ़ने के लिए नए रूम में वही फ़ाइलें फिर भेजें।</string>
+    <string name="what_you_encrypted_and_decrypted_on">आपने इस फ़ोन पर क्या एन्क्रिप्ट और डिक्रिप्ट किया।</string>
+    <string name="whoever_opens_the_files_sees_they">फ़ाइलें खोलने वाला देखता है कि उन पर इस कुंजी से हस्ताक्षर हुए थे, और क्या हस्ताक्षर के बाद वे बदलीं। आपका नाम उन्हें तभी दिखता है जब उन्होंने आपकी पब्लिक कुंजी सहेजी हो।</string>
+    <string name="you">%1$s (आप)</string>
+    <string name="you_don_t_have_a_key">इस फ़ोन पर अभी आपकी कोई कुंजी नहीं है। नीचे एक बनाएँ, या बैकअप इम्पोर्ट करें।</string>
+    <string name="you_get_a_code_to_give">आपको दूसरे व्यक्ति को देने के लिए एक कोड मिलता है। सिर्फ़ एक डिवाइस जुड़ सकता है।</string>
+    <string name="you_have_and">आपके पास %1$s और %2$s हैं।</string>
+    <string name="you_have_the_newest_version">आपके पास सबसे नया संस्करण है।</string>
+    <string name="you_won_t_be_able_to">जब तक आप उनकी कुंजी फिर से नहीं जोड़ते, आप उनके लिए फ़ाइलें एन्क्रिप्ट नहीं कर पाएँगे।</string>
+    <string name="your_key">आपकी कुंजी</string>
+    <string name="your_keys">आपकी कुंजियाँ</string>
+    <string name="your_room_code">आपका रूम कोड</string>
+    <plurals name="contacts">
+        <item quantity="one">%1$d संपर्क</item>
+        <item quantity="other">%1$d संपर्क</item>
+    </plurals>
+    <plurals name="files">
+        <item quantity="one">%1$d फ़ाइल</item>
+        <item quantity="other">%1$d फ़ाइलें</item>
+    </plurals>
+    <plurals name="files_in_all">
+        <item quantity="one">%1$d फ़ाइल, कुल %2$s</item>
+        <item quantity="other">%1$d फ़ाइलें, कुल %2$s</item>
+    </plurals>
+    <plurals name="files_in_folders">
+        <item quantity="one">%2$s में %1$d फ़ाइल, कुल %3$s</item>
+        <item quantity="other">%2$s में %1$d फ़ाइलें, कुल %3$s</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d आइटम</item>
+        <item quantity="other">%1$d आइटम</item>
+    </plurals>
+    <plurals name="keys">
+        <item quantity="one">%1$d कुंजी</item>
+        <item quantity="other">%1$d कुंजियाँ</item>
+    </plurals>
+    <plurals name="n_of_files_arrived">
+        <item quantity="one">%1$d में से %2$s फ़ाइल आई (%4$s में से %3$s)।</item>
+        <item quantity="other">%1$d में से %2$s फ़ाइलें आईं (%4$s में से %3$s)।</item>
+    </plurals>
+    <plurals name="people">
+        <item quantity="one">%1$d व्यक्ति</item>
+        <item quantity="other">%1$d लोगों</item>
+    </plurals>
+    <plurals name="send_n_files">
+        <item quantity="one">%1$d फ़ाइल भेजें</item>
+        <item quantity="other">%1$d फ़ाइलें भेजें</item>
+    </plurals>
+    <!-- English messages from the core module, in the same order in every language. -->
+    <string-array name="core_messages">
+        <item>इस फ़ाइल के लिए पासवर्ड गलत है।</item>
+        <item>रद्द किया गया।</item>
+        <item>यह फ़ाइल ऐसी कुंजी सेटिंग से बनी थी जिसे लगभग %1$s MiB मेमोरी चाहिए, जो यह फ़ोन ऐप को इस्तेमाल करने देता है उससे ज़्यादा है। इसके बजाय इसे कंप्यूटर पर खोलें।</item>
+        <item>यह फ़ाइल आपकी कुंजी के लिए एन्क्रिप्ट नहीं की गई थी।</item>
+        <item>फ़ाइल एन्क्रिप्ट की गई फ़ाइल होने के लिए बहुत छोटी है।</item>
+        <item>फ़ाइल का हेडर खराब है (गलत इटरेशन संख्या)।</item>
+        <item>फ़ाइल अधूरी है (शायद बीच में कट गई)।</item>
+        <item>फ़ाइल खराब है (गलत सेगमेंट लंबाई)।</item>
+        <item>फ़ाइल खराब है या एन्क्रिप्ट होने के बाद बदली गई।</item>
+        <item>फ़ाइल अधूरी या खराब है।</item>
+        <item>फ़ाइल इस फ़ॉर्मैट के लिए बहुत बड़ी है।</item>
+        <item>एन्क्रिप्ट किए गए हिस्से के खत्म होने के बाद अनपेक्षित डेटा है।</item>
+        <item>फ़ाइल खराब है (मेटाडेटा के बाद कोई सामग्री नहीं)।</item>
+        <item>फ़ाइल खराब है (हस्ताक्षर से पहले कोई सामग्री नहीं)।</item>
+        <item>यह Secure File Encryptor से एन्क्रिप्ट की गई फ़ाइल नहीं है।</item>
+        <item>यह फ़ाइल फ़ॉर्मैट संस्करण %1$s में है, जिसे ऐप का यह संस्करण नहीं खोल सकता।</item>
+        <item>फ़ाइल अज्ञात की-डेरिवेशन तरीका इस्तेमाल करती है।</item>
+        <item>फ़ाइल की की-डेरिवेशन सेटिंग्स सीमा से बाहर हैं।</item>
+        <item>फ़ाइल का हेडर खराब है (गलत चंक साइज़)।</item>
+        <item>यह फ़ाइल ऐसी पब्लिक-कुंजी एन्क्रिप्शन इस्तेमाल करती है जिसे यह ऐप नहीं जानता।</item>
+        <item>फ़ाइल का हेडर खराब है (प्राप्तकर्ताओं की गलत संख्या)।</item>
+        <item>कम से कम एक व्यक्ति चुनें जिसके लिए एन्क्रिप्ट करना है।</item>
+        <item>एक फ़ाइल ज़्यादा से ज़्यादा %1$s लोगों के लिए एन्क्रिप्ट की जा सकती है।</item>
+        <item>यह फ़ाइल आपकी किसी भी कुंजी के लिए एन्क्रिप्ट नहीं की गई थी।</item>
+        <item>फ़ाइल का हस्ताक्षर खराब है।</item>
+        <item>इस फ़ाइल पर ऐसी कुंजी से हस्ताक्षर है जिसे यह ऐप नहीं जानता।</item>
+        <item>फ़ाइल का हस्ताक्षर मेल नहीं खाता: हस्ताक्षर के बाद इसे बदला गया।</item>
+        <item>फ़ाइल का मेटाडेटा खराब है।</item>
+        <item>यह फ़ाइल पासवर्ड से लॉक की गई थी, कुंजी से नहीं। इसे खोलने के लिए इसका पासवर्ड डालें।</item>
+        <item>यह फ़ाइल किसी पब्लिक कुंजी के लिए एन्क्रिप्ट की गई थी, इसलिए यह पासवर्ड से नहीं, मेल खाती प्राइवेट कुंजी से खुलती है।</item>
+        <item>यह फ़ाइल किसी पब्लिक कुंजी के लिए एन्क्रिप्ट की गई थी। पहले अपनी कुंजी बनाएँ या इम्पोर्ट करें।</item>
+        <item>इस फ़ाइल के अंदर का फ़ोल्डर खराब है।</item>
+        <item>इस फ़ाइल के अंदर का फ़ोल्डर सुरक्षित रूप से नहीं खोला जा सका।</item>
+        <item>एन्क्रिप्ट होते समय %1$s का आकार बदल गया।</item>
+        <item>PBKDF2-HMAC-SHA256, %1$s इटरेशन</item>
+        <item>फ़ाइल का हेडर खराब है (गलत कुंजी कैप्सूल)।</item>
+        <item>मानक</item>
+        <item>ऊँची</item>
+        <item>Argon2id, 64 MiB, 3 पास, 4 लेन। जल्दी खुलती है।</item>
+        <item>Argon2id, 256 MiB, 4 पास, 4 लेन। खुलने में धीमी, अंदाज़ा लगाना कठिन।</item>
+        <item>अज्ञात (%1$s)</item>
+        <item>Argon2id, %1$s MiB, %2$s पास, %3$s लेन</item>
+        <item>scrypt, N=2^%1$s, r=%2$s, p=%3$s (%4$s MiB)</item>
+        <item>बिना नाम की कुंजी</item>
+        <item>आपके पास कुंजी “%1$s” पहले से है।</item>
+        <item>वह कुंजी नहीं मिली।</item>
+        <item>यह आपकी अपनी कुंजियों में से एक है। यह पहले से आपकी कुंजियाँ में है।</item>
+        <item>यह कुंजी पहले से “%1$s” नाम से सहेजी गई है।</item>
+        <item>वह संपर्क नहीं मिला।</item>
+        <item>यह फ़ाइल कुंजी नहीं है।</item>
+        <item>कुंजी सहेजी नहीं जा सकी।</item>
+        <item>इस पब्लिक कुंजी की लंबाई गलत है।</item>
+        <item>यह पब्लिक कुंजी मान्य नहीं है।</item>
+        <item>इस हस्ताक्षर कुंजी की लंबाई गलत है।</item>
+        <item>यह हस्ताक्षर कुंजी खराब है।</item>
+        <item>प्राइवेट कुंजी का सीड 32 बाइट का होना चाहिए।</item>
+        <item>यह पब्लिक कुंजी खराब है (शायद पूरी कॉपी नहीं हुई)।</item>
+        <item>यह प्राइवेट कुंजी फ़ाइल खराब है।</item>
+        <item>यह कुंजी ऐसा एन्क्रिप्शन इस्तेमाल करती है जिसे ऐप का यह संस्करण नहीं जानता।</item>
+        <item>यह Secure File Encryptor की पब्लिक कुंजी नहीं है।</item>
+        <item>इस टेक्स्ट में एक से ज़्यादा पब्लिक कुंजियाँ हैं। उन्हें एक-एक करके जोड़ें।</item>
+        <item>इस टेक्स्ट में कोई पब्लिक कुंजी नहीं मिली।</item>
+        <item>यह Secure File Encryptor की प्राइवेट कुंजी फ़ाइल नहीं है।</item>
+        <item>यह प्राइवेट कुंजी ऐप के नए संस्करण से बनी थी।</item>
+        <item>कुंजी “%1$s” का पासफ़्रेज़ गलत है।</item>
+        <item>वह कुंजी आईडी मान्य नहीं है।</item>
+        <item>पासकी या सुरक्षा कुंजी ने गलत लंबाई का जवाब दिया।</item>
+        <item>यह पासकी या सुरक्षा कुंजी इस कुंजी को अनलॉक नहीं करती।</item>
+        <item>यह अनलॉक किसी दूसरी कुंजी का है।</item>
+        <item>सहेजा गया पासकी या सुरक्षा कुंजी अनलॉक खराब है। इसे बंद करके फिर चालू करें।</item>
+        <item>यह अनलॉक ऐप के नए संस्करण से सेट किया गया था।</item>
+        <item>बहुत कमज़ोर</item>
+        <item>कमज़ोर</item>
+        <item>ठीक-ठाक</item>
+        <item>मज़बूत</item>
+        <item>बहुत मज़बूत</item>
+        <item>पासवर्ड डालें।</item>
+        <item>यह उन पहले पासवर्डों में से है जिन्हें कोई भी आज़माएगा।</item>
+        <item>कम से कम %1$s अक्षर इस्तेमाल करें।</item>
+        <item>इसे लंबा करें। कुछ असंबंधित शब्द अच्छा काम करते हैं।</item>
+        <item>अच्छी शुरुआत। एक और शब्द या कुछ और अक्षर जोड़ें।</item>
+        <item>मज़बूत पासवर्ड।</item>
+        <item>बेहतरीन पासवर्ड।</item>
+        <item>पासवर्ड में कम से कम %1$s अक्षर होने चाहिए।</item>
+        <item>इस पासवर्ड का अनुमान लगाना बहुत आसान है।</item>
+        <item>पासवर्ड मेल नहीं खाते।</item>
+        <item>पासफ़्रेज़ में कम से कम %1$s अक्षर होने चाहिए।</item>
+        <item>इस पासफ़्रेज़ का अंदाज़ा लगाना बहुत आसान है।</item>
+        <item>पासफ़्रेज़ मेल नहीं खाते।</item>
+        <item>%1$s के लिए कोई खाली नाम नहीं मिला</item>
+        <item>जुड़े नहीं हैं</item>
+        <item>एक बार में 1 से %1$s फ़ाइलें भेजें।</item>
+        <item>फ़ोल्डर लेने के लिए दूसरे डिवाइस को अपडेट चाहिए। फ़ाइलें अलग से भेजें।</item>
+        <item>पहले से भेजा जा रहा है</item>
+        <item>भेजते समय %1$s बदल गई।</item>
+        <item>फ़ाइल सहेजी नहीं जा सकी।</item>
+        <item>उस कोड का कोई रूम नहीं है। संख्या जाँचें, या नया कोड माँगें।</item>
+        <item>उस रूम में कोई पहले ही जुड़ चुका है। भेजने वाले से नया कोड माँगें।</item>
+        <item>कोड मेल नहीं खाया, इसलिए रूम बंद हो गया। अगर आपने टाइप किया था, तो दूसरे व्यक्ति से जाँचें। दोनों ही सूरत में नया रूम चाहिए।</item>
+        <item>दूसरे डिवाइस ने रूम छोड़ दिया।</item>
+        <item>रूम बहुत देर तक खुला रहा, इसलिए बंद हो गया।</item>
+        <item>रूम बंद हो गया: एक संदेश बहुत बड़ा था।</item>
+        <item>अभी रूम नहीं खुल सका। फिर कोशिश करें।</item>
+        <item>रूम सर्वर तक नहीं पहुँच सके। अपना इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।</item>
+        <item>दूसरे डिवाइस ने जवाब देना बंद कर दिया।</item>
+        <item>दूसरे डिवाइस ने कुछ ऐसा भेजा जिसे यह संस्करण नहीं समझता।</item>
+        <item>रूम सर्वर ने अनुरोध ठुकरा दिया।</item>
+        <item>इस नेटवर्क से बहुत ज़्यादा कोशिशें हुईं। बाद में फिर से कोशिश करें।</item>
+        <item>दूसरा डिवाइस समय पर वापस नहीं आया, इसलिए रूम बंद हो गया।</item>
+        <item>इस डिवाइस का रूम से कनेक्शन टूट गया और यह समय पर वापस नहीं जुड़ सका, इसलिए रूम बंद हो गया।</item>
+        <item>रूम कोड एक संख्या और दो शब्दों का होता है, जैसे 7-guitar-orbit।</item>
+        <item>\"%1$s\" कोड के शब्दों में से नहीं है। स्पेलिंग जाँचें।</item>
+        <item>सहेजने के लिए कोई ट्रांसफ़र नहीं</item>
+        <item>आगे बढ़ने के लिए कुछ नहीं रखा गया</item>
+        <item>अधूरी फ़ाइल उम्मीद से छोटी है</item>
+        <item>यह फ़ाइल पिछली बार पूरी आ गई थी।</item>
+        <item>इस कुंजी के लिए फ़िंगरप्रिंट अनलॉक सहेजा नहीं जा सका।</item>
+        <item>इस कुंजी के लिए फ़िंगरप्रिंट अनलॉक बंद है। इसका पासफ़्रेज़ टाइप करें।</item>
+        <item>इस कुंजी का फ़िंगरप्रिंट अनलॉक खराब हो गया था और बंद कर दिया गया है। इसका पासफ़्रेज़ टाइप करें।</item>
+        <item>फ़िंगरप्रिंट अनलॉक इस कुंजी से मेल नहीं खाया और बंद कर दिया गया है। इसका पासफ़्रेज़ टाइप करें।</item>
+        <item>इस फ़ोन पर फ़िंगरप्रिंट या चेहरे बदल गए, इसलिए इस कुंजी का फ़िंगरप्रिंट अनलॉक बंद कर दिया गया।</item>
+        <item>इसका पासफ़्रेज़ टाइप करें। आप इसे कुंजियाँ पेज पर फिर से चालू कर सकते हैं।</item>
+        <item>फ़ाइल खोली नहीं जा सकी।</item>
+        <item>सहेजने के फ़ोल्डर में %1$s बनाई नहीं जा सकी।</item>
+        <item>फ़ोल्डर %1$s बनाया नहीं जा सका।</item>
+        <item>सहेजने के फ़ोल्डर में लिखा नहीं जा सका।</item>
+        <item>सहेजने के फ़ोल्डर में %1$s नहीं है।</item>
+        <item>सहेजने का फ़ोल्डर बदल गया।</item>
+        <item>अधूरी फ़ाइल खोली नहीं जा सकी।</item>
+        <item>%1$s का नाम %2$s नहीं रखा जा सका।</item>
+        <item>जिस डिवाइस ने यह रूम बनाया था, वह अब जवाब नहीं दे रहा। हो सकता है उसका पेज सो गया हो। उनसे नया कोड माँगें, और कहें कि आपके जुड़ने तक रूम स्क्रीन पर खुला रखें।</item>
+        <item>रूम बंद हो गया क्योंकि जब दूसरे डिवाइस ने जुड़ने की कोशिश की, तब यह ऐप सोया हुआ था। नया रूम शुरू करें, और उनके जुड़ने तक ऐप स्क्रीन पर खुला रखें।</item>
+    </string-array>
+</resources>

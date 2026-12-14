@@ -19,36 +19,53 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sfe import security_key
+from sfe import i18n, security_key
 from sfe.core import engine, jobs, keys, passwords, pq, sig
 from sfe.core.kdf import SecurityLevel, default_params
 from sfe.gui import security_key_ui
 from sfe.gui import widgets as w
 from sfe.gui import worker as bg
+from sfe.i18n import N_, tr, trn
 from sfe.storage.keyring import Keyring
 from sfe.storage.settings import LOCK_PASSWORD, LOCK_PUBLIC_KEY, SettingsStore
 
 _TEXT = {
     jobs.ENCRYPT: dict(
-        title="Encrypt",
-        subtitle="Lock files and folders with a password, or for someone's public key. "
-        "Only the password, or the matching private key, opens them.",
-        drop_title="Drop files or folders to encrypt",
-        drop_sub="Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included.",
+        title=N_("Encrypt"),
+        subtitle=N_(
+            "Lock files and folders with a password, or for someone's public key. "
+            "Only the password, or the matching private key, opens them."
+        ),
+        drop_title=N_("Drop files or folders to encrypt"),
+        drop_sub=N_("Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included."),
         drop_icon="lock",
-        verb="Encrypt",
-        doing="Encrypting",
-        done="encrypted",
+        verb=N_("Encrypt"),
+        verb_one=N_("Encrypt {n} item"),
+        verb_many=N_("Encrypt {n} items"),
+        doing_one=N_("Encrypting {n} item…"),
+        doing_many=N_("Encrypting {n} items…"),
+        failed_one=N_("Couldn't encrypt {n} item"),
+        failed_many=N_("Couldn't encrypt {n} items"),
+        mixed=N_("{ok} encrypted, {failed} failed"),
+        done_one=N_("{n} item encrypted"),
+        done_many=N_("{n} items encrypted"),
     ),
     jobs.DECRYPT: dict(
-        title="Decrypt",
-        subtitle="Open .sfep files with their password, or with your key if they were encrypted for you.",
-        drop_title="Drop .sfep files to decrypt",
-        drop_sub="Original names and folders are restored. Files made by version 1 open too.",
+        title=N_("Decrypt"),
+        subtitle=N_("Open .sfep files with their password, or with your key if they were encrypted for you."),
+        drop_title=N_("Drop .sfep files to decrypt"),
+        drop_sub=N_("Original names and folders are restored. Files made by version 1 open too."),
         drop_icon="unlock",
-        verb="Decrypt",
-        doing="Decrypting",
-        done="decrypted",
+        verb=N_("Decrypt"),
+        verb_one=N_("Decrypt {n} item"),
+        verb_many=N_("Decrypt {n} items"),
+        doing_one=N_("Decrypting {n} item…"),
+        doing_many=N_("Decrypting {n} items…"),
+        failed_one=N_("Couldn't decrypt {n} item"),
+        failed_many=N_("Couldn't decrypt {n} items"),
+        mixed=N_("{ok} decrypted, {failed} failed"),
+        done_one=N_("{n} item decrypted"),
+        done_many=N_("{n} items decrypted"),
     ),
 }
 
@@ -65,7 +82,7 @@ class CryptoPage(QWidget):
         self.settings = settings
         self.keyring = keyring or Keyring()
         self._recipient_boxes: list[tuple[QCheckBox, object]] = []
-        self.text = _TEXT[mode]
+        self.text = {k: v if k == "drop_icon" else tr(v) for k, v in _TEXT[mode].items()}
         self._rows: dict[Path, w.QueueRow] = {}
         self._worker: bg.BatchWorker | None = None
         self._output_override: Path | None = None
@@ -102,7 +119,7 @@ class CryptoPage(QWidget):
         self.queue_title = w.label("", "SectionTitle")
         queue_head.addWidget(self.queue_title)
         queue_head.addStretch(1)
-        self.clear_btn = QPushButton("Clear list")
+        self.clear_btn = QPushButton(tr("Clear list"))
         self.clear_btn.setObjectName("Ghost")
         self.clear_btn.setCursor(Qt.PointingHandCursor)
         self.clear_btn.clicked.connect(self.clear)
@@ -124,17 +141,19 @@ class CryptoPage(QWidget):
         self.lock_group: QButtonGroup | None = None
         if mode == jobs.ENCRYPT:
             lock_card = w.Card(spacing=10)
-            lock_card.body.addWidget(w.label("LOCK WITH", "SectionTitle"))
+            lock_card.body.addWidget(w.label(tr("LOCK WITH"), "SectionTitle"))
             seg = QHBoxLayout()
             seg.setSpacing(8)
             self.lock_group = QButtonGroup(self)
             for key, text, tip in (
-                (LOCK_PASSWORD, "Password", "Anyone with the password can open the files."),
+                (LOCK_PASSWORD, tr("Password"), tr("Anyone with the password can open the files.")),
                 (
                     LOCK_PUBLIC_KEY,
-                    "Public key",
-                    "Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). "
-                    "No password to share: only their private keys open the files.",
+                    tr("Public key"),
+                    tr(
+                        "Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). "
+                        "No password to share: only their private keys open the files."
+                    ),
                 ),
             ):
                 b = QPushButton(text)
@@ -154,24 +173,24 @@ class CryptoPage(QWidget):
         pw_card = w.Card()
         self.pw_card = pw_card
         pw_card.body.addWidget(w.label("PASSWORD", "SectionTitle"))
-        self.password = w.PasswordField("Password")
+        self.password = w.PasswordField(tr("Password"))
         self.password.textChanged.connect(self._validate)
         self.password.returnPressed.connect(self._submit)
         pw_card.body.addWidget(self.password)
         self.confirm = None
         self.meter = None
         if mode == jobs.ENCRYPT:
-            self.confirm = w.PasswordField("Repeat password")
+            self.confirm = w.PasswordField(tr("Repeat password"))
             self.confirm.textChanged.connect(self._validate)
             self.confirm.returnPressed.connect(self._submit)
             pw_card.body.addWidget(self.confirm)
             self.meter = w.StrengthMeter()
             pw_card.body.addWidget(self.meter)
-            gen = w.icon_button("Suggest a strong password", "sparkle", "Ghost", role="accent")
+            gen = w.icon_button(tr("Suggest a strong password"), "sparkle", "Ghost", role="accent")
             gen.clicked.connect(self._generate)
             pw_card.body.addWidget(gen, 0, Qt.AlignLeft)
             warn = w.label(
-                "There is no way to recover a forgotten password. Keep it somewhere safe.", "Small", wrap=True
+                tr("There is no way to recover a forgotten password. Keep it somewhere safe."), "Small", wrap=True
             )
             pw_card.body.addWidget(warn)
         side.addWidget(pw_card)
@@ -182,40 +201,44 @@ class CryptoPage(QWidget):
         self.key_passphrase: w.PasswordField | None = None
         self.use_security_key: QCheckBox | None = None
         if mode == jobs.ENCRYPT:
-            self.key_card.body.addWidget(w.label("ENCRYPT FOR", "SectionTitle"))
+            self.key_card.body.addWidget(w.label(tr("ENCRYPT FOR"), "SectionTitle"))
             self.recipient_box = QVBoxLayout()
             self.recipient_box.setSpacing(8)
             self.key_card.body.addLayout(self.recipient_box)
             self.key_card.body.addWidget(
                 w.label(
-                    "Only the people you tick can open the files, with their private keys. "
-                    "Tick your own key to open them yourself later.",
+                    tr(
+                        "Only the people you tick can open the files, with their private keys. "
+                        "Tick your own key to open them yourself later."
+                    ),
                     "Small",
                     wrap=True,
                 )
             )
         else:
-            self.key_card.body.addWidget(w.label("YOUR KEY", "SectionTitle"))
+            self.key_card.body.addWidget(w.label(tr("YOUR KEY"), "SectionTitle"))
             self.key_combo = QComboBox()
             self.key_combo.currentIndexChanged.connect(self._validate)
             self.key_card.body.addWidget(self.key_combo)
-            self.use_security_key = QCheckBox("Use my security key instead")
-            self.use_security_key.setToolTip("Touch your security key instead of typing the passphrase.")
+            self.use_security_key = QCheckBox(tr("Use my security key instead"))
+            self.use_security_key.setToolTip(tr("Touch your security key instead of typing the passphrase."))
             self.use_security_key.setCursor(Qt.PointingHandCursor)
             self.use_security_key.toggled.connect(self._validate)
             self.key_card.body.addWidget(self.use_security_key)
-            self.key_passphrase = w.PasswordField("Key passphrase")
+            self.key_passphrase = w.PasswordField(tr("Key passphrase"))
             self.key_passphrase.textChanged.connect(self._validate)
             self.key_passphrase.returnPressed.connect(self._submit)
             self.key_card.body.addWidget(self.key_passphrase)
             self.no_key_note = w.label(
-                "Some files here were encrypted for a public key, and you have no key yet. "
-                "Import your key backup on the Keys page.",
+                tr(
+                    "Some files here were encrypted for a public key, and you have no key yet. "
+                    "Import your key backup on the Keys page."
+                ),
                 "Small",
                 wrap=True,
             )
             self.key_card.body.addWidget(self.no_key_note)
-        manage = w.icon_button("Manage keys", "key", "Ghost", role="accent")
+        manage = w.icon_button(tr("Manage keys"), "key", "Ghost", role="accent")
         manage.clicked.connect(self.manage_keys)
         self.key_card.body.addWidget(manage, 0, Qt.AlignLeft)
         side.addWidget(self.key_card)
@@ -226,12 +249,12 @@ class CryptoPage(QWidget):
         self.sign_passphrase: w.PasswordField | None = None
         if mode == jobs.ENCRYPT:
             self.sign_card = w.Card(spacing=10)
-            self.sign_card.body.addWidget(w.label("SIGN AS", "SectionTitle"))
+            self.sign_card.body.addWidget(w.label(tr("SIGN AS"), "SectionTitle"))
             self.sign_combo = QComboBox()
-            self.sign_combo.setToolTip("Signing shows the people who open the files that they came from your key.")
+            self.sign_combo.setToolTip(tr("Signing shows the people who open the files that they came from your key."))
             self.sign_combo.activated.connect(self._sign_chosen)
             self.sign_card.body.addWidget(self.sign_combo)
-            self.sign_passphrase = w.PasswordField("Passphrase of the key to sign with")
+            self.sign_passphrase = w.PasswordField(tr("Passphrase of the key to sign with"))
             self.sign_passphrase.textChanged.connect(self._validate)
             self.sign_passphrase.returnPressed.connect(self._submit)
             self.sign_card.body.addWidget(self.sign_passphrase)
@@ -239,16 +262,16 @@ class CryptoPage(QWidget):
 
         opt_card = w.Card()
         opt_card.body.addWidget(w.label("OPTIONS", "SectionTitle"))
-        opt_card.body.addWidget(w.label("Save to"))
+        opt_card.body.addWidget(w.label(tr("Save to")))
         self.output_combo = QComboBox()
-        self.output_combo.addItem("Next to the original", None)
-        self.output_combo.addItem("Choose a folder…", "choose")
+        self.output_combo.addItem(tr("Next to the original"), None)
+        self.output_combo.addItem(tr("Choose a folder…"), "choose")
         self.output_combo.activated.connect(self._output_chosen)
         opt_card.body.addWidget(self.output_combo)
         self.hide_names = None
         if mode == jobs.ENCRYPT:
             self.hide_names = w.ToggleRow(
-                "Hide file names", "Saved files get random names. The real name is restored on decrypt."
+                tr("Hide file names"), tr("Saved files get random names. The real name is restored on decrypt.")
             )
             opt_card.body.addWidget(self.hide_names)
         side.addWidget(opt_card)
@@ -285,15 +308,15 @@ class CryptoPage(QWidget):
             if not mine and not contacts:
                 self.recipient_box.addWidget(
                     w.label(
-                        "No keys yet. Create your own key, or add someone's public key, on the Keys page.",
+                        tr("No keys yet. Create your own key, or add someone's public key, on the Keys page."),
                         "Muted",
                         wrap=True,
                     )
                 )
             for item in [*mine, *contacts]:
                 yours = item in mine
-                box = QCheckBox(f"{item.name}{'  (you)' if yours else ''}")
-                box.setToolTip(f"Fingerprint: {item.fingerprint}")
+                box = QCheckBox(f"{item.name}{tr('  (you)') if yours else ''}")
+                box.setToolTip(tr("Fingerprint: {fingerprint}", fingerprint=item.fingerprint))
                 box.setCursor(Qt.PointingHandCursor)
                 box.setChecked(item.id in before or (first_time and yours and len(mine) == 1))
                 box.toggled.connect(self._validate)
@@ -306,7 +329,9 @@ class CryptoPage(QWidget):
             for key in self.keyring.my_keys():
                 self.key_combo.addItem(key.name, key.id)
                 self.key_combo.setItemData(
-                    self.key_combo.count() - 1, f"Fingerprint: {key.fingerprint}", Qt.ToolTipRole
+                    self.key_combo.count() - 1,
+                    tr("Fingerprint: {fingerprint}", fingerprint=key.fingerprint),
+                    Qt.ToolTipRole,
                 )
             index = self.key_combo.findData(current)
             if index >= 0:
@@ -321,11 +346,15 @@ class CryptoPage(QWidget):
             return
         wanted = self.sign_combo.currentData() if self.sign_combo.count() else self.settings.settings.sign_with
         self.sign_combo.clear()
-        self.sign_combo.addItem("Don't sign", "")
+        self.sign_combo.addItem(tr("Don't sign"), "")
         mine = self.keyring.my_keys() if sig.available() else []
         for key in mine:
             self.sign_combo.addItem(key.name, key.id)
-            self.sign_combo.setItemData(self.sign_combo.count() - 1, f"Fingerprint: {key.fingerprint}", Qt.ToolTipRole)
+            self.sign_combo.setItemData(
+                self.sign_combo.count() - 1,
+                tr("Fingerprint: {fingerprint}", fingerprint=key.fingerprint),
+                Qt.ToolTipRole,
+            )
         index = self.sign_combo.findData(wanted or "")
         self.sign_combo.setCurrentIndex(max(index, 0))
         self.sign_card.setVisible(bool(mine))
@@ -399,7 +428,7 @@ class CryptoPage(QWidget):
     def _output_chosen(self, index: int) -> None:
         data = self.output_combo.itemData(index)
         if data == "choose":
-            folder = QFileDialog.getExistingDirectory(self, "Choose where to save")
+            folder = QFileDialog.getExistingDirectory(self, tr("Choose where to save"))
             self._set_output(Path(folder) if folder else self._output_override)
         elif data is None:
             self._set_output(None)
@@ -441,14 +470,14 @@ class CryptoPage(QWidget):
     def _pick_files(self) -> None:
         if self.mode == jobs.DECRYPT:
             files, _ = QFileDialog.getOpenFileNames(
-                self, "Choose files to decrypt", "", "Encrypted files (*.sfep);;All files (*)"
+                self, tr("Choose files to decrypt"), "", tr("Encrypted files (*.sfep);;All files (*)")
             )
         else:
-            files, _ = QFileDialog.getOpenFileNames(self, "Choose files to encrypt")
+            files, _ = QFileDialog.getOpenFileNames(self, tr("Choose files to encrypt"))
         self.add_paths([Path(f) for f in files])
 
     def _pick_folder(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Choose a folder to encrypt")
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose a folder to encrypt"))
         if folder:
             self.add_paths([Path(folder)])
 
@@ -458,13 +487,11 @@ class CryptoPage(QWidget):
     def _refresh(self) -> None:
         count = len(self._pending_paths())
         total = len(self._rows)
-        self.queue_title.setText(f"{total} ITEM{'S' if total != 1 else ''}" if total else "")
+        self.queue_title.setText(trn("{n} ITEM", "{n} ITEMS", total) if total else "")
         self.clear_btn.setVisible(total > 0 and not self.is_busy())
         self.queue.setVisible(total > 0)
         self.drop.setMinimumHeight(150 if total else 300)
-        self.submit_btn.setText(
-            f"{self.text['verb']} {count} item{'s' if count != 1 else ''}" if count else self.text["verb"]
-        )
+        self.submit_btn.setText(self._count_text("verb", count) if count else self.text["verb"])
         self._validate()
 
     # ----------------------------------------------------------------- password
@@ -485,9 +512,9 @@ class CryptoPage(QWidget):
             if not pw:
                 return []
             confirm = self.confirm.text() if self.confirm is not None else None
-            issues = passwords.policy_issues(pw)
+            issues = [i18n.message(i) for i in passwords.policy_issues(pw)]
             if confirm and confirm != pw:
-                issues.append("The passwords don't match.")
+                issues.append(tr("The passwords don't match."))
             return issues
         return []
 
@@ -593,13 +620,12 @@ class CryptoPage(QWidget):
         self._worker.item_done.connect(self._item_done)
         self._worker.finished.connect(self._finished)
         self.progress.start(
-            self.text["doing"],
-            len(paths),
-            "Deriving key from your password…"
+            self._count_text("doing", len(paths)),
+            tr("Deriving key from your password…")
             if need_pw
-            else "Touch your security key…"
+            else tr("Touch your security key…")
             if touch
-            else "Preparing keys…",
+            else tr("Preparing keys…"),
         )
         self.progress.show()
         self.banner.hide()
@@ -627,27 +653,30 @@ class CryptoPage(QWidget):
             self._worker.cancel()
             self.progress.cancelling()
 
+    def _count_text(self, kind: str, n: int) -> str:
+        return i18n.fill(self.text[f"{kind}_one" if n == 1 else f"{kind}_many"], n=n)
+
     def _item_done(self, outcome: jobs.ItemOutcome) -> None:
         row = self._rows.get(outcome.source.resolve())
         if row is None:
             return
         if outcome.ok:
             self._last_output = outcome.destination
-            note = f"Saved as {outcome.destination.name}" if outcome.destination else "Done"
+            note = tr("Saved as {name}", name=outcome.destination.name) if outcome.destination else tr("Done")
             if outcome.legacy_format:
-                note += " · old format: re-encrypt to upgrade"
+                note += " · " + tr("old format: re-encrypt to upgrade")
             if outcome.signer is not None:
                 note += " · " + self.describe_signer(outcome.signer)
             row.set_state("done", note)
         else:
-            row.set_state("failed", outcome.message)
+            row.set_state("failed", i18n.message(outcome.message))
 
     def describe_signer(self, signer: keys.PublicKey) -> str:
         known = self.keyring.who_signed(signer)
         if known is not None:
-            return f"Signed by {known.name}"
+            return tr("Signed by {name}", name=known.name)
         self._unknown_signer = signer.to_text()
-        return f"Signed by a key you haven't saved ({signer.fingerprint})"
+        return tr("Signed by a key you haven't saved ({fingerprint})", fingerprint=signer.fingerprint)
 
     def _finished(self, summary: jobs.BatchSummary) -> None:
         self._worker = None
@@ -659,36 +688,40 @@ class CryptoPage(QWidget):
         if summary.cancelled:
             self.banner.show_message(
                 "info",
-                "Cancelled",
-                f"{ok} item{'s' if ok != 1 else ''} finished before you cancelled. Nothing half-written was kept.",
+                tr("Cancelled"),
+                trn(
+                    "{n} item finished before you cancelled. Nothing half-written was kept.",
+                    "{n} items finished before you cancelled. Nothing half-written was kept.",
+                    ok,
+                ),
             )
         elif failed and not ok:
-            reasons = sorted({o.message for o in summary.failed})
+            reasons = sorted({i18n.message(o.message) for o in summary.failed})
             self.banner.show_message(
                 "error",
-                f"Couldn't {self.text['verb'].lower()} {failed} item{'s' if failed != 1 else ''}",
+                self._count_text("failed", failed),
                 " ".join(reasons[:2]),
             )
         elif failed:
             self.banner.show_message(
                 "error",
-                f"{ok} {self.text['done']}, {failed} failed",
-                "The failed items are marked in the list.",
-                "Show in folder" if self._last_output else None,
+                i18n.fill(self.text["mixed"], ok=ok, failed=failed),
+                tr("The failed items are marked in the list."),
+                tr("Show in folder") if self._last_output else None,
             )
         elif self._unknown_signer is not None:
             self.banner.show_message(
                 "success",
-                f"{ok} item{'s' if ok != 1 else ''} {self.text['done']}",
-                "Signed by a key you haven't saved. Compare its fingerprint with the sender before you save it.",
-                "Save signer's key…",
+                self._count_text("done", ok),
+                tr("Signed by a key you haven't saved. Compare its fingerprint with the sender before you save it."),
+                tr("Save signer's key…"),
             )
         else:
             self.banner.show_message(
                 "success",
-                f"{ok} item{'s' if ok != 1 else ''} {self.text['done']}",
-                "Your originals are untouched." if self.mode == jobs.ENCRYPT else "",
-                "Show in folder" if self._last_output else None,
+                self._count_text("done", ok),
+                tr("Your originals are untouched.") if self.mode == jobs.ENCRYPT else "",
+                tr("Show in folder") if self._last_output else None,
             )
         if ok and not failed and not summary.cancelled:
             self.password.clear()
@@ -703,7 +736,7 @@ class CryptoPage(QWidget):
         self._refresh()
 
     def _banner_action(self) -> None:
-        if self._unknown_signer is not None and self.banner.button.text().startswith("Save signer"):
+        if self._unknown_signer is not None and self.banner.button.text() == tr("Save signer's key…"):
             self.save_signer.emit(self._unknown_signer)
         else:
             self._open_output()

@@ -14,6 +14,11 @@ class Prefs(context: Context) {
         get() = p.getString("theme", "system") ?: "system"
         set(v) = p.edit().putString("theme", v).apply()
 
+    /** The app's language: "en" (the default), "hi", or "system" to follow the phone. */
+    var language: String
+        get() = p.getString("language", "en") ?: "en"
+        set(v) = p.edit().putString("language", v).apply()
+
     var level: SecurityLevel
         get() = SecurityLevel.fromId(p.getString("level", null))
         set(v) = p.edit().putString("level", v.id).apply()

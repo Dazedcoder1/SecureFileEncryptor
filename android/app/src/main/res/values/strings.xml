@@ -1,3 +1,502 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English, the default. Hindi is in values-hi; android/scripts/strings.py checks that both match and that no text is left in the code. -->
 <resources>
     <string name="app_name">Secure File Encryptor</string>
+    <string name="a_file_could_not_be_read">A file could not be read.</string>
+    <string name="a_list_of_what_you_encrypted">A list of what you encrypted and decrypted. Passwords are never saved.</string>
+    <string name="about">About</string>
+    <string name="accept">Accept</string>
+    <string name="activity">Activity</string>
+    <string name="add">Add</string>
+    <string name="add_a_file_or_folder_first">Add a file or folder first.</string>
+    <string name="add_a_fingerprint_or_face_in">Add a fingerprint or face in the phone\'s settings first.</string>
+    <string name="add_an_encrypted_file_first">Add an encrypted file first.</string>
+    <string name="add_files">Add files</string>
+    <string name="add_files_from_your_phone_drive">Add files from your phone, Drive or any app, or a whole folder.</string>
+    <string name="add_folder">Add folder</string>
+    <string name="add_someone_s_key">Add someone\'s key</string>
+    <string name="add_two_or_more_items_to">Add two or more items to pack them together.</string>
+    <string name="add_your_key_on_the_keys">Add your key on the Keys page to open files encrypted for you.</string>
+    <string name="added">Added.</string>
+    <string name="added_2">Added “%1$s”.</string>
+    <string name="added_check_the_fingerprint_with_them">Added “%1$s”. Check the fingerprint %2$s with them.</string>
+    <string name="added_your_key_its_passphrase_is">Added your key “%1$s”. Its passphrase is the one it was made with.</string>
+    <string name="adding">Adding…</string>
+    <string name="aes_256_gcm_with_argon2id_or">AES-256-GCM with Argon2id, or public keys with ML-KEM-768 + X25519. Files work with the desktop app and the website. Encrypting happens on this phone; nothing is uploaded. Rooms send files end-to-end encrypted through a room server.</string>
+    <string name="and_more">and %1$s more</string>
+    <string name="anyone_with_the_password_can_open">Anyone with the password can open it.</string>
+    <string name="appearance">Appearance</string>
+    <string name="back">Back</string>
+    <string name="back_up">Back up</string>
+    <string name="block_screenshots">Block screenshots</string>
+    <string name="cancel">Cancel</string>
+    <string name="cancelled_nothing_was_left_half_written">Cancelled. Nothing was left half-written.</string>
+    <string name="change">Change</string>
+    <string name="changed_since_last_time_send_it">%1$s changed since last time. Send it again.</string>
+    <string name="changed_since_last_time_send_them">%1$s changed since last time. Send them again.</string>
+    <string name="check_it_with_them_in_person">Check it with them, in person or on a call, before you trust it.</string>
+    <string name="check_now">Check now</string>
+    <string name="checking">Checking…</string>
+    <string name="checking_the_code_with_the_other">Checking the code with the other device…</string>
+    <string name="checking_the_passphrase">Checking the passphrase…</string>
+    <string name="checking_the_password_for">Checking the password for %1$s…</string>
+    <string name="choices_are_saved_on_this_phone">Choices are saved on this phone.</string>
+    <string name="choose">Choose…</string>
+    <string name="choose_a_folder_to_save_them">Choose a folder to save them in first.</string>
+    <string name="choose_a_password">Choose a password.</string>
+    <string name="choose_a_save_folder_outside_the">Choose a save folder outside the folder being encrypted.</string>
+    <string name="choose_at_least_one_person_to">Choose at least one person to encrypt for.</string>
+    <string name="choose_encrypted_files">Choose encrypted files</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="choose_what_to_protect">Choose what to protect</string>
+    <string name="choose_where_to_save_the_encrypted">Choose where to save the encrypted files.</string>
+    <string name="choose_where_to_save_the_opened">Choose where to save the opened files.</string>
+    <string name="chosen_folder">Chosen folder</string>
+    <string name="clear">Clear</string>
+    <string name="close">Close</string>
+    <string name="code_copied">Code copied</string>
+    <string name="connected">Connected</string>
+    <string name="continue_button">Continue</string>
+    <string name="copied">Copied</string>
+    <string name="copy">Copy</string>
+    <string name="could_not_read_or_write">Could not read or write: %1$s</string>
+    <string name="could_not_read_or_write_the">Could not read or write the file.</string>
+    <string name="could_not_read_that_folder">Could not read that folder.</string>
+    <string name="could_not_save">Could not save: %1$s</string>
+    <string name="couldn_t_reach_github_the_app">Couldn\'t reach GitHub. The app will try again tomorrow.</string>
+    <string name="create_a_key">Create a key</string>
+    <string name="create_key">Create key</string>
+    <string name="created_your_key_back_it_up">Created your key “%1$s”. Back it up and share your public key.</string>
+    <string name="creating_your_key">Creating your key…</string>
+    <string name="dark">Dark</string>
+    <string name="decline">Decline</string>
+    <string name="decrypt">Decrypt</string>
+    <string name="decrypt_2">Decrypt %1$s</string>
+    <string name="decrypted_saved_in">Decrypted %1$s. Saved in %2$s.</string>
+    <string name="decrypted_some_failed">Decrypted %1$s, %2$s failed. See the list below.</string>
+    <string name="decrypting">Decrypting %1$s</string>
+    <string name="delete">Delete</string>
+    <string name="delete_your_key">Delete your key “%1$s”</string>
+    <string name="delete_your_key_2">Delete your key “%1$s”?</string>
+    <string name="deleted_the_key">Deleted the key.</string>
+    <string name="deleting">Deleting…</string>
+    <string name="deriving_key_for">Deriving key for %1$s…</string>
+    <string name="discard">Discard</string>
+    <string name="don_t_sign">Don\'t sign</string>
+    <string name="done">Done</string>
+    <string name="encrypt">Encrypt</string>
+    <string name="encrypt_2">Encrypt %1$s</string>
+    <string name="encrypt_for">Encrypt for</string>
+    <string name="encrypt_for_people_s_public_keys">Encrypt for people\'s public keys. Each opens it with their own key. No password to share.</string>
+    <string name="encrypt_into_one_file">Encrypt into one file</string>
+    <string name="encrypted_files_get_random_names_so">Encrypted files get random names, so the name gives nothing away.</string>
+    <string name="encrypted_saved_in">Encrypted %1$s. Saved in %2$s.</string>
+    <string name="encrypted_some_failed">Encrypted %1$s, %2$s failed. See the list below.</string>
+    <string name="encrypting">Encrypting %1$s</string>
+    <string name="end_to_end_encrypted_through_the">End-to-end encrypted through the room server. %1$s</string>
+    <string name="failed">Failed</string>
+    <string name="files_encrypted_for_this_key_can">Files encrypted for this key can\'t be opened on this phone any more. Only a backup brings it back.</string>
+    <string name="files_opened_later_always_use_the">Files opened later always use the level they were made with.</string>
+    <string name="files_still_on_their_way_will">Files still on their way will stop.</string>
+    <string name="files_you_encrypt_or_decrypt_will">Files you encrypt or decrypt will show up here. Passwords are never saved.</string>
+    <string name="fingerprint">Fingerprint %1$s</string>
+    <string name="fingerprint_as_a_qr_code">Fingerprint %1$s as a QR code</string>
+    <string name="fingerprint_unlock_for">Fingerprint unlock for “%1$s”</string>
+    <string name="fingerprint_unlock_is_off_for_use">Fingerprint unlock is off for “%1$s”. Use its passphrase.</string>
+    <string name="fingerprint_unlock_is_on_for_its">Fingerprint unlock is on for “%1$s”. Its passphrase still works.</string>
+    <string name="folder">Folder</string>
+    <string name="folder_2">Folder · %1$s · %2$s</string>
+    <string name="folder_counting_files">Folder · counting files…</string>
+    <string name="for_your_key">For your key “%1$s”</string>
+    <string name="format_v">· format v%1$s</string>
+    <string name="from_them">From them: %1$s</string>
+    <string name="give_people_your_public_key_so">Give people your public key so they can encrypt files only you can open. Keep your key\'s passphrase to yourself.</string>
+    <string name="give_the_key_a_name_so">Give the key a name so people know whose it is.</string>
+    <string name="give_this_code_to_the_other">Give this code to the other person. They can type it or scan the QR code in this app, or scan it with their phone\'s camera to join on the website. The code works once. Keep this screen open until they join.</string>
+    <string name="has_no_files_to_send">%1$s has no files to send.</string>
+    <string name="hide_file_names">Hide file names</string>
+    <string name="hide_file_names_by_default">Hide file names by default</string>
+    <string name="hide_password">Hide password</string>
+    <string name="hides_the_app_in_the_recent">Hides the app in the recent apps screen and stops screenshots.</string>
+    <string name="history_is_off_turn_it_on">History is off. Turn it on in Settings.</string>
+    <string name="if_a_file_with_the_same">If a file with the same name exists</string>
+    <string name="if_the_same_files_are_sent">If the same files are sent again, they continue where they stopped. What arrived is kept for 24 hours.</string>
+    <string name="import_a_file">Import a file</string>
+    <string name="import_takes_a_public_key_file">Import takes a public key file (.sfepub) or your own key backup (.sfekey).</string>
+    <string name="importing">Importing…</string>
+    <string name="it_matches_the_key_you_are">It matches the key you are adding. You can add it.</string>
+    <string name="it_matches_the_key_you_saved">It matches the key you saved for %1$s.</string>
+    <string name="it_s_your_own_key">It\'s your own key “%1$s”.</string>
+    <string name="it_stepped_away_for_example_to">It stepped away, for example to pick a file. The room stays open for a few minutes until it comes back.</string>
+    <string name="join">Join</string>
+    <string name="join_a_room">Join a room</string>
+    <string name="join_my_secure_file_encryptor_room">Join my Secure File Encryptor room with the code %1$s, in the app or at %2$s#room=%3$s</string>
+    <string name="keep_activity_history">Keep activity history</string>
+    <string name="keep_both">Keep both</string>
+    <string name="keep_the_app_open_until_it">Keep the app open until it finishes.</string>
+    <string name="keep_the_app_open_while_files">Keep the app open while files are on their way. Both devices need to stay in the room.</string>
+    <string name="key_passphrase">Key passphrase</string>
+    <string name="keys">Keys</string>
+    <string name="language">Language</string>
+    <string name="language_note">The screen reloads in the language you pick.</string>
+    <string name="leave">Leave</string>
+    <string name="leave_empty_to_use_the_app">Leave empty to use the app\'s own room server. The server only passes on encrypted data.</string>
+    <string name="leave_the_room">Leave the room?</string>
+    <string name="light">Light</string>
+    <string name="lock">Lock</string>
+    <string name="lock_files_and_folders_with_a">Lock files and folders with a password, or for the people you choose. Only they can open them.</string>
+    <string name="lock_with">Lock with</string>
+    <string name="manage">Manage</string>
+    <string name="manage_keys">Manage keys</string>
+    <string name="my_files">My files</string>
+    <string name="name_for_the_packed_file">Name for the packed file</string>
+    <string name="name_like_sam_s_phone">Name, like “Sam\'s phone”</string>
+    <string name="name_optional">Name (optional)</string>
+    <string name="names_and_more">%1$s and %2$s more</string>
+    <string name="new_encrypted_files_get_random_names">New encrypted files get random names.</string>
+    <string name="no_app_on_this_phone_can">No app on this phone can open this file.</string>
+    <string name="no_camera_could_be_opened_type">No camera could be opened. Type it in instead.</string>
+    <string name="no_key_yet_a_key_lets">No key yet. A key lets people encrypt files only you can open.</string>
+    <string name="no_key_you_saved_has_the">No key you saved has the fingerprint %1$s. Don\'t rely on a key until its fingerprint matches.</string>
+    <string name="no_keys_yet_create_your_own">No keys yet. Create your own key, or add someone\'s public key, on the Keys page.</string>
+    <string name="no_one_yet_add_the_public">No one yet. Add the public keys of the people you send files to.</string>
+    <string name="no_save_folder">No save folder</string>
+    <string name="not_chosen_yet">Not chosen yet</string>
+    <string name="not_set_up">Not set up</string>
+    <string name="nothing_was_decrypted">Nothing was decrypted. See the list below.</string>
+    <string name="nothing_was_encrypted">Nothing was encrypted. See the list below.</string>
+    <string name="nothing_yet">Nothing yet</string>
+    <string name="of">%1$s · %2$s of %3$s</string>
+    <string name="older_format_v1">Older format (v1)</string>
+    <string name="on_their_phone_or_the_website">On their phone or the website, they open Keys and choose Scan fingerprint. It checks this against the key they saved for you.</string>
+    <string name="once_a_day_the_app_asks">Once a day the app asks GitHub for the newest version number. Nothing about you or your files is sent. Off by default.</string>
+    <string name="open_file">Open file</string>
+    <string name="open_name">Open %1$s</string>
+    <string name="open_release_page">Open release page</string>
+    <string name="open_sfep_files_made_by_this">Open .sfep files made by this app, the desktop app or the website, with their password or your key.</string>
+    <string name="opening_a_room">Opening a room…</string>
+    <string name="optional_create_your_own_key_on">Optional. Create your own key on the Keys page to sign files, so people can see they came from you.</string>
+    <string name="optional_signing_shows_who_the_files">Optional. Signing shows who the files came from, and that no one changed them.</string>
+    <string name="optional_the_passphrase_always_works_too">Optional. The passphrase always works too.</string>
+    <string name="options">Options</string>
+    <string name="pack_into_one_file">Pack into one file</string>
+    <string name="packed_into">Packed into %1$s</string>
+    <string name="passphrase">Passphrase</string>
+    <string name="passphrase_of">Passphrase of “%1$s”</string>
+    <string name="password">Password</string>
+    <string name="paste_their_public_key">Paste their public key</string>
+    <string name="people">People</string>
+    <string name="phone_language">Phone\'s language</string>
+    <string name="phone_storage">Phone storage</string>
+    <string name="pick_files_or_a_folder_to">Pick files or a folder to send. They see the names and sizes and choose whether to accept.</string>
+    <string name="pick_one_or_more_sfep_files">Pick one or more .sfep files. Folders inside them come back as folders.</string>
+    <string name="point_the_camera_at_the_qr">Point the camera at the QR code.</string>
+    <string name="preparing">Preparing…</string>
+    <string name="privacy">Privacy</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="public_key">Public key</string>
+    <string name="public_key_2">%1$s public key</string>
+    <string name="public_key_for">Public key · for %1$s</string>
+    <string name="put_everything_into_a_single_encrypted">Put everything into a single encrypted file. Easier to send.</string>
+    <string name="qr">QR</string>
+    <string name="qr_not_a_fingerprint">That QR code isn\'t a key fingerprint. On the other device, open Keys and show the key\'s QR code.</string>
+    <string name="qr_not_a_room_code">That QR code isn\'t a room code. Scan the code shown on the other device.</string>
+    <string name="reaching_the_room_server">Reaching the room server…</string>
+    <string name="received">Received</string>
+    <string name="receiving">Receiving</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="remove">Remove %1$s</string>
+    <string name="remove_2">Remove “%1$s”</string>
+    <string name="remove_3">Remove “%1$s”?</string>
+    <string name="remove_4">Remove</string>
+    <string name="removed">Removed.</string>
+    <string name="removing">Removing…</string>
+    <string name="replace_it">Replace it</string>
+    <string name="restored_as">Restored as %1$s</string>
+    <string name="restored_the_folder">Restored the folder %1$s</string>
+    <string name="room_code">Room code</string>
+    <string name="room_code_as_a_qr_code">Room code %1$s as a QR code</string>
+    <string name="room_code_like_7_guitar_orbit">Room code, like 7-guitar-orbit</string>
+    <string name="room_server">Room server</string>
+    <string name="rooms">Rooms</string>
+    <string name="save_the_signer_s_key">Save the signer\'s key</string>
+    <string name="save_this_password_somewhere_safe_like">Save this password somewhere safe, like a password manager, before you encrypt.</string>
+    <string name="save_to">Save to</string>
+    <string name="saved_a_backup_of_it_still">Saved a backup of “%1$s”. It still needs its passphrase to open.</string>
+    <string name="saved_as">Saved as %1$s</string>
+    <string name="saving">Saving</string>
+    <string name="saving_2">Saving…</string>
+    <string name="scan_a_key_fingerprint">Scan a key fingerprint</string>
+    <string name="scan_a_room_code">Scan a room code</string>
+    <string name="scan_code">Scan code</string>
+    <string name="scan_fingerprint">Scan fingerprint</string>
+    <string name="sd_card">SD card</string>
+    <string name="security_change_it_in_settings">Security: %1$s. Change it in Settings.</string>
+    <string name="security_level_for_new_files">Security level for new files</string>
+    <string name="selected">%1$s selected</string>
+    <string name="send">Send</string>
+    <string name="send_files">Send files</string>
+    <string name="send_files_to_another_phone_or">Send files to another phone or computer with a short code. Files are encrypted on this device and only the other device can open them.</string>
+    <string name="sending">Sending</string>
+    <string name="sent">Sent</string>
+    <string name="settings">Settings</string>
+    <string name="share">Share</string>
+    <string name="share_and_copy_give_your_public">Share and Copy give your public key, which is safe to send. Back up saves your private key, still locked with its passphrase. Keep a backup: without it, a lost phone means lost files.</string>
+    <string name="share_the_room_code">Share the room code</string>
+    <string name="share_your_public_key">Share your public key</string>
+    <string name="show_password">Show password</string>
+    <string name="sign_as">Sign as</string>
+    <string name="signed">· signed</string>
+    <string name="signed_by">Signed by %1$s</string>
+    <string name="signed_by_a_key_you_haven">Signed by a key you haven\'t saved (%1$s)</string>
+    <string name="signed_by_you">Signed by you (%1$s)</string>
+    <string name="some_files_here_were_encrypted_for">Some files here were encrypted for a public key. Import your key backup (.sfekey) on the Keys page to open them.</string>
+    <string name="something_went_wrong">Something went wrong.</string>
+    <string name="source_code">Source code</string>
+    <string name="start_a_room">Start a room</string>
+    <string name="stay">Stay</string>
+    <string name="stop">Stop</string>
+    <string name="stopped">Stopped</string>
+    <string name="strength">Strength: %1$s</string>
+    <string name="suggest_a_strong_password">Suggest a strong password</string>
+    <string name="system">System</string>
+    <string name="tap_a_restored_file_to_open">Tap a restored file to open it.</string>
+    <string name="tell_me_about_new_versions">Tell me about new versions</string>
+    <string name="the_address_of_a_room_server">The address of a room server. Rooms need one to work.</string>
+    <string name="the_app_lost_access_to_this">The app lost access to this file or folder. Add it again.</string>
+    <string name="the_app_needs_the_camera_to">The app needs the camera to scan. Allow it in the phone\'s settings for this app, or type it in instead.</string>
+    <string name="the_fingerprint_check_didn_t_finish">The fingerprint check didn\'t finish. Try again.</string>
+    <string name="the_passphrase_protects_the_key_on">The passphrase protects the key on this phone and in backups. It can\'t be recovered.</string>
+    <string name="the_phone_keeps_a_copy_of">The phone keeps a copy of the key that only your fingerprint or face can open. It never leaves this phone.</string>
+    <string name="the_phone_ran_out_of_memory">The phone ran out of memory for this file.</string>
+    <string name="the_save_folder">the save folder</string>
+    <string name="the_sender_stopped">The sender stopped</string>
+    <string name="there_is_no_way_to_recover">There is no way to recover a forgotten password.</string>
+    <string name="they_declined">They declined</string>
+    <string name="they_go_to">They go to %1$s.</string>
+    <string name="they_re_on_the_android_app">They\'re on the Android app.</string>
+    <string name="they_re_on_the_website">They\'re on the website.</string>
+    <string name="they_stopped_it">They stopped it</string>
+    <string name="they_want_to_send_you">They want to send you</string>
+    <string name="this_copy_of_the_app_has">This copy of the app has no room server. Add one under Settings, in Rooms.</string>
+    <string name="this_file_can_t_be_read">This file can\'t be read.</string>
+    <string name="this_file_is_too_big_to">This file is too big to be a key.</string>
+    <string name="this_folder_can_t_be_read">This folder can\'t be read. Add it again.</string>
+    <string name="this_is_not_a_public_key">This is not a public key.</string>
+    <string name="this_phone_gives_the_app_mib">This phone gives the app %1$s MiB of memory. High needs about 280 MiB, so it may fail here and on other phones that open the file.</string>
+    <string name="this_phone_lost_its_connection_to">This phone lost its connection to the room. Getting back in, and nothing sent so far is lost.</string>
+    <string name="tick_yourself_too_if_you_want">Tick yourself too if you want to open the files later.</string>
+    <string name="to_check_a_key_ask_the">To check a key, ask the person to show its QR code (Keys, then QR, on their phone or computer) and scan it. It\'s compared with the keys you saved and the one you are adding.</string>
+    <string name="to_share_a_key_that_can">To share a key that can also sign, use it once first: open a file with it or sign with it. Until then, Share gives the older key, which only encrypts.</string>
+    <string name="to_them">To them: %1$s</string>
+    <string name="transfers">Transfers</string>
+    <string name="turn_on_fingerprint_unlock">Turn on fingerprint unlock</string>
+    <string name="turning_off">Turning off…</string>
+    <string name="type_it_again">Type it again</string>
+    <string name="type_the_key_s_passphrase_once">Type the key\'s passphrase once, then touch the sensor or look at the phone.</string>
+    <string name="type_the_passphrase_of_the_key">Type the passphrase of the key you sign with.</string>
+    <string name="type_the_password_used_to_encrypt">Type the password used to encrypt it.</string>
+    <string name="type_your_key_s_passphrase">Type your key\'s passphrase.</string>
+    <string name="unfinished_from_earlier">Unfinished from earlier</string>
+    <string name="unknown_size">Unknown size</string>
+    <string name="unlock_with_fingerprint_or_face">Unlock with fingerprint or face</string>
+    <string name="unlock_your_key">Unlock your key</string>
+    <string name="unlock_your_key_with_your_fingerprint">Unlock your key with your fingerprint, or type its passphrase.</string>
+    <string name="unlocked_with_your_fingerprint">Unlocked with your fingerprint</string>
+    <string name="unlocking_the_key_you_sign_with">Unlocking the key you sign with…</string>
+    <string name="unlocking_your_key_for">Unlocking your key for %1$s…</string>
+    <string name="updated_with_the_key_they_sign">Updated “%1$s” with the key they sign with. Compare the new fingerprint %2$s with them.</string>
+    <string name="updated_with_the_key_they_sign_2">Updated “%1$s” with the key they sign with. Its fingerprint is now %2$s. Compare it with them once more.</string>
+    <string name="use_fingerprint_or_face">Use fingerprint or face</string>
+    <string name="use_passphrase">Use passphrase</string>
+    <string name="version">Version %1$s</string>
+    <string name="version_is_out">Version %1$s is out.</string>
+    <string name="version_is_out_see_settings">Version %1$s is out. See Settings.</string>
+    <string name="waiting_for_the_other_device">Waiting for the other device…</string>
+    <string name="waiting_for_them_to_accept">Waiting for them to accept</string>
+    <string name="waiting_for_them_to_join">Waiting for them to join…</string>
+    <string name="website">Website</string>
+    <string name="what_arrived_is_kept_send_the">What arrived is kept: send the same files again in a new room to continue.</string>
+    <string name="what_you_encrypted_and_decrypted_on">What you encrypted and decrypted on this phone.</string>
+    <string name="whoever_opens_the_files_sees_they">Whoever opens the files sees they were signed with this key, and whether they changed after signing. They see your name only if they saved your public key.</string>
+    <string name="you">%1$s (you)</string>
+    <string name="you_don_t_have_a_key">You don\'t have a key on this phone yet. Create one below, or import a backup.</string>
+    <string name="you_get_a_code_to_give">You get a code to give the other person. Only one device can join.</string>
+    <string name="you_have_and">You have %1$s and %2$s.</string>
+    <string name="you_have_the_newest_version">You have the newest version.</string>
+    <string name="you_won_t_be_able_to">You won\'t be able to encrypt files for them until you add their key again.</string>
+    <string name="your_key">Your key</string>
+    <string name="your_keys">Your keys</string>
+    <string name="your_room_code">Your room code</string>
+    <plurals name="contacts">
+        <item quantity="one">%1$d contact</item>
+        <item quantity="other">%1$d contacts</item>
+    </plurals>
+    <plurals name="files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <plurals name="files_in_all">
+        <item quantity="one">%1$d file, %2$s in all</item>
+        <item quantity="other">%1$d files, %2$s in all</item>
+    </plurals>
+    <plurals name="files_in_folders">
+        <item quantity="one">%1$d file in %2$s, %3$s in all</item>
+        <item quantity="other">%1$d files in %2$s, %3$s in all</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="keys">
+        <item quantity="one">%1$d key</item>
+        <item quantity="other">%1$d keys</item>
+    </plurals>
+    <plurals name="n_of_files_arrived">
+        <item quantity="one">%2$s of %1$d file arrived (%3$s of %4$s).</item>
+        <item quantity="other">%2$s of %1$d files arrived (%3$s of %4$s).</item>
+    </plurals>
+    <plurals name="people">
+        <item quantity="one">%1$d person</item>
+        <item quantity="other">%1$d people</item>
+    </plurals>
+    <plurals name="send_n_files">
+        <item quantity="one">Send %1$d file</item>
+        <item quantity="other">Send %1$d files</item>
+    </plurals>
+    <!-- English messages from the core module, in the same order in every language. -->
+    <string-array name="core_messages">
+        <item>The password is incorrect for this file.</item>
+        <item>Cancelled.</item>
+        <item>This file was made with a key setting that needs about %1$s MiB of memory, more than this phone lets the app use. Open it on a computer instead.</item>
+        <item>This file was not encrypted for your key.</item>
+        <item>The file is too short to be an encrypted file.</item>
+        <item>The file header is damaged (bad iteration count).</item>
+        <item>The file is incomplete (it may have been cut off).</item>
+        <item>The file is damaged (invalid segment length).</item>
+        <item>The file is damaged or was modified after it was encrypted.</item>
+        <item>The file is incomplete or damaged.</item>
+        <item>The file is too large for this format.</item>
+        <item>Unexpected data after the end of the encrypted content.</item>
+        <item>The file is damaged (no content after the metadata).</item>
+        <item>The file is damaged (no content before the signature).</item>
+        <item>This is not a file encrypted by Secure File Encryptor.</item>
+        <item>This file uses format version %1$s, which this version of the app cannot open.</item>
+        <item>The file uses an unknown key-derivation method.</item>
+        <item>The file\'s key-derivation settings are out of range.</item>
+        <item>The file header is damaged (bad chunk size).</item>
+        <item>This file uses a kind of public-key encryption this app does not know.</item>
+        <item>The file header is damaged (bad number of recipients).</item>
+        <item>Choose at least one person to encrypt for.</item>
+        <item>A file can be encrypted for at most %1$s people.</item>
+        <item>This file was not encrypted for any of your keys.</item>
+        <item>The file\'s signature is damaged.</item>
+        <item>This file is signed with a kind of key this app does not know.</item>
+        <item>The file\'s signature does not match: it was changed after it was signed.</item>
+        <item>The file\'s metadata is damaged.</item>
+        <item>This file was locked with a password, not a key. Enter its password to open it.</item>
+        <item>This file was encrypted for a public key, so it opens with the matching private key, not a password.</item>
+        <item>This file was encrypted for a public key. Create or import your key first.</item>
+        <item>The folder inside this file is damaged.</item>
+        <item>The folder inside this file could not be unpacked safely.</item>
+        <item>%1$s changed size while it was being encrypted.</item>
+        <item>PBKDF2-HMAC-SHA256, %1$s iterations</item>
+        <item>The file header is damaged (bad key capsule).</item>
+        <item>Standard</item>
+        <item>High</item>
+        <item>Argon2id, 64 MiB, 3 passes, 4 lanes. Fast to open.</item>
+        <item>Argon2id, 256 MiB, 4 passes, 4 lanes. Slower to open, harder to guess.</item>
+        <item>unknown (%1$s)</item>
+        <item>Argon2id, %1$s MiB, %2$s passes, %3$s lanes</item>
+        <item>scrypt, N=2^%1$s, r=%2$s, p=%3$s (%4$s MiB)</item>
+        <item>Unnamed key</item>
+        <item>You already have the key “%1$s”.</item>
+        <item>That key was not found.</item>
+        <item>This is one of your own keys. It is already listed under Your keys.</item>
+        <item>This key is already saved as “%1$s”.</item>
+        <item>That contact was not found.</item>
+        <item>This file is not a key.</item>
+        <item>Could not save the key.</item>
+        <item>This public key has the wrong length.</item>
+        <item>This public key is not valid.</item>
+        <item>This signing key has the wrong length.</item>
+        <item>This signing key is damaged.</item>
+        <item>A private key seed must be 32 bytes.</item>
+        <item>This public key is damaged (it may have been copied incompletely).</item>
+        <item>This private key file is damaged.</item>
+        <item>This key uses a kind of encryption this version of the app does not know.</item>
+        <item>This is not a Secure File Encryptor public key.</item>
+        <item>This text holds more than one public key. Add them one at a time.</item>
+        <item>No public key was found in this text.</item>
+        <item>This is not a Secure File Encryptor private key file.</item>
+        <item>This private key was made by a newer version of the app.</item>
+        <item>The passphrase for the key “%1$s” is incorrect.</item>
+        <item>That key id is not valid.</item>
+        <item>The passkey or security key gave an answer of the wrong length.</item>
+        <item>This passkey or security key doesn\'t unlock this key.</item>
+        <item>This unlock belongs to another key.</item>
+        <item>The saved passkey or security key unlock is damaged. Turn it off and on again.</item>
+        <item>This unlock was set up by a newer version of the app.</item>
+        <item>Very weak</item>
+        <item>Weak</item>
+        <item>Fair</item>
+        <item>Strong</item>
+        <item>Very strong</item>
+        <item>Enter a password.</item>
+        <item>This is one of the first passwords anyone would try.</item>
+        <item>Use at least %1$s characters.</item>
+        <item>Make it longer. A few unrelated words work well.</item>
+        <item>Good start. Add another word or a few more characters.</item>
+        <item>Strong password.</item>
+        <item>Excellent password.</item>
+        <item>The password needs at least %1$s characters.</item>
+        <item>This password is too easy to guess.</item>
+        <item>The passwords don\'t match.</item>
+        <item>The passphrase needs at least %1$s characters.</item>
+        <item>This passphrase is too easy to guess.</item>
+        <item>The passphrases don\'t match.</item>
+        <item>Could not find a free name for %1$s</item>
+        <item>Not connected</item>
+        <item>Send between 1 and %1$s files at a time.</item>
+        <item>The other device needs an update to receive folders. Send the files on their own.</item>
+        <item>Already sending</item>
+        <item>%1$s changed while it was being sent.</item>
+        <item>The file could not be saved.</item>
+        <item>There\'s no room with that code. Check the number, or ask for a new code.</item>
+        <item>Someone has already joined that room. Ask the sender for a new code.</item>
+        <item>The code didn\'t match, so the room closed. If you typed it, check it with the other person. A new room is needed either way.</item>
+        <item>The other device left the room.</item>
+        <item>The room closed because it was open too long.</item>
+        <item>The room closed: a message was too large.</item>
+        <item>Could not open a room right now. Try again.</item>
+        <item>Couldn\'t reach the room server. Check your internet connection and try again.</item>
+        <item>The other device stopped responding.</item>
+        <item>The other device sent something this version does not understand.</item>
+        <item>The room server refused the request.</item>
+        <item>Too many attempts from this network. Try again later.</item>
+        <item>The other device didn\'t come back in time, so the room closed.</item>
+        <item>This device lost its connection to the room and couldn\'t get back in time, so the room closed.</item>
+        <item>A room code is a number and two words, like 7-guitar-orbit.</item>
+        <item>\"%1$s\" isn\'t one of the code words. Check the spelling.</item>
+        <item>No transfer to save</item>
+        <item>Nothing kept to continue from</item>
+        <item>The unfinished file is shorter than expected</item>
+        <item>This file arrived in full last time.</item>
+        <item>Couldn\'t save fingerprint unlock for this key.</item>
+        <item>Fingerprint unlock is off for this key. Type its passphrase.</item>
+        <item>Fingerprint unlock for this key was damaged and has been turned off. Type its passphrase.</item>
+        <item>Fingerprint unlock didn\'t match this key and has been turned off. Type its passphrase.</item>
+        <item>Fingerprints or faces on this phone changed, so fingerprint unlock for this key was turned off.</item>
+        <item>Type its passphrase. You can turn it on again on the Keys page.</item>
+        <item>Could not open the file.</item>
+        <item>Could not create %1$s in the save folder.</item>
+        <item>Could not create the folder %1$s.</item>
+        <item>Could not write to the save folder.</item>
+        <item>%1$s is missing from the save folder.</item>
+        <item>The save folder changed.</item>
+        <item>Could not open the unfinished file.</item>
+        <item>Could not name %1$s %2$s.</item>
+        <item>The device that made this room isn\'t answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.</item>
+        <item>The room closed because this app was asleep when the other device tried to join. Start a new room, and keep the app open on screen until they join.</item>
+    </string-array>
 </resources>
