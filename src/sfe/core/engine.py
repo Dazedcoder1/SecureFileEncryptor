@@ -7,6 +7,7 @@ thread. Progress is reported as ``progress(done_bytes, total_bytes)``;
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -22,11 +23,12 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from sfe.core import legacy_v1, pq
+from sfe.core import legacy_v1, pq, sig
 from sfe.core.errors import (
     CorruptedFileError,
     CryptoError,
     InvalidFileFormatError,
+    InvalidKeyError,
     NotARecipientError,
     WrongModeError,
     WrongPasswordError,
@@ -41,12 +43,15 @@ from sfe.core.format import (
     MAX_RECIPIENTS,
     MIN_CHUNK_SIZE,
     NONCE_PREFIX_SIZE,
-    PUBKEY_VERSION,
+    PUBKEY_VERSIONS,
     SALT_SIZE,
+    SIGNATURE_SEGMENT_SIZE,
+    SIGNED_VERSIONS,
     Header,
     HeaderV3,
     Recipient,
     peek_version,
+    signed_message,
     v3_prelude,
 )
 from sfe.core.kdf import KdfParams, SecurityLevel, default_params, derive_master_key, split_master_key
@@ -91,6 +96,7 @@ class DecryptResult:
     size_bytes: int
     duration_seconds: float
     format_version: int
+    signer: PublicKey | None = None  # who signed it (checked), for signed files
 
 
 @dataclass(frozen=True)
@@ -102,6 +108,7 @@ class FileInfo:
     size_bytes: int
     mode: str = MODE_PASSWORD
     recipients: int = 0
+    signed: bool = False  # who signed it is inside the encryption
 
 
 # --------------------------------------------------------------------------- helpers
@@ -119,21 +126,45 @@ def _check_tar_support() -> None:
         raise CryptoError("Folder support needs Python 3.11.4 or newer for safe extraction.")
 
 
+def _content_hasher(metadata: bytes):
+    """SHA-512 over len(metadata) || metadata || content, the part of a signed file's message that grows."""
+    hasher = hashlib.sha512()
+    hasher.update(len(metadata).to_bytes(4, "big") + metadata)
+    return hasher
+
+
+def _check_signature(block: bytes | None, raw_header: bytes, content_hash: bytes) -> PublicKey:
+    """Parse a signature segment and verify it. Returns the signer's full public key."""
+    if block is None or len(block) != SIGNATURE_SEGMENT_SIZE:
+        raise CorruptedFileError("The file's signature is damaged.")
+    kem_id, end = block[0], 1 + pq.PUBLIC_KEY_SIZE
+    if kem_id != KEM_XWING:
+        raise CorruptedFileError("This file is signed with a kind of key this app does not know.")
+    try:
+        signer = PublicKey(block[1:end], "", kem_id, block[end : end + sig.PUBLIC_KEY_SIZE])
+        valid = sig.verify(signer.signing_key, signed_message(raw_header, content_hash), block[-sig.SIGNATURE_SIZE :])
+    except InvalidKeyError as exc:
+        raise CorruptedFileError("The file's signature is damaged.") from exc
+    if not valid:
+        raise CorruptedFileError("The file's signature does not match: it was changed after it was signed.")
+    return signer
+
+
 def _hkdf(ikm: bytes, info: bytes) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(ikm)
 
 
-def _new_header(password: bytes, params: KdfParams, chunk_size: int) -> tuple[Header, bytes]:
+def _new_header(password: bytes, params: KdfParams, chunk_size: int, signed: bool = False) -> tuple[Header, bytes]:
     if not MIN_CHUNK_SIZE <= chunk_size <= MAX_CHUNK_SIZE:
         raise ValueError("chunk_size out of range")
     salt = secrets.token_bytes(SALT_SIZE)
     master = derive_master_key(password, salt, params)
     enc_key, commitment = split_master_key(master)
-    header = Header(params, salt, secrets.token_bytes(NONCE_PREFIX_SIZE), chunk_size, commitment)
+    header = Header(params, salt, secrets.token_bytes(NONCE_PREFIX_SIZE), chunk_size, commitment, signed)
     return header, enc_key
 
 
-def _new_header_v3(recipients: Sequence[PublicKey], chunk_size: int) -> tuple[HeaderV3, bytes]:
+def _new_header_v3(recipients: Sequence[PublicKey], chunk_size: int, signed: bool = False) -> tuple[HeaderV3, bytes]:
     """Make a random file key and seal it to every recipient's public key."""
     if not MIN_CHUNK_SIZE <= chunk_size <= MAX_CHUNK_SIZE:
         raise ValueError("chunk_size out of range")
@@ -146,14 +177,15 @@ def _new_header_v3(recipients: Sequence[PublicKey], chunk_size: int) -> tuple[He
         raise CryptoError(f"A file can be encrypted for at most {MAX_RECIPIENTS} people.")
     file_key = secrets.token_bytes(FILE_KEY_SIZE)
     nonce_prefix = secrets.token_bytes(NONCE_PREFIX_SIZE)
-    prelude = v3_prelude(KEM_XWING, nonce_prefix, chunk_size, len(unique))
+    prelude = v3_prelude(KEM_XWING, nonce_prefix, chunk_size, len(unique), signed)
     stanzas = []
     for pk in unique.values():
         shared, capsule = pq.encapsulate(pk.key)
         # Each wrapping key comes from a fresh KEM secret and is used once, so a fixed nonce is safe.
         wrapped = AESGCM(_hkdf(shared, _V3_INFO_WRAP)).encrypt(_ZERO_NONCE, file_key, prelude)
         stanzas.append(Recipient(capsule, wrapped))
-    header = HeaderV3(KEM_XWING, nonce_prefix, chunk_size, tuple(stanzas), _hkdf(file_key, _V3_INFO_COMMIT))
+    commitment = _hkdf(file_key, _V3_INFO_COMMIT)
+    header = HeaderV3(KEM_XWING, nonce_prefix, chunk_size, tuple(stanzas), commitment, signed)
     return header, _hkdf(file_key, _V3_INFO_ENC)
 
 
@@ -189,25 +221,36 @@ def _encrypt(
     total: int,
     progress: Progress | None,
     cancel: Cancel | None,
+    signer: PrivateKey | None = None,
 ) -> None:
+    signed = signer is not None
+    signer_public = signer.public if signer is not None else None
+    if signer_public is not None and not signer_public.can_sign:
+        sig._require()
     if recipients:
         if password:
             raise ValueError("give a password or recipients, not both")
-        header, key = _new_header_v3(recipients, chunk_size)
+        header, key = _new_header_v3(recipients, chunk_size, signed)
     else:
         if not password:
             raise ValueError("password must not be empty")
         params = params or default_params(SecurityLevel.STANDARD)
-        header, key = _new_header(password, params, chunk_size)
+        header, key = _new_header(password, params, chunk_size, signed)
     raw_header = header.pack()
+    meta = json.dumps(metadata, separators=(",", ":")).encode()
+    hasher = _content_hasher(meta) if signed else None
     with atomic_file(destination) as (_tmp, fh):
         fh.write(raw_header)
         segments = SegmentWriter(fh, key, header.nonce_prefix, raw_header)
-        segments.write_segment(json.dumps(metadata, separators=(",", ":")).encode(), final=False)
+        segments.write_segment(meta, final=False)
         on_bytes = (lambda n: progress(min(n, total), total)) if progress else None
-        writer = EncryptingWriter(segments, chunk_size, on_bytes, cancel)
+        writer = EncryptingWriter(segments, chunk_size, on_bytes, cancel, hasher)
         body(writer)
-        writer.finish()
+        writer.finish(final=not signed)
+        if signer is not None and signer_public is not None:
+            signature = signer.sign(signed_message(raw_header, hasher.digest()))
+            block = bytes([signer_public.kem_id]) + signer_public.key + signer_public.signing_key + signature
+            segments.write_segment(block, final=True)
     if progress:
         progress(total, total)
 
@@ -222,11 +265,13 @@ def encrypt_file(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     progress: Progress | None = None,
     cancel: Cancel | None = None,
+    signer: PrivateKey | None = None,
 ) -> EncryptResult:
     """Encrypt one file into ``destination`` (written atomically).
 
     Give either a ``password`` (format v2) or ``recipients``, a list of
     public keys (format v3): then any one of their private keys opens it.
+    With ``signer``, the file is also signed with that key (formats v4 and v5).
     """
     started = time.monotonic()
     source = Path(source)
@@ -242,7 +287,7 @@ def encrypt_file(
             while chunk := src.read(chunk_size):
                 writer.write(chunk)
 
-    _encrypt(destination, password, recipients, params, chunk_size, meta, body, stat.st_size, progress, cancel)
+    _encrypt(destination, password, recipients, params, chunk_size, meta, body, stat.st_size, progress, cancel, signer)
     return EncryptResult(source, destination, KIND_FILE, stat.st_size, time.monotonic() - started)
 
 
@@ -256,6 +301,7 @@ def encrypt_folder(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     progress: Progress | None = None,
     cancel: Cancel | None = None,
+    signer: PrivateKey | None = None,
 ) -> EncryptResult:
     """Pack a folder (files and subfolders) into one encrypted file.
 
@@ -280,22 +326,36 @@ def encrypt_folder(
         with tarfile.open(fileobj=writer, mode="w|", format=tarfile.PAX_FORMAT) as tar:
             tar.add(str(source), arcname=source.name, filter=_tar_filter)
 
-    _encrypt(destination, password, recipients, params, chunk_size, meta, body, total, progress, cancel)
+    _encrypt(destination, password, recipients, params, chunk_size, meta, body, total, progress, cancel, signer)
     return EncryptResult(source, destination, KIND_FOLDER, size, time.monotonic() - started)
 
 
 # --------------------------------------------------------------------------- decrypt
-def _read_metadata(segments: SegmentReader) -> dict:
+@dataclass
+class _Opened:
+    segments: SegmentReader
+    meta: dict
+    raw_header: bytes
+    chunk_size: int
+    hasher: object | None  # set for signed files
+
+
+def _segment_limit(chunk_size: int, signed: bool) -> int:
+    return max(chunk_size, SIGNATURE_SEGMENT_SIZE) if signed else chunk_size
+
+
+def _read_metadata(segments: SegmentReader, raw_header: bytes, chunk_size: int, signed: bool) -> _Opened:
+    raw = segments.read_metadata()
     try:
-        meta = json.loads(segments.read_metadata().decode("utf-8"))
+        meta = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
         raise CorruptedFileError("The file's metadata is damaged.") from exc
     if not isinstance(meta, dict) or meta.get("kind") not in (KIND_FILE, KIND_FOLDER):
         raise CorruptedFileError("The file's metadata is damaged.")
-    return meta
+    return _Opened(segments, meta, raw_header, chunk_size, _content_hasher(raw) if signed else None)
 
 
-def _open_v2(fh, password: bytes | None) -> tuple[SegmentReader, dict]:
+def _open_v2(fh, password: bytes | None) -> _Opened:
     raw = fh.read(HEADER_SIZE)
     header = Header.unpack(raw)
     if not password:
@@ -304,8 +364,8 @@ def _open_v2(fh, password: bytes | None) -> tuple[SegmentReader, dict]:
     key, commitment = split_master_key(master)
     if not hmac.compare_digest(commitment, header.commitment):
         raise WrongPasswordError("The password is incorrect for this file.")
-    segments = SegmentReader(fh, key, header.nonce_prefix, raw, header.chunk_size)
-    return segments, _read_metadata(segments)
+    segments = SegmentReader(fh, key, header.nonce_prefix, raw, _segment_limit(header.chunk_size, header.signed))
+    return _read_metadata(segments, raw, header.chunk_size, header.signed)
 
 
 def unwrap_file_key(header: HeaderV3, identities: Sequence[PrivateKey]) -> bytes:
@@ -333,7 +393,7 @@ def unwrap_file_key(header: HeaderV3, identities: Sequence[PrivateKey]) -> bytes
     raise NotARecipientError("This file was not encrypted for any of your keys.")
 
 
-def _open_v3(fh, identities: Identities | None) -> tuple[SegmentReader, dict]:
+def _open_v3(fh, identities: Identities | None) -> _Opened:
     header, raw = HeaderV3.read(fh)
     if identities is None:
         raise WrongModeError(
@@ -343,8 +403,9 @@ def _open_v3(fh, identities: Identities | None) -> tuple[SegmentReader, dict]:
     if not keys:
         raise NotARecipientError("This file was encrypted for a public key. Create or import your key first.")
     file_key = unwrap_file_key(header, keys)
-    segments = SegmentReader(fh, _hkdf(file_key, _V3_INFO_ENC), header.nonce_prefix, raw, header.chunk_size)
-    return segments, _read_metadata(segments)
+    limit = _segment_limit(header.chunk_size, header.signed)
+    segments = SegmentReader(fh, _hkdf(file_key, _V3_INFO_ENC), header.nonce_prefix, raw, limit)
+    return _read_metadata(segments, raw, header.chunk_size, header.signed)
 
 
 def decrypt(
@@ -359,16 +420,19 @@ def decrypt(
 ) -> DecryptResult:
     """Decrypt ``source`` into ``output_dir`` and return where it went.
 
-    Password files (v1, v2) need ``password``; public-key files (v3) need
-    ``identities``, the private keys to try. The original name (and, for
-    folders, the whole folder) is restored. Nothing is left behind if the
-    password or key is wrong, the file is damaged or the user cancels.
+    Password files (v1, v2, v4) need ``password``; public-key files (v3,
+    v5) need ``identities``, the private keys to try. The original name
+    (and, for folders, the whole folder) is restored. Nothing is left
+    behind if the password or key is wrong, the file is damaged, its
+    signature does not match or the user cancels. A signed file's signer
+    is in the result.
     """
     started = time.monotonic()
     source = Path(source)
     output_dir = Path(output_dir)
     total = source.stat().st_size
     on_bytes = (lambda n: progress(min(n, total), total)) if progress else None
+    signer: PublicKey | None = None
 
     with source.open("rb") as fh:
         version = peek_version(fh.read(5))
@@ -382,12 +446,16 @@ def decrypt(
                 size = legacy_v1.decrypt_stream(fh, out, password, on_bytes, cancel)
             kind = KIND_FILE
         else:
-            if version == PUBKEY_VERSION:
-                segments, meta = _open_v3(fh, identities)
-            else:
-                segments, meta = _open_v2(fh, password)
+            opened = _open_v3(fh, identities) if version in PUBKEY_VERSIONS else _open_v2(fh, password)
+            meta = opened.meta
             name = safe_filename(str(meta.get("name", "")))
-            reader = DecryptingReader(segments, on_bytes, cancel)
+            reader = DecryptingReader(opened.segments, on_bytes, cancel, opened.hasher, opened.chunk_size)
+
+            def check_signature() -> PublicKey | None:
+                if opened.hasher is None:
+                    return None
+                return _check_signature(reader.signature, opened.raw_header, opened.hasher.digest())
+
             kind = meta["kind"]
             if kind == KIND_FILE:
                 target = resolve_target(output_dir / name, overwrite)
@@ -396,6 +464,7 @@ def decrypt(
                     while chunk := reader.read(1024 * 1024):
                         out.write(chunk)
                         size += len(chunk)
+                    signer = check_signature()  # inside: a bad signature leaves nothing behind
                 mtime = meta.get("mtime")
                 if isinstance(mtime, (int, float)):
                     try:
@@ -413,6 +482,7 @@ def decrypt(
                             raise
                         raise CorruptedFileError("The folder inside this file could not be unpacked safely.") from exc
                     reader.drain()
+                    signer = check_signature()
                     top = tmp / name
                     if not top.is_dir():
                         raise CorruptedFileError("The folder inside this file is damaged.")
@@ -422,7 +492,7 @@ def decrypt(
 
     if progress:
         progress(total, total)
-    return DecryptResult(source, target, kind, size, time.monotonic() - started, version)
+    return DecryptResult(source, target, kind, size, time.monotonic() - started, version, signer)
 
 
 # --------------------------------------------------------------------------- inspect
@@ -435,16 +505,17 @@ def inspect(path: Path) -> FileInfo:
         if version == LEGACY_VERSION:
             _, iterations = legacy_v1.read_header(fh)
             kdf, chunk = f"PBKDF2-HMAC-SHA256, {iterations:,} iterations", None
-        elif version == PUBKEY_VERSION:
+        elif version in PUBKEY_VERSIONS:
             header, _raw = HeaderV3.read(fh)
             kem = KEM_NAMES.get(header.kem_id, str(header.kem_id))
+            size = path.stat().st_size
             return FileInfo(
-                path, version, kem, header.chunk_size, path.stat().st_size, MODE_PUBLIC_KEY, len(header.recipients)
+                path, version, kem, header.chunk_size, size, MODE_PUBLIC_KEY, len(header.recipients), header.signed
             )
         else:
             header = Header.unpack(fh.read(HEADER_SIZE))
             kdf, chunk = header.params.describe(), header.chunk_size
-    return FileInfo(path, version, kdf, chunk, path.stat().st_size)
+    return FileInfo(path, version, kdf, chunk, path.stat().st_size, signed=version in SIGNED_VERSIONS)
 
 
 def file_mode(path: Path) -> str | None:
@@ -454,7 +525,7 @@ def file_mode(path: Path) -> str | None:
             version = peek_version(fh.read(5))
     except (OSError, CryptoError):
         return None
-    return MODE_PUBLIC_KEY if version == PUBKEY_VERSION else MODE_PASSWORD
+    return MODE_PUBLIC_KEY if version in PUBKEY_VERSIONS else MODE_PASSWORD
 
 
 __all__ = [

@@ -2,6 +2,7 @@ package io.github.dazedcoder1.sfe.core
 
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -132,12 +133,16 @@ class SegmentReader(
     }
 }
 
-/** Buffers plaintext and writes full segments; the last chunk is held back until [finish]. */
+/**
+ * Buffers plaintext and writes full segments; the last chunk is held back until [finish].
+ * [hasher] sees all plaintext, for signed files.
+ */
 class EncryptingOutputStream(
     private val segments: SegmentWriter,
     private val chunkSize: Int,
     private val progress: ((Long) -> Unit)? = null,
     private val cancel: (() -> Boolean)? = null,
+    private val hasher: MessageDigest? = null,
 ) : OutputStream() {
     private val buf = ByteArray(chunkSize)
     private var filled = 0
@@ -148,6 +153,7 @@ class EncryptingOutputStream(
 
     override fun write(b: ByteArray, off: Int, len: Int) {
         if (cancel?.invoke() == true) throw CancelledException()
+        hasher?.update(b, off, len)
         var o = off
         var remaining = len
         while (remaining > 0) {
@@ -166,29 +172,52 @@ class EncryptingOutputStream(
         progress?.invoke(bytesWritten)
     }
 
-    fun finish() {
-        segments.writeSegment(buf, 0, filled, final = true)
+    /** Write the last content segment. Signed files pass `final = false`: their signature comes after it. */
+    fun finish(final: Boolean = true) {
+        segments.writeSegment(buf, 0, filled, final = final)
         filled = 0
     }
 
     override fun close() {} // the caller owns the underlying stream
 }
 
-/** Plaintext of the payload segments of a v2 file. */
+/**
+ * Plaintext of the payload segments of a file. For a signed file ([hasher] given)
+ * the final segment is the signature segment, not content: it is kept in
+ * [signature], and the content is fed to [hasher] as it is read.
+ */
 class DecryptingInputStream(
     private val segments: SegmentReader,
     private val progress: ((Long) -> Unit)? = null,
     private val cancel: (() -> Boolean)? = null,
+    private val hasher: MessageDigest? = null,
+    private val chunkSize: Int? = null,
 ) : InputStream() {
     private var buf = ByteArray(0)
     private var pos = 0
+    private var contentSegments = 0
+    var signature: ByteArray? = null
+        private set
     var bytesRead = 0L
         private set
 
     private fun fill(): Boolean {
         if (segments.finished) return false
         if (cancel?.invoke() == true) throw CancelledException()
-        buf = segments.readSegment().first
+        val (data, final) = segments.readSegment()
+        if (hasher != null) {
+            if (final) {
+                if (contentSegments == 0) throw CorruptedFileException("The file is damaged (no content before the signature).")
+                signature = data
+                buf = ByteArray(0)
+                pos = 0
+                return false
+            }
+            if (chunkSize != null && data.size > chunkSize) throw CorruptedFileException("The file is damaged (invalid segment length).")
+            contentSegments++
+            hasher.update(data)
+        }
+        buf = data
         pos = 0
         bytesRead += buf.size
         progress?.invoke(bytesRead)

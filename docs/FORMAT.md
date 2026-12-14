@@ -7,8 +7,10 @@ All integers are unsigned and big-endian. Every `.sfep` file starts with the ASC
 | 1 | password (PBKDF2) | app 1.x; read only now |
 | 2 | password (Argon2id or scrypt) | *Lock with: Password* |
 | 3 | private key (ML-KEM-768 + X25519) | *Lock with: Public key* |
+| 4 | password, like 2, and signed | *Lock with: Password* and *Sign as* |
+| 5 | private key, like 3, and signed | *Lock with: Public key* and *Sign as* |
 
-Versions 2 and 3 share the same segment layout and differ only in their header and in where the keys come from.
+Versions 2 and 3 share the same segment layout and differ only in their header and in where the keys come from. Versions 4 and 5 are versions 2 and 3 with a signature at the end; see [Versions 4 and 5: signed](#versions-4-and-5-signed).
 
 # Version 2: password
 
@@ -178,6 +180,27 @@ fingerprint = first 20 hex digits of SHA-256("SFE public key fingerprint v1" || 
 
 The fingerprint is what people compare, by phone or in person, to be sure a public key really belongs to the person it claims to.
 
+### `sfepub2`: a key that can also sign
+
+The same private key can sign files (see [Signing keys](#signing-keys)). Its public key then carries both parts:
+
+```
+# Secure File Encryptor public key
+# Name: Alice
+# Fingerprint: 7CD2 AA88 BB66 B24A F5BD
+sfepub2<base64url without padding of: kem_id (1) || public key (1216) || signing public key (1984) || checksum (4)>
+```
+
+`checksum` is the first 4 bytes of SHA-256 of everything before it. The fingerprint covers both parts:
+
+```
+fingerprint v2 = first 20 hex digits of SHA-256("SFE public key fingerprint v2" || kem_id || public key || signing public key), in groups of 4
+```
+
+An `sfepub2` key encrypts exactly like the `sfepub1` key of the same private key. Apps show the v2 fingerprint whenever they know the signing key. The key's id (file names under `keys/`) stays the v1 fingerprint, lowercase without spaces, so saved keys keep their names. Saving someone's `sfepub2` key when their `sfepub1` key is already saved replaces it and keeps its name, and the app asks you to compare the new fingerprint.
+
+A `.sfekey` file has no signing key in it, since it comes from the seed. The desktop app and the Android app keep the full public key next to each of your keys (`keys/mine/<id>.sfepub`) once the key has been unlocked, so *Share* can give the `sfepub2` key without the passphrase; the website keeps it in IndexedDB.
+
 ## X-Wing, for reference
 
 ```
@@ -190,6 +213,65 @@ label = the 6 bytes 5c 2e 2f 2f 5e 5c (ASCII \.//^\)
 ```
 
 ML-KEM and X25519 come from the `cryptography` library (`cryptography` 48 or later); only this combiner is written in the app, and it is checked against the draft's published test vectors in `tests/test_pq.py`. The website uses X-Wing whole from @noble/post-quantum (`ml_kem768_x25519`), checked against the same vectors in `web/test/pubkey.test.js`. The Android app takes ML-KEM-768 and X25519 from Bouncy Castle and has the same short combiner, checked against the same vectors in `android/core/src/test/.../KeysTest.kt`.
+
+# Versions 4 and 5: signed
+
+A signed file shows who made it and that nobody changed it since. Version 4 is version 2 with a signature, version 5 is version 3 with a signature. Signing is optional; the apps write versions 2 and 3 unless the sender picks a key to sign with. The design is in `docs/design/signed-files.md`.
+
+## Header
+
+Byte for byte the version 2 or version 3 header, except the version byte (`4` or `5`). Keys, recipients and the key commitment work exactly as before.
+
+## Segments
+
+Segments are sealed exactly as in versions 2 and 3, with one difference: the metadata and content segments are all **not final**, and one more segment follows them, the **signature segment**, which is the final segment. Its plaintext is always 6574 bytes:
+
+```
+kem_id                1      the signer's public key, as in sfepub2
+public key         1216
+signing public key 1984
+signature          3373      Composite ML-DSA, see below
+```
+
+There must be at least one content segment before it (an empty file has one empty content segment). A content segment larger than `chunk_size`, a signature segment of any other size, or a file whose final segment is not where the signature should be, is damaged. Readers allow segments up to max(`chunk_size`, 6574) bytes of plaintext in signed files.
+
+The signature is inside the encryption, so only people who can open the file learn who signed it.
+
+## What is signed
+
+```
+M   = "SFEP signed file v1" || header || SHA-512(len(metadata) (4) || metadata || content)
+ctx = empty
+```
+
+`header` is the whole raw header (version byte included), `metadata` is segment 0's plaintext and `content` is the plaintext of the content segments, in order. Because the header is signed, the signature cannot be moved to another file, and a recipient cannot re-encrypt a signed file for someone else and keep the signature.
+
+The reader decrypts everything, then checks the signature with the signing public key in the signature segment. Nothing is kept if the check fails: "The file's signature does not match: it was changed after it was signed." The apps then look up the signer's v2 fingerprint among your keys and saved contacts to show *Signed by …*, or *Signed by a key you haven't saved* with its fingerprint.
+
+## The signature: Composite ML-DSA
+
+Signatures are **MLDSA65-Ed25519-SHA512** from RFC 10073 (Composite ML-DSA):
+
+```
+M'        = "CompositeAlgorithmSignatures2025" || label || len(ctx) (1) || ctx || SHA-512(M)
+label     = ASCII "COMPSIG-MLDSA65-Ed25519-SHA512"
+signature = ML-DSA-65.Sign(M', context = label) (3309) || Ed25519.Sign(M') (64)
+public key = ML-DSA-65 public key (1952) || Ed25519 public key (32)
+```
+
+A signature counts only if both halves verify. ML-DSA-65 (FIPS 204) and Ed25519 come from the libraries already used: `cryptography` on the desktop, `@noble/post-quantum` and `@noble/curves` on the website, Bouncy Castle on Android. Each platform's tests check them against the RFC's test vectors (`tests/data/composite-mldsa65-ed25519.json`).
+
+## Signing keys
+
+The signing key comes from the same 32-byte seed as the encryption key:
+
+```
+s        = SHAKE256("SFE signing key v1" || seed, 64)
+ML-DSA-65 key pair = ML-DSA.KeyGen_internal(xi = s[0:32])
+Ed25519 private key = s[32:64]
+```
+
+So every existing key can sign, and `.sfekey` files and backups do not change. `tests/data/signing-keys.json` has seeds with their `sfepub2` keys, fingerprints and a signature, checked on every platform.
 
 # Version 1 (read only)
 

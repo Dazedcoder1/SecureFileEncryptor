@@ -102,6 +102,8 @@ To decrypt, drop the `.sfep` files on the window, type the password and press **
 3. To encrypt for someone, add their public key with **Add contact**. On **Encrypt**, choose **Lock with: Public key**, tick the people (and yourself, if you want to open the file too) and press **Encrypt**.
 4. To decrypt, drop the file on the window, pick your key and type its passphrase.
 
+To show people a file came from you, pick your key under **Sign as** before you encrypt; it asks for the key's passphrase. Whoever opens the file sees **Signed by** and your name if they saved your public key, or your key's fingerprint if they didn't. Signing works with a password or with public keys, on the desktop, the website and Android.
+
 Before you rely on someone's public key, check its fingerprint with them by phone or in person. Back up your private key with **Back up private key**: without it, files encrypted for you cannot be opened.
 
 ### Sending files with a code
@@ -130,6 +132,7 @@ sfe keys new "Alice laptop"                     # create your key pair
 sfe keys export "Alice laptop" -o alice.sfepub  # share this file
 sfe keys import bob.sfepub                      # add a contact
 sfe encrypt --to Bob --to me report.pdf         # for Bob and for you
+sfe encrypt --to Bob --sign "Alice laptop" a.pdf # signed, so Bob sees it came from you
 sfe decrypt report.pdf.sfep                     # asks for your key's passphrase
 sfe keys list                                   # your keys, contacts and fingerprints
 
@@ -146,6 +149,7 @@ sfe room receive --code 7-guitar-orbit -o ~/in  # ...into ~/in
 | `-f, --force` | replace existing files instead of saving as `name (2).ext` |
 | `--hide-names` | give encrypted files random names (the real name is restored on decrypt) |
 | `--to NAME` | encrypt for a public key: a contact or key name, a fingerprint, a `.sfepub` file or `me`; repeat for more people |
+| `--sign KEY` | sign the files with one of your keys, so people who open them see who made them |
 | `--key NAME` | decrypt with this one of your keys (default: try them all) |
 | `--strong` | slower, 256 MiB key derivation for very sensitive data |
 | `--password-stdin` | read the password from the first line of stdin |
@@ -166,6 +170,7 @@ Exit codes: `0` all done, `1` some items failed, `2` usage error, `130` cancelle
 | Password hashing | Argon2id: 3 passes over 64 MiB (*Standard*) or 4 over 256 MiB (*High*, or `--strong`); scrypt where Argon2id is unavailable |
 | Keys | HKDF-SHA256 splits the password key into an encryption key and a key commitment |
 | Public keys | ML-KEM-768 + X25519 (the X-Wing hybrid) wraps a random file key for each recipient; private keys are sealed with Argon2id and AES-256-GCM |
+| Signatures (optional) | ML-DSA-65 + Ed25519 (Composite ML-DSA, RFC 10073), inside the encryption |
 | Per file | random 128-bit salt and random nonce prefix |
 | Visible without password | only the format version, and the password-hashing settings or the number of recipients |
 
