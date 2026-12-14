@@ -240,6 +240,40 @@ def test_encrypt_for_key_then_decrypt_through_ui(keys_window, qtbot, tmp_path, f
     assert dpage.key_passphrase.text() == ""
 
 
+def test_open_for_menu_items(window, tmp_path, password, fast_params):
+    plain = tmp_path / "plain.txt"
+    plain.write_text("x")
+    enc = tmp_path / "x.sfep"
+    engine.encrypt_file(plain, enc, password, params=fast_params)
+    window.open_for("encrypt", [enc])  # "Encrypt with SFE" on an encrypted file encrypts it again
+    assert window.stack.currentIndex() == PAGE_ENCRYPT
+    assert len(window.encrypt_page._rows) == 1
+    window.open_for("decrypt", [plain, enc, tmp_path / "gone.sfep"])
+    assert window.stack.currentIndex() == PAGE_DECRYPT
+    assert len(window.decrypt_page._rows) == 1
+    assert window.decrypt_page.banner.title.text() == "1 item was not added"
+    window.open_for(None, [plain])
+    assert window.stack.currentIndex() == PAGE_ENCRYPT
+    assert len(window.encrypt_page._rows) == 2
+
+
+def test_settings_menu_card(window, tmp_path, monkeypatch):
+    from sfe import menus
+
+    monkeypatch.setattr(menus.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(menus.sys, "platform", "linux")
+    page = window.settings_page
+    page._show_menu_state()
+    assert page.menu_button.text() == "Add to menu"
+    page.menu_button.click()
+    assert page.menu_button.text() == "Remove"
+    assert (tmp_path / ".local/share/nemo/actions/sfe-encrypt.nemo_action").exists()
+    page.menu_button.click()
+    assert page.menu_button.text() == "Add to menu"
+    assert page.menu_status.text() == "Removed."
+    assert not (tmp_path / ".local/share/nemo/actions/sfe-encrypt.nemo_action").exists()
+
+
 def test_sign_as_and_signed_by_through_ui(keys_window, qtbot, tmp_path, fast_params, monkeypatch):
     from sfe.core import engine, keys
     from sfe.storage.settings import LOCK_PUBLIC_KEY

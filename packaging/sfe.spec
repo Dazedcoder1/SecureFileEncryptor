@@ -30,7 +30,7 @@ EXCLUDES = [
 a = Analysis(
     [str(ROOT / "packaging" / "launch.py")],
     pathex=[str(ROOT / "src")],
-    hiddenimports=["PySide6.QtSvg", "segno", "cryptography.hazmat.primitives.asymmetric.mlkem"],
+    hiddenimports=["PySide6.QtSvg", "PySide6.QtNetwork", "sfe.gui.single", "sfe.menus", "segno", "cryptography.hazmat.primitives.asymmetric.mlkem"],
     excludes=EXCLUDES,
     noarchive=False,
 )

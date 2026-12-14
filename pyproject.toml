@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "secure-file-encryptor-pro"
 dynamic = ["version"]
 description = "Encrypt files and folders with a password or a post-quantum public key. AES-256-GCM, Argon2id, ML-KEM-768, desktop app and CLI."
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Dazedcoder" }]
 keywords = ["encryption", "aes-gcm", "argon2", "ml-kem", "kyber", "post-quantum", "security", "privacy", "desktop"]

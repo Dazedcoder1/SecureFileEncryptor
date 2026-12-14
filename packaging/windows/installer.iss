@@ -31,12 +31,23 @@ Name: "{autodesktop}\Secure File Encryptor Pro"; Filename: "{app}\SecureFileEncr
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+Name: "contextmenu"; Description: "Add ""Encrypt with SFE"" and ""Decrypt with SFE"" to the right-click menu"
 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\.sfep"; ValueType: string; ValueData: "SecureFileEncryptor.sfep"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\SecureFileEncryptor.sfep"; ValueType: string; ValueData: "Encrypted file"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\SecureFileEncryptor.sfep\DefaultIcon"; ValueType: string; ValueData: "{app}\SecureFileEncryptor.exe,0"
-Root: HKA; Subkey: "Software\Classes\SecureFileEncryptor.sfep\shell\open\command"; ValueType: string; ValueData: """{app}\SecureFileEncryptor.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\SecureFileEncryptor.sfep\shell\open\command"; ValueType: string; ValueData: """{app}\SecureFileEncryptor.exe"" gui -- ""%1"""
+; Right-click menu (Explorer). Each item opens the app with the file in its list; nothing runs until you press the button.
+Root: HKA; Subkey: "Software\Classes\*\shell\SFE.Encrypt"; ValueType: string; ValueData: "Encrypt with SFE"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\*\shell\SFE.Encrypt"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\SecureFileEncryptor.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\*\shell\SFE.Encrypt\command"; ValueType: string; ValueData: """{app}\SecureFileEncryptor.exe"" gui --encrypt -- ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\SFE.Encrypt"; ValueType: string; ValueData: "Encrypt with SFE"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\shell\SFE.Encrypt"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\SecureFileEncryptor.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\SFE.Encrypt\command"; ValueType: string; ValueData: """{app}\SecureFileEncryptor.exe"" gui --encrypt -- ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.sfep\shell\SFE.Decrypt"; ValueType: string; ValueData: "Decrypt with SFE"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.sfep\shell\SFE.Decrypt"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\SecureFileEncryptor.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.sfep\shell\SFE.Decrypt\command"; ValueType: string; ValueData: """{app}\SecureFileEncryptor.exe"" gui --decrypt -- ""%1"""; Tasks: contextmenu
 
 [Run]
 Filename: "{app}\SecureFileEncryptor.exe"; Description: "Open Secure File Encryptor Pro"; Flags: nowait postinstall skipifsilent

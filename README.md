@@ -14,6 +14,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 - **Send with a code.** On the desktop app, the website and the Android app, start a room, read out a code like `7-guitar-orbit`, and send files straight to the other device, end-to-end encrypted. See [docs/ROOMS.md](docs/ROOMS.md).
 - **Files and whole folders.** A folder becomes one `.sfep` file and comes back exactly as it was.
 - **Drag and drop.** Drop anything on the window: encrypted files go to Decrypt, everything else to Encrypt.
+- **Right-click menu.** *Encrypt with SFE* and *Decrypt with SFE* in Explorer, Finder (Quick Actions) and Linux file managers. They open the app with the files in its list.
 - **Strong by default.** AES-256-GCM with Argon2id, a memory-hard password hash that makes guessing expensive.
 - **Nothing leaks.** File names, sizes and contents are all inside the encryption. Turn on *Hide file names* and even the output file gets a random name.
 - **Tamper-proof.** Any change, truncation or reordering of an encrypted file is detected, and a wrong password is told apart from a damaged file.
@@ -53,7 +54,7 @@ npm test         # unit tests
 
 ## Install
 
-**Download:** ready-made apps for Windows (installer or portable), macOS and Linux are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest). See [Verify your download](#verify-your-download) to check them.
+**Download:** ready-made apps for Windows (installer or portable), macOS and Linux (an AppImage or a folder archive) are attached to each [release](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest). On Linux, make the AppImage runnable (`chmod +x SecureFileEncryptor-x86_64.AppImage`) and open it. See [Verify your download](#verify-your-download) to check them.
 
 **From source** (Python 3.11.4 or newer):
 
@@ -95,6 +96,16 @@ To decrypt, drop the `.sfep` files on the window, type the password and press **
 
 > **There is no password recovery.** If the password is lost, the data is gone. Keep it in a password manager.
 
+### Right-click menu
+
+Turn it on in **Settings → Right-click menu** (or run `sfe menu add`). Right-click files or folders and choose **Encrypt with SFE**, or right-click `.sfep` files and choose **Decrypt with SFE**. The app opens with them in its list; nothing happens until you type the password and press the button. If the app is already open, the files join that window.
+
+- **Windows:** Explorer's right-click menu. On Windows 11 it is under **Show more options**. The installer can add the items for everyone (it asks); `sfe menu add` adds them for your user only.
+- **macOS:** two Quick Actions, under **Quick Actions** in Finder's right-click menu. Move the app to Applications before turning this on, because the items point to where the app is.
+- **Linux:** Files (Nautilus) and Caja list them under **Scripts**; Nemo and Dolphin show them directly. Restart the file manager once if they don't appear (`nautilus -q`). If you run the AppImage, turn this on from the AppImage and keep it in the same place.
+
+`sfe menu remove` (or **Remove** in Settings) takes them away again. Both only touch the items this app added.
+
 ### Sharing with public keys
 
 1. Open **Keys** and press **Create key**. Give it a name and a passphrase; the passphrase protects the key on this computer.
@@ -125,6 +136,7 @@ sfe encrypt report.pdf photos/              # prompts for the password
 sfe encrypt -o ~/vault --hide-names *.pdf   # random output names, into ~/vault
 sfe decrypt photos.sfep                     # restores the photos/ folder
 sfe info photos.sfep                        # format and settings, no password needed
+sfe menu add                                # "Encrypt with SFE" in the right-click menu (menu remove / status)
 
 # in scripts: read the password from stdin
 printf '%s\n' "$PASS" | sfe encrypt --password-stdin backup.tar
@@ -193,8 +205,9 @@ src/sfe/
   cli.py       the sfe command
   updates.py   the opt-in check for a newer release
 tests/         pytest suite (core, CLI, storage and GUI)
-packaging/     PyInstaller spec, Windows installer, Linux desktop entry
-scripts/       build.py, checksums.py, make_icons.py, screenshots.py
+packaging/     PyInstaller spec, Windows installer, Linux desktop entry and AppStream data, F-Droid draft
+scripts/       build.py, checksums.py, make_icons.py, screenshots.py, appimage.py, store_images.py, store_manifests.py
+fastlane/      F-Droid listing (text and pictures); see docs/STORE.md
 web/           the browser version, including rooms (web/src/rooms/)
 android/       the Android app
 relay/         the room server (Cloudflare Worker)
@@ -217,7 +230,15 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
 2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
 
-The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app and the Linux archive, and the *Android app* workflow builds the APK. Both take the version from the tag, attach their files to the release with a GitHub attestation for each, and then refresh `SHA256SUMS` on the release (the *Release checksums* workflow, which can also be run by hand for a tag). The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app, the Linux AppImage and archive, and the *Android app* workflow builds the APK. Both take the version from the tag, attach their files to the release with a GitHub attestation for each, and then refresh `SHA256SUMS` on the release (the *Release checksums* workflow, which can also be run by hand for a tag). The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
+
+## App stores
+
+What is ready for F-Droid, winget, Homebrew and Linux, and what is left to submit: [docs/STORE.md](docs/STORE.md).
+
+## Licence
+
+GNU General Public License, version 3 or later. See [LICENSE](LICENSE).
 
 ### Security review
 
