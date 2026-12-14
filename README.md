@@ -162,6 +162,10 @@ sfe room receive --code 7-guitar-orbit -o ~/in  # ...into ~/in
 
 Exit codes: `0` all done, `1` some items failed, `2` usage error, `130` cancelled.
 
+## Privacy
+
+No accounts, no analytics, no tracking. Files are encrypted on your device and never uploaded; the apps only go online for Rooms or, if you turn it on, a daily check for new versions. The [privacy policy](https://dazedcoder1.github.io/SecureFileEncryptor/privacy.html) says what the apps keep on your device and what the room server and STUN server see.
+
 ## How it protects your data
 
 | | |
