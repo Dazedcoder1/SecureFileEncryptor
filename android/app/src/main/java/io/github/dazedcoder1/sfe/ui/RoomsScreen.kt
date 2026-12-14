@@ -30,6 +30,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Login
@@ -45,6 +47,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +79,11 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) rooms.add(uris)
     }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) rooms.addFolder(tree)
+    }
+    // Parts of files kept from a transfer that stopped part way, in the save folder.
+    LaunchedEffect(vm.outputTree) { rooms.refreshUnfinished() }
     var confirmLeave by remember { mutableStateOf(false) }
     if (confirmLeave) {
         AlertDialog(
@@ -105,6 +113,23 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                 }
             }
             return@PageList
+        }
+
+        rooms.unfinished?.let { left ->
+            item {
+                SfeCard {
+                    SectionTitle("Unfinished from earlier")
+                    val saved = Formatter.formatShortFileSize(context, left.saved)
+                    val size = Formatter.formatShortFileSize(context, left.size)
+                    Text(
+                        "${left.arrived} of ${left.files} ${if (left.files == 1) "file" else "files"} arrived ($saved of $size). " +
+                            "If the same files are sent again, they continue where they stopped. What arrived is kept for 24 hours.",
+                        color = p.muted, fontSize = 13.sp, lineHeight = 18.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SecondaryButton("Discard", null, { rooms.discardUnfinished() }, enabled = rooms.state != State.CONNECTED || !rooms.busy)
+                }
+            }
         }
 
         when (rooms.state) {
@@ -234,12 +259,17 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                         SfeCard {
                             SectionTitle("They want to send you")
                             val size = Formatter.formatShortFileSize(context, offer.total)
+                            val tops = offer.files.mapNotNull { it.folders.firstOrNull() }.distinct()
                             Text(
-                                if (offer.files.size == 1) "${offer.files[0].name} ($size)" else "${offer.files.size} files, $size in all",
+                                when {
+                                    tops.isNotEmpty() -> "${offer.files.size} ${if (offer.files.size == 1) "file" else "files"} in ${tops.joinToString(", ")}, $size in all"
+                                    offer.files.size == 1 -> "${offer.files[0].name} ($size)"
+                                    else -> "${offer.files.size} files, $size in all"
+                                },
                                 color = p.text, fontWeight = FontWeight.SemiBold,
                             )
                             offer.files.take(5).takeIf { offer.files.size > 1 }?.forEach {
-                                Text("• ${it.name}", color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("• ${(it.folders + it.name).joinToString("/")}", color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (offer.files.size > 5) Text("and ${offer.files.size - 5} more", color = p.muted, fontSize = 13.sp)
                             Spacer(Modifier.height(10.dp))
@@ -265,13 +295,14 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                     SfeCard {
                         SectionTitle("Send files")
                         if (rooms.queue.isEmpty()) {
-                            Text("Pick files to send. They see the names and sizes and choose whether to accept.", color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                            Text("Pick files or a folder to send. They see the names and sizes and choose whether to accept.", color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
                         }
                         rooms.queue.forEach { f ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.InsertDriveFile, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                                Icon(if (f.folder) Icons.Outlined.Folder else Icons.Outlined.InsertDriveFile, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                                 Text(f.name, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f))
-                                Text(Formatter.formatShortFileSize(context, f.size ?: 0), color = p.muted, fontSize = 12.sp)
+                                val size = Formatter.formatShortFileSize(context, f.size)
+                                Text(if (f.folder) "${f.files.size} ${if (f.files.size == 1) "file" else "files"} · $size" else size, color = p.muted, fontSize = 12.sp)
                                 IconButton(onClick = { rooms.remove(f.uri) }, enabled = rooms.sending == null, modifier = Modifier.size(36.dp)) {
                                     Icon(Icons.Outlined.Close, contentDescription = "Remove ${f.name}", tint = p.muted, modifier = Modifier.size(18.dp))
                                 }
@@ -280,8 +311,12 @@ fun RoomsScreen(vm: MainViewModel, chooseSaveFolder: () -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SecondaryButton("Add files", Icons.Outlined.Add, { pick.launch(arrayOf("*/*")) }, enabled = rooms.sending == null)
+                            SecondaryButton("Add folder", Icons.Outlined.CreateNewFolder, { pickFolder.launch(null) }, enabled = rooms.sending == null)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PrimaryButton(
-                                if (rooms.queue.size > 1) "Send ${rooms.queue.size} files" else "Send",
+                                if (rooms.queuedFiles > 1) "Send ${rooms.queuedFiles} files" else "Send",
                                 Icons.Outlined.SwapHoriz,
                                 enabled = rooms.queue.isNotEmpty() && rooms.sending == null,
                                 onClick = { rooms.send() },

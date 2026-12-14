@@ -3,7 +3,7 @@
 // starts a room, another device joins with the code, and files go both ways.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { File as NodeFile } from 'node:buffer';
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { RoomSession } from '../src/rooms/session.js';
 
 // jsdom's own File has no arrayBuffer(); real browsers' do, like Node's.
@@ -113,6 +113,63 @@ describe.skipIf(!haveRelay)('the Rooms page', () => {
     $('room-leave').click();
     expect(await left).toBe('peer-left');
     expect(visible('room-start')).toBe(true);
+  }, 60_000);
+
+  it('sends a folder and saves a received folder as a .zip with its folders', async () => {
+    $('room-host').click();
+    await until(() => visible('room-wait') && /^\d+-[a-z]+-[a-z]+$/.test(text('room-code')), 'the room code');
+    const other = new RoomSession({ relayUrl: relay.url, app: 'desktop' });
+    const got = [];
+    other.on('offer', (o) => other.accept(o.id));
+    other.on('file', (f) => got.push(f));
+    await other.join(text('room-code'));
+    await until(() => text('room-status-title') === 'Connected', 'Connected');
+
+    // The page picks a folder.
+    const picked = (path, body) => {
+      const f = new File([body], path.split('/').pop());
+      Object.defineProperty(f, 'webkitRelativePath', { value: path });
+      return f;
+    };
+    const input = $('room-folder-input');
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [picked('Trip/Day 1/a.jpg', 'aaa'), picked('Trip/notes.txt', 'nn')],
+    });
+    input.dispatchEvent(new Event('change'));
+    expect($('room-queue').textContent).toContain('Trip');
+    expect(text('room-send-label')).toBe('Send 2 files');
+    $('room-send').click();
+    await until(() => $('room-transfers').textContent.includes('Sent'), 'Sent');
+    expect(got.map((f) => [f.folders.join('/'), f.name])).toEqual([
+      ['Trip/Day 1', 'a.jpg'],
+      ['Trip', 'notes.txt'],
+    ]);
+
+    // The other device sends a folder back. (Received files are kept as Blobs; jsdom's Blob
+    // has no stream(), which the .zip needs, so use Node's, like a real browser's.)
+    vi.stubGlobal('Blob', NodeBlob);
+    const back = (name, folders, body) => Object.assign(new File([body], name), { folders });
+    const sending = other.send([back('x.txt', ['Album'], 'x'), back('y.txt', ['Album', 'Old'], 'y'), back('x.txt', ['Album'], 'z')]);
+    await until(() => visible('room-offer'), 'the offer');
+    expect($('room-offer-list').textContent).toContain('Album/Old/y.txt');
+    $('room-accept').click();
+    expect(await sending).toBe('sent');
+    await until(() => $('room-transfers').textContent.includes('3 files'), 'the received folder');
+    const save = [...$('room-transfers').querySelectorAll('button')].find((b) => b.textContent.includes('Save as .zip'));
+    const before = saved.length;
+    save.click();
+    await until(() => saved.length > before, 'the saved .zip');
+    expect(saved.at(-1).name).toBe('Album.zip');
+    const { zipEntries } = await import('../src/rooms/ui.js');
+    expect(zipEntries([{ name: 'x.txt', folders: ['Album'] }, { name: 'y.txt', folders: ['Album', 'Old'] }, { name: 'x.txt', folders: ['Album'] }, { name: 'n' }]).map((e) => e.name)).toEqual([
+      'Album/x.txt',
+      'Album/Old/y.txt',
+      'Album/x (2).txt',
+      'n',
+    ]);
+    vi.unstubAllGlobals();
+    $('room-leave').click();
   }, 60_000);
 
   it('explains a code that is not right', async () => {

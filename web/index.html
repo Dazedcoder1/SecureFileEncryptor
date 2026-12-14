@@ -233,12 +233,14 @@
               <div class="col-main">
                 <div class="dropzone" id="room-drop" tabindex="0">
                   <span class="drop-icon" data-icon="send"></span>
-                  <div class="drop-title" id="room-drop-title">Drop files to send</div>
+                  <div class="drop-title" id="room-drop-title">Drop files or folders to send</div>
                   <div class="muted drop-sub">The other device is asked before anything is sent.</div>
                   <div class="drop-actions">
                     <button class="btn" id="room-add"><span data-icon="file"></span>Add files</button>
+                    <button class="btn" id="room-add-folder"><span data-icon="folder"></span>Add folder</button>
                   </div>
                   <input type="file" id="room-file-input" multiple hidden />
+                  <input type="file" id="room-folder-input" webkitdirectory multiple hidden />
                 </div>
                 <div class="list-head" id="room-transfers-head" hidden>
                   <span class="section-title">FILES</span>
