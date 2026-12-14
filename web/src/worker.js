@@ -1,7 +1,8 @@
 // Runs encryption and decryption off the main thread so the page stays responsive.
 import { decryptFile, encryptFile, encryptFolder, folderToZip } from './core/sfep.js';
 import { SfeError } from './core/errors.js';
-import { createKey, unlockKey } from './core/keys.js';
+import { createKey, keyFileInfo, keyId, unlockKey } from './core/keys.js';
+import { openKey, PASSKEY, sealCopy } from './core/unlock.js';
 import { LEVELS } from './core/format.js';
 import { folderOutput } from './save.js';
 
@@ -13,7 +14,11 @@ const unlocked = new Map();
 function unlockFor(msg) {
   const id = `${msg.run}:${msg.key.id}`;
   if (!unlocked.has(id)) {
-    const p = unlockKey(msg.key.file, msg.key.passphrase).then((k) => [k.seed]);
+    const p = (
+      msg.key.passkey
+        ? openKey(msg.key.passkey.copy, msg.key.passkey.output, keyFileInfo(msg.key.file))
+        : unlockKey(msg.key.file, msg.key.passphrase)
+    ).then((k) => [k.seed]);
     p.catch(() => unlocked.delete(id));
     unlocked.set(id, p);
   }
@@ -48,6 +53,23 @@ self.onmessage = async (event) => {
       // Keys get the Standard setting, as on the desktop.
       const key = await createKey(msg.name, msg.passphrase, { params: LEVELS.standard });
       self.postMessage({ type: 'done', id: msg.id, result: key });
+      return;
+    } else if (msg.type === 'check-key') {
+      await unlockKey(msg.file, msg.passphrase); // throws for a wrong passphrase
+      self.postMessage({ type: 'done', id: msg.id, result: true });
+      return;
+    } else if (msg.type === 'seal-unlock') {
+      // Passkey unlock: the passphrase proves it's your key, then the seed is sealed with
+      // the passkey's secret. Only the sealed copy goes back to the page.
+      const key = await unlockKey(msg.file, msg.passphrase);
+      const copy = await sealCopy({
+        output: msg.output,
+        seed: key.seed,
+        keyId: keyId(key.publicKey),
+        credential: msg.credential,
+        kind: PASSKEY,
+      });
+      self.postMessage({ type: 'done', id: msg.id, result: copy });
       return;
     } else if (msg.type === 'encrypt') {
       const options = { ...opts, level: msg.level, hideName: msg.hideName, recipients: msg.recipients };

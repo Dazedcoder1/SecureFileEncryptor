@@ -7,6 +7,7 @@ import { policyIssues } from '../core/passwords.js';
 import { safeFilename } from '../core/names.js';
 import { drawQr, fingerprintText } from '../qr.js';
 import { canScan, scan } from '../scan.js';
+import { createPasskey, passkeySupported } from './passkey.js';
 
 const $ = (id) => document.getElementById(id);
 let h; // helpers from main.js: el, saveBlob, runJob, onChange
@@ -15,6 +16,8 @@ let storeError = '';
 let mine = [];
 let contacts = [];
 let creating = false;
+let passkeyKey = null; // the key the passkey dialog is for
+let passkeyBusy = false;
 
 /** The open key store, or null with storeError set when this browser can't keep keys. */
 export async function keyStore() {
@@ -95,8 +98,15 @@ function render() {
     const sub = h.el('div', 'item-sub');
     sub.append(fp(key.fingerprint));
     if (created) sub.append(h.el('div', 'small', created));
+    if (key.passkey) sub.append(h.el('div', 'small', 'Opens with a passkey in this browser.'));
+    const passkeyButtons = !passkeySupported()
+      ? []
+      : key.passkey
+        ? [button('Passkey off', 'shield', () => passkeyOff(key), 'Stop opening this key with a passkey')]
+        : [button('Passkey', 'shield', () => showPasskey(key), 'Open this key with a passkey instead of the passphrase')];
     list.append(
       row('key', key.name, sub, [
+        ...passkeyButtons,
         button('QR', 'qr', () => showQr(key), 'Show the fingerprint as a QR code'),
         button('Copy', 'copy', () => copyPublic(key.publicKey, key.name), 'Copy public key'),
         button('Share', 'upload', () => savePublic(key), 'Save public key to share'),
@@ -200,6 +210,53 @@ async function removeContact(c) {
   if (!window.confirm(`Remove “${c.name}” from your contacts?\n\nYou can add their key again later.`)) return;
   await store.removeContact(c.id);
   await refresh();
+}
+
+// ---------------------------------------------------------------- passkey unlock
+
+function showPasskey(key) {
+  passkeyKey = key;
+  $('passkey-title').textContent = `Unlock “${key.name}” with a passkey`;
+  $('passkey-pass').value = '';
+  $('passkey-issue').hidden = true;
+  $('passkey-dialog').showModal();
+  $('passkey-pass').focus();
+}
+
+function passkeyIssue(text) {
+  $('passkey-issue').textContent = text;
+  $('passkey-issue').hidden = false;
+}
+
+async function passkeyOn() {
+  const key = passkeyKey;
+  const passphrase = $('passkey-pass').value;
+  if (!key || passkeyBusy) return;
+  if (!passphrase) return passkeyIssue("Enter the key's passphrase first.");
+  passkeyBusy = true;
+  $('passkey-on').disabled = true;
+  try {
+    // The passphrase is checked before a passkey is made, so a typo doesn't leave a stray passkey.
+    await h.runJob({ type: 'check-key', file: key.file, passphrase });
+    const { credential, output } = await createPasskey(key);
+    const copy = await h.runJob({ type: 'seal-unlock', file: key.file, passphrase, credential, output });
+    await store.setUnlock(copy);
+    $('passkey-dialog').close();
+    await refresh();
+    banner(`“${key.name}” now opens with your passkey`, 'On the Decrypt page, choose Use passkey instead. The passphrase still works.');
+  } catch (err) {
+    if (err.code !== 'cancelled') passkeyIssue(err.message);
+  } finally {
+    passkeyBusy = false;
+    $('passkey-on').disabled = false;
+  }
+}
+
+async function passkeyOff(key) {
+  if (!window.confirm(`Stop opening “${key.name}” with a passkey?\n\nThe passphrase still works. You can turn the passkey on again later.`)) return;
+  await store.removeUnlock(key.id);
+  await refresh();
+  banner(`“${key.name}” opens with its passphrase only`, 'You can also delete the passkey from your browser or password manager.');
 }
 
 // ---------------------------------------------------------------- create
@@ -318,6 +375,10 @@ export function initKeys(helpers) {
   $('fp-scan').hidden = !canScan();
   $('fp-scan').addEventListener('click', scanFingerprint);
   $('qr-close').addEventListener('click', () => $('qr-dialog').close());
+  $('passkey-on').addEventListener('click', passkeyOn);
+  $('passkey-cancel').addEventListener('click', () => $('passkey-dialog').close());
+  $('passkey-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') passkeyOn(); });
+  $('passkey-pass').addEventListener('input', () => { $('passkey-issue').hidden = true; });
   $('contact-open').addEventListener('click', () => $('contact-input').click());
   $('contact-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];

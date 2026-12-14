@@ -69,6 +69,34 @@ describe('key store', () => {
     store.close();
   });
 
+  it('keeps a passkey unlock copy per key, and deletes it with the key', async () => {
+    const idb = new IDBFactory();
+    // A store made by the earlier version (no unlock store) is upgraded in place.
+    await new Promise((resolve) => {
+      const req = idb.open('sfe-keys', 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('mine', { keyPath: 'id' });
+        req.result.createObjectStore('contacts', { keyPath: 'id' });
+      };
+      req.onsuccess = () => { req.result.close(); resolve(); };
+    });
+    const store = await openKeyStore(idb);
+    const me = await createKey('Me', 'a passphrase', { params: FAST });
+    const { id } = await store.addMine(me.file);
+    expect((await store.mine())[0].passkey).toBe(null);
+    const copy = { v: 1, kind: 'passkey', key: id, credential: 'AQI', salt: 'x', nonce: 'y', copy: 'z', added: 1 };
+    await store.setUnlock(copy);
+    expect((await store.mine())[0].passkey).toEqual(copy);
+    await expect(store.setUnlock({ ...copy, key: 'f'.repeat(20) })).rejects.toThrow(/not in this browser/);
+    await store.removeUnlock(id);
+    expect((await store.mine())[0].passkey).toBe(null);
+    await store.setUnlock(copy);
+    await store.removeMine(id);
+    await store.addMine(me.file);
+    expect((await store.mine())[0].passkey).toBe(null); // gone with the key
+    store.close();
+  });
+
   it('says so when the browser has no storage', async () => {
     await expect(openKeyStore(null)).rejects.toMatchObject({ code: 'unsupported' });
   });

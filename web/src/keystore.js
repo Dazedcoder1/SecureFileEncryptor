@@ -2,6 +2,7 @@
 //
 //   mine      your key pairs, stored only as the passphrase-encrypted .sfekey bytes
 //   contacts  other people's public keys, as their public key text
+//   unlock    passkey unlock copies of your keys (core/unlock.js), one per key at most
 //
 // Each record's id is the key's fingerprint without spaces, so a key is never stored
 // twice. Nothing here is ever sent anywhere. Clearing the site's data deletes the keys,
@@ -10,7 +11,7 @@ import { SfeError } from './core/errors.js';
 import { fingerprint, keyFileInfo, keyId, parsePublicKey, publicKeyText } from './core/keys.js';
 
 const DB = 'sfe-keys';
-const VERSION = 1;
+const VERSION = 2; // 2 added the unlock store
 
 function request(req) {
   return new Promise((resolve, reject) => {
@@ -27,6 +28,7 @@ export async function openKeyStore(idb = globalThis.indexedDB) {
     const db = open.result;
     if (!db.objectStoreNames.contains('mine')) db.createObjectStore('mine', { keyPath: 'id' });
     if (!db.objectStoreNames.contains('contacts')) db.createObjectStore('contacts', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('unlock')) db.createObjectStore('unlock', { keyPath: 'id' });
   };
   let db;
   try {
@@ -46,13 +48,22 @@ export async function openKeyStore(idb = globalThis.indexedDB) {
   const all = (store) => tx(store, 'readonly', (s) => s.getAll());
 
   return {
-    /** Your keys: { id, name, created, fingerprint, publicKey, file }, oldest first. */
+    /** Your keys: { id, name, created, fingerprint, publicKey, file, passkey }, oldest first. */
     async mine() {
-      const rows = await all('mine');
+      const [rows, unlocks] = await Promise.all([all('mine'), all('unlock')]);
+      const copies = new Map(unlocks.map((u) => [u.id, u.copy]));
       return rows
         .map(({ id, file }) => {
           const info = keyFileInfo(file);
-          return { id, name: info.name || 'Unnamed key', created: info.created, fingerprint: fingerprint(info.publicKey), publicKey: info.publicKey, file };
+          return {
+            id,
+            name: info.name || 'Unnamed key',
+            created: info.created,
+            fingerprint: fingerprint(info.publicKey),
+            publicKey: info.publicKey,
+            file,
+            passkey: copies.get(id) || null,
+          };
         })
         .sort((a, b) => a.created - b.created || a.name.localeCompare(b.name));
     },
@@ -67,6 +78,18 @@ export async function openKeyStore(idb = globalThis.indexedDB) {
 
     async removeMine(id) {
       await tx('mine', 'readwrite', (s) => s.delete(id));
+      await tx('unlock', 'readwrite', (s) => s.delete(id));
+    },
+
+    /** Keeps a passkey unlock copy for one of your keys, replacing any earlier one. */
+    async setUnlock(copy) {
+      const mine = await tx('mine', 'readonly', (s) => s.get(copy.key));
+      if (!mine) throw new SfeError('invalid-key', 'That key is not in this browser.');
+      await tx('unlock', 'readwrite', (s) => s.put({ id: copy.key, copy }));
+    },
+
+    async removeUnlock(id) {
+      await tx('unlock', 'readwrite', (s) => s.delete(id));
     },
 
     /** People's public keys: { id, name, fingerprint, publicKey, text }, by name. */
