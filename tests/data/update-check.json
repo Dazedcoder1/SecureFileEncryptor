@@ -1,0 +1,21 @@
+{
+  "comment": "Shared cases for the update check (Python, Android). tag: the latest release's tag_name; current: the app's version; newer: whether to show a notice. A tag that isn't vMAJOR.MINOR.PATCH never shows one.",
+  "cases": [
+    {"tag": "v2.1.1", "current": "2.1.0", "newer": true},
+    {"tag": "v2.2.0", "current": "2.1.9", "newer": true},
+    {"tag": "v3.0.0", "current": "2.10.10", "newer": true},
+    {"tag": "v2.10.0", "current": "2.9.0", "newer": true},
+    {"tag": "v2.1.0", "current": "2.1.0", "newer": false},
+    {"tag": "v2.0.9", "current": "2.1.0", "newer": false},
+    {"tag": "v1.99.99", "current": "2.0.0", "newer": false},
+    {"tag": "Securitythree", "current": "2.0.0", "newer": false},
+    {"tag": "2.2.0", "current": "2.1.0", "newer": false},
+    {"tag": "v2.2", "current": "2.1.0", "newer": false},
+    {"tag": "v2.2.0-beta", "current": "2.1.0", "newer": false},
+    {"tag": "v02.2.0", "current": "2.1.0", "newer": false},
+    {"tag": "v2.2.0\n", "current": "2.1.0", "newer": false},
+    {"tag": "v9999.0.0", "current": "2.1.0", "newer": false},
+    {"tag": "", "current": "2.1.0", "newer": false},
+    {"tag": null, "current": "2.1.0", "newer": false}
+  ]
+}
