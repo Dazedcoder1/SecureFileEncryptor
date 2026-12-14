@@ -233,7 +233,7 @@ On Linux, Qt needs a few system libraries: `sudo apt install libegl1 libgl1 libx
 ### Releasing
 
 1. On `main`, set the version and move the CHANGELOG's *Unreleased* entries under a heading with that version (`## 2.1.1`). `python scripts/version.py stamp --tag v2.1.1` writes it into `VERSION` and the copies in `src/sfe/__init__.py` and `web/package.json`.
-2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. Tags in any other form stop the release builds.
+2. Publish a GitHub release with the tag `v` + that version, for example `v2.1.1`. A tag with another name still builds, with the version from the `VERSION` file, but the store files in `packaging/` need `v` tags. If a release ends up with no downloads, run *Build apps* and *Android app* by hand with its tag.
 
 The *Build apps* workflow then builds the Windows installer and portable zip, the macOS app, the Linux AppImage and archive, and the *Android app* workflow builds the APK. Both take the version from the tag, attach their files to the release with a GitHub attestation for each, and then refresh `SHA256SUMS` on the release (the *Release checksums* workflow, which can also be run by hand for a tag). The website is built from `main`, so it shows the `VERSION` file. Each app shows its version in Settings or About.
 

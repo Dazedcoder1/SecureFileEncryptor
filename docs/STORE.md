@@ -16,8 +16,9 @@ and the AppStream data ask for the licence's name; all the files here use that o
 ## Release tags
 
 The store files point at a release's own downloads, so releases need tags like `v2.1.0`
-(see "Making a release" in the README). Release 2.0.2 was tagged `Securitythree`, which the
-F-Droid update check and the manifest script below don't understand.
+(see "Making a release" in the README). Releases 2.0.2 and 2.2.0 were tagged `Securitythree` and
+`Securityfour`. The apps build fine from those (they take the version from the VERSION file), but
+the F-Droid update check and the manifest script below only understand `v` tags.
 
 ## F-Droid
 
@@ -88,7 +89,7 @@ Flathub submission would start from later.
 
 ## Checklist of what only you can do
 
-- [ ] Tag the next release `v2.2.0`
+- [ ] Tag the next release like `v2.2.1`
 - [ ] F-Droid: GitLab account, merge request to fdroiddata
 - [ ] winget: pull request to microsoft/winget-pkgs
 - [ ] Homebrew: create the `homebrew-tap` repository and add the cask
