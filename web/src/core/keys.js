@@ -15,6 +15,7 @@ import { LEVELS, validateParams } from './format.js';
 import { deriveMasterKey, equalBytes, hkdf, importAesKey, passwordBytes, subtle } from './kdf.js';
 import { checkPublicKey, newSeed, PUBLIC_KEY_SIZE, publicKeyOf, SEED_SIZE } from './pq.js';
 import { checkSigningKey, SIGNING_KEY_SIZE, signingKeyOf } from './sig.js';
+import { N_, fill } from './text.js';
 
 export const KEM_XWING = 1;
 export const PUBLIC_PREFIX = 'sfepub1'; // encryption key only
@@ -32,9 +33,9 @@ const FINGERPRINT_DOMAIN = enc.encode('SFE public key fingerprint v1');
 const FINGERPRINT_DOMAIN_V2 = enc.encode('SFE public key fingerprint v2');
 const TAG = 16;
 
-const damagedPublic = () => invalidKey('This public key is damaged (it may have been copied incompletely).');
-const damagedPrivate = () => invalidKey('This private key file is damaged.');
-const unknownKem = () => invalidKey('This key uses a kind of encryption this version of the app does not know.');
+const damagedPublic = () => invalidKey(N_('This public key is damaged (it may have been copied incompletely).'));
+const damagedPrivate = () => invalidKey(N_('This private key file is damaged.'));
+const unknownKem = () => invalidKey(N_('This key uses a kind of encryption this version of the app does not know.'));
 
 const concat = (...parts) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -112,14 +113,14 @@ export function decodePublicKeyLine(line) {
   let signed;
   if (text.startsWith(PUBLIC_PREFIX_V2)) signed = true;
   else if (text.startsWith(PUBLIC_PREFIX)) signed = false;
-  else throw invalidKey('This is not a Secure File Encryptor public key.');
+  else throw invalidKey(N_('This is not a Secure File Encryptor public key.'));
   const raw = fromB64url(text.slice(PUBLIC_PREFIX.length));
   if (raw.length < 6) throw damagedPublic();
   const body = raw.subarray(0, raw.length - 4);
   if (!equalBytes(sha256(body).subarray(0, 4), raw.subarray(raw.length - 4))) throw damagedPublic();
   if (body[0] !== KEM_XWING) throw unknownKem();
   if (body.length !== 1 + PUBLIC_KEY_SIZE + (signed ? SIGNING_KEY_SIZE : 0)) {
-    throw invalidKey('This public key has the wrong length.');
+    throw invalidKey(N_('This public key has the wrong length.'));
   }
   const key = body.slice(1, 1 + PUBLIC_KEY_SIZE);
   checkPublicKey(key);
@@ -150,14 +151,14 @@ export function parsePublicKey(text) {
     }
     if (keyLine !== null) {
       if (line.startsWith(PUBLIC_PREFIX) || line.startsWith(PUBLIC_PREFIX_V2)) {
-        throw invalidKey('This text holds more than one public key. Add them one at a time.');
+        throw invalidKey(N_('This text holds more than one public key. Add them one at a time.'));
       }
       keyLine += line; // a key wrapped over several lines
     } else {
       keyLine = line;
     }
   }
-  if (keyLine === null) throw invalidKey('No public key was found in this text.');
+  if (keyLine === null) throw invalidKey(N_('No public key was found in this text.'));
   const { key, signingKey } = decodePublicKeyLine(keyLine);
   return { key, name: cleanName(name), signingKey };
 }
@@ -173,10 +174,10 @@ async function fileKey(passphrase, salt, params) {
 function parseKeyFile(data) {
   if (!(data instanceof Uint8Array)) data = new Uint8Array(data);
   if (data.length < PRIV_HEAD_SIZE || !isKeyFile(data)) {
-    throw invalidKey('This is not a Secure File Encryptor private key file.');
+    throw invalidKey(N_('This is not a Secure File Encryptor private key file.'));
   }
   const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  if (data[4] !== PRIV_VERSION) throw invalidKey('This private key was made by a newer version of the app.');
+  if (data[4] !== PRIV_VERSION) throw invalidKey(N_('This private key was made by a newer version of the app.'));
   if (data[5] !== KEM_XWING) throw unknownKem();
   const params = { kdfId: data[6], timeCost: dv.getUint32(7), memory: dv.getUint32(11), parallelism: data[15] };
   const salt = data.slice(16, 32);
@@ -254,7 +255,7 @@ export async function unlockKey(data, passphrase) {
       await subtle().decrypt({ name: 'AES-GCM', iv: nonce, additionalData: clear, tagLength: 128 }, key, sealed),
     );
   } catch {
-    throw new SfeError('wrong-password', `The passphrase for the key “${info.name || 'unnamed'}” is incorrect.`);
+    throw new SfeError('wrong-password', fill(N_('The passphrase for the key “{name}” is incorrect.'), { name: info.name || 'unnamed' }));
   }
   if (!equalBytes(publicKeyOf(seed), info.publicKey)) throw damagedPrivate();
   return { seed, name: info.name, created: info.created, publicKey: info.publicKey, signingKey: signingKeyOf(seed) };

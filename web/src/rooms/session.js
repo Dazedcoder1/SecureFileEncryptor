@@ -8,6 +8,7 @@ import { makeCode, nameplateFor, parseCode } from './code.js';
 import { finish, passwordScalar, sameBytes, start, trafficKeys } from './spake2.js';
 import { createSHA256 } from 'hash-wasm';
 import { safeFilename, safeFolders } from '../core/names.js';
+import { N_, fill } from '../core/text.js';
 
 export const PROTOCOL = 1; // "v" in hello; never changes
 export const PROTOCOL_MAX = 2; // "max" in hello: protocol 2 adds folders and continuing (docs/ROOMS.md)
@@ -36,26 +37,26 @@ const RING_BYTES = 12 * 1024 * 1024; // sent frames kept to send again after a d
 const PONG_LATE_MS = 20_000; // a ping unanswered this long: the connection is gone
 
 export const MESSAGES = {
-  'no-room': "There's no room with that code. Check the number, or ask for a new code.",
-  full: 'Someone has already joined that room. Ask the sender for a new code.',
+  'no-room': N_("There's no room with that code. Check the number, or ask for a new code."),
+  full: N_('Someone has already joined that room. Ask the sender for a new code.'),
   'wrong-code':
-    "The code didn't match, so the room closed. If you typed it, check it with the other person. A new room is needed either way.",
-  'peer-left': 'The other device left the room.',
-  expired: 'The room closed because it was open too long.',
-  'too-large': 'The room closed: a message was too large.',
-  taken: 'Could not open a room right now. Try again.',
-  network: "Couldn't reach the room server. Check your internet connection and try again.",
-  timeout: 'The other device stopped responding.',
-  protocol: 'The other device sent something this version does not understand.',
-  'direct-lost': 'The direct connection to the other device dropped.',
-  'away-too-long': "The other device didn't come back in time, so the room closed.",
-  'lost-connection': "This device lost its connection to the room and couldn't get back in time, so the room closed.",
-  'bad-request': 'The room server refused the request.',
-  'too-many': 'Too many attempts from this network. Try again later.',
+    N_("The code didn't match, so the room closed. If you typed it, check it with the other person. A new room is needed either way."),
+  'peer-left': N_('The other device left the room.'),
+  expired: N_('The room closed because it was open too long.'),
+  'too-large': N_('The room closed: a message was too large.'),
+  taken: N_('Could not open a room right now. Try again.'),
+  network: N_("Couldn't reach the room server. Check your internet connection and try again."),
+  timeout: N_('The other device stopped responding.'),
+  protocol: N_('The other device sent something this version does not understand.'),
+  'direct-lost': N_('The direct connection to the other device dropped.'),
+  'away-too-long': N_("The other device didn't come back in time, so the room closed."),
+  'lost-connection': N_("This device lost its connection to the room and couldn't get back in time, so the room closed."),
+  'bad-request': N_('The room server refused the request.'),
+  'too-many': N_('Too many attempts from this network. Try again later.'),
   'host-away':
-    "The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join.",
+    N_("The device that made this room isn't answering anymore. Its page may have gone to sleep. Ask them for a new code, and to keep the room open on screen until you join."),
   asleep:
-    'The room closed because this page was asleep when the other device tried to join. Start a new room, and keep this page open on screen until they join.',
+    N_('The room closed because this page was asleep when the other device tried to join. Start a new room, and keep this page open on screen until they join.'),
 };
 
 /** The message for a relay notice: newer relays explain more in 'why'. */
@@ -828,9 +829,9 @@ export class RoomSession extends Emitter {
     if (this.outgoing) throw new Error('Already sending');
     const two = this.proto >= 2;
     const limit = two ? MAX_FILES_2 : MAX_FILES;
-    if (!files.length || files.length > limit) throw new Error(`Send between 1 and ${limit.toLocaleString('en')} files at a time.`);
+    if (!files.length || files.length > limit) throw new Error(fill(N_('Send between 1 and {n} files at a time.'), { n: limit.toLocaleString('en') }));
     if (!two && files.some((f) => f.folders?.length)) {
-      throw new Error('The other device needs an update to receive folders. Send the files on their own.');
+      throw new Error(N_('The other device needs an update to receive folders. Send the files on their own.'));
     }
     const id = ++this.offerSeq;
     const list = files.map((f) => {

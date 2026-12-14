@@ -7,6 +7,7 @@
  * only, and refuses absolute paths and ".." the way Python's "data" filter does.
  */
 import { corrupted } from './errors.js';
+import { N_ } from './text.js';
 
 const BLOCK = 512;
 const enc = new TextEncoder();
@@ -126,7 +127,7 @@ function parseOctal(buf, offset, length) {
   }
   const s = dec.decode(buf.subarray(offset, offset + length)).replace(/\0.*$/s, '').trim();
   if (!s) return 0;
-  if (!/^[0-7]+$/.test(s)) throw corrupted('The folder inside this file could not be unpacked safely.');
+  if (!/^[0-7]+$/.test(s)) throw corrupted(N_('The folder inside this file could not be unpacked safely.'));
   return parseInt(s, 8);
 }
 
@@ -143,7 +144,7 @@ function parsePax(data) {
     const sp = data.indexOf(0x20, pos);
     if (sp === -1) break;
     const len = parseInt(dec.decode(data.subarray(pos, sp)), 10);
-    if (!(len > 0) || pos + len > data.length) throw corrupted('The folder inside this file could not be unpacked safely.');
+    if (!(len > 0) || pos + len > data.length) throw corrupted(N_('The folder inside this file could not be unpacked safely.'));
     const rec = dec.decode(data.subarray(sp + 1, pos + len - 1));
     const eq = rec.indexOf('=');
     if (eq > 0) out[rec.slice(0, eq)] = rec.slice(eq + 1);
@@ -154,7 +155,7 @@ function parsePax(data) {
 
 /** Normalise a member name; throw if it would escape the destination. */
 export function safeMemberPath(name) {
-  const unsafe = () => corrupted('The folder inside this file could not be unpacked safely.');
+  const unsafe = () => corrupted(N_('The folder inside this file could not be unpacked safely.'));
   if (name.startsWith('/') || name.startsWith('\\') || /^[A-Za-z]:/.test(name)) throw unsafe();
   const parts = [];
   for (const part of name.split('/')) {
@@ -226,7 +227,7 @@ export class TarReader {
     const stored = parseOctal(block, 148, 8);
     let signed = 0;
     for (let i = 0; i < BLOCK; i++) signed += i >= 148 && i < 156 ? 32 : (block[i] << 24) >> 24;
-    if (stored !== checksum(block) && stored !== signed) throw corrupted('The folder inside this file is damaged.');
+    if (stored !== checksum(block) && stored !== signed) throw corrupted(N_('The folder inside this file is damaged.'));
     const type = String.fromCharCode(block[156] || 0x30);
     const isUstar = cString(block, 257, 6).startsWith('ustar');
     let name = cString(block, 0, 100);
@@ -245,7 +246,7 @@ export class TarReader {
       if (pax.mtime !== undefined) mtime = Number(pax.mtime);
       this._gnuName = null;
     }
-    if (!Number.isFinite(size) || size < 0) throw corrupted('The folder inside this file is damaged.');
+    if (!Number.isFinite(size) || size < 0) throw corrupted(N_('The folder inside this file is damaged.'));
     let kind;
     if (type === 'x' || type === 'g' || type === 'L') kind = 'meta';
     else if (type === '0' || type === '7') kind = 'file';
@@ -283,7 +284,7 @@ export class TarReader {
 
   end() {
     this._ended = true;
-    if (this._state === 'data' || this._buf.length) throw corrupted('The folder inside this file is damaged.');
+    if (this._state === 'data' || this._buf.length) throw corrupted(N_('The folder inside this file is damaged.'));
     return this.entries;
   }
 }

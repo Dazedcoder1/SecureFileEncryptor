@@ -6,6 +6,7 @@
  *   salt 16 | nonce_prefix 7 | chunk_size 4 | commitment 32
  */
 import { invalidFormat, unsupported } from './errors.js';
+import { N_, fill } from './text.js';
 
 export const MAGIC = new Uint8Array([0x53, 0x46, 0x45, 0x50]); // "SFEP"
 export const VERSION = 2;
@@ -50,8 +51,8 @@ export function memoryBytes(p) {
 
 export function describeParams(p) {
   const mib = Math.floor(memoryBytes(p) / (1024 * 1024));
-  if (p.kdfId === KDF_ARGON2ID) return `Argon2id, ${mib} MiB, ${p.timeCost} passes, ${p.parallelism} lanes`;
-  if (p.kdfId === KDF_SCRYPT) return `scrypt, N=2^${p.timeCost}, r=${p.memory}, p=${p.parallelism} (${mib} MiB)`;
+  if (p.kdfId === KDF_ARGON2ID) return fill(N_('Argon2id, {mib} MiB, {passes} passes, {lanes} lanes'), { mib, passes: p.timeCost, lanes: p.parallelism });
+  if (p.kdfId === KDF_SCRYPT) return fill(N_('scrypt, N=2^{log}, r={r}, p={p} ({mib} MiB)'), { log: p.timeCost, r: p.memory, p: p.parallelism, mib });
   return 'unknown';
 }
 
@@ -71,9 +72,9 @@ export function validateParams(p) {
       p.parallelism >= 1 && p.parallelism <= 4 &&
       memoryBytes(p) <= MAX_MEMORY_BYTES;
   } else {
-    throw invalidFormat('The file uses an unknown key-derivation method.');
+    throw invalidFormat(N_('The file uses an unknown key-derivation method.'));
   }
-  if (!ok) throw invalidFormat("The file's key-derivation settings are out of range.");
+  if (!ok) throw invalidFormat(N_("The file's key-derivation settings are out of range."));
 }
 
 /** @returns {Uint8Array} the 74-byte header (version 4 when `signed`) */
@@ -94,10 +95,10 @@ export function packHeader({ params, salt, noncePrefix, chunkSize, commitment, s
 }
 
 export function unpackHeader(raw) {
-  if (raw.length !== HEADER_SIZE) throw invalidFormat('The file is too short to be an encrypted file.');
+  if (raw.length !== HEADER_SIZE) throw invalidFormat(N_('The file is too short to be an encrypted file.'));
   if (!hasMagic(raw)) throw invalidFormat();
   if (raw[4] !== VERSION && raw[4] !== SIGNED_VERSION) {
-    throw unsupported(`This file uses format version ${raw[4]}, which this version of the app cannot open.`);
+    throw unsupported(fill(N_('This file uses format version {version}, which this version of the app cannot open.'), { version: raw[4] }));
   }
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const params = {
@@ -109,7 +110,7 @@ export function unpackHeader(raw) {
   validateParams(params);
   const chunkSize = dv.getUint32(38);
   if (chunkSize < MIN_CHUNK_SIZE || chunkSize > MAX_CHUNK_SIZE) {
-    throw invalidFormat('The file header is damaged (bad chunk size).');
+    throw invalidFormat(N_('The file header is damaged (bad chunk size).'));
   }
   return {
     params,
@@ -130,7 +131,7 @@ export function peekVersion(prefix) {
   if (prefix.length < 5 || !hasMagic(prefix)) throw invalidFormat();
   const v = prefix[4];
   if (!KNOWN_VERSIONS.includes(v)) {
-    throw unsupported(`This file uses format version ${v}, which this version of the app cannot open.`);
+    throw unsupported(fill(N_('This file uses format version {version}, which this version of the app cannot open.'), { version: v }));
   }
   return v;
 }

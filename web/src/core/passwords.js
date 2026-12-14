@@ -3,6 +3,7 @@
  * A guess-count model: "Password1!" ticks every box and is still weak,
  * while a long lowercase passphrase is strong.
  */
+import { N_, fill } from './text.js';
 export const MIN_LENGTH = 8;
 
 const COMMON = new Set([
@@ -14,7 +15,7 @@ const COMMON = new Set([
   '1q2w3e4r', 'q1w2e3r4', 'qazwsx', 'pass', 'test',
 ]);
 const SEQUENCES = ['abcdefghijklmnopqrstuvwxyz', '0123456789', 'qwertyuiopasdfghjklzxcvbnm'];
-export const LABELS = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'];
+export const LABELS = [N_('Very weak'), N_('Weak'), N_('Fair'), N_('Strong'), N_('Very strong')];
 
 function charsetSize(pw) {
   let size = 0;
@@ -44,29 +45,29 @@ export function estimate(password) {
   const report = (strength, bits, hint) => ({
     strength, bits, hint, label: LABELS[strength], score: Math.max(0, Math.min(100, Math.floor((bits * 100) / 80))),
   });
-  if (!password) return report(0, 0, 'Enter a password.');
+  if (!password) return report(0, 0, N_('Enter a password.'));
   const lower = password.toLowerCase();
   const stripped = lower.replace(/[\d\W_]+$/u, '');
   if (COMMON.has(lower) || COMMON.has(stripped) || new Set(password).size <= 2) {
-    return report(0, 5, 'This is one of the first passwords anyone would try.');
+    return report(0, 5, N_('This is one of the first passwords anyone would try.'));
   }
   let bits = effectiveLength(password) * Math.log2(charsetSize(password));
   for (const word of COMMON) if (word.length >= 4 && lower.includes(word)) bits -= word.length * 2.5;
   if (/^[A-Z][a-z]+[\d\W_]{1,4}$/.test(password)) bits *= 0.7;
   bits = Math.max(bits, 1);
-  if ([...password].length < MIN_LENGTH) return report(0, bits, `Use at least ${MIN_LENGTH} characters.`);
-  if (bits < 36) return report(1, bits, 'Make it longer. A few unrelated words work well.');
-  if (bits < 50) return report(2, bits, 'Good start. Add another word or a few more characters.');
-  if (bits < 70) return report(3, bits, 'Strong password.');
-  return report(4, bits, 'Excellent password.');
+  if ([...password].length < MIN_LENGTH) return report(0, bits, fill(N_('Use at least {n} characters.'), { n: MIN_LENGTH }));
+  if (bits < 36) return report(1, bits, N_('Make it longer. A few unrelated words work well.'));
+  if (bits < 50) return report(2, bits, N_('Good start. Add another word or a few more characters.'));
+  if (bits < 70) return report(3, bits, N_('Strong password.'));
+  return report(4, bits, N_('Excellent password.'));
 }
 
 /** Problems that block encryption: length, guessability and match. */
 export function policyIssues(password, confirmation) {
   const issues = [];
-  if ([...password].length < MIN_LENGTH) issues.push(`The password needs at least ${MIN_LENGTH} characters.`);
-  else if (estimate(password).strength === 0) issues.push('This password is too easy to guess.');
-  if (confirmation !== undefined && password !== confirmation) issues.push("The passwords don't match.");
+  if ([...password].length < MIN_LENGTH) issues.push(fill(N_('The password needs at least {n} characters.'), { n: MIN_LENGTH }));
+  else if (estimate(password).strength === 0) issues.push(N_('This password is too easy to guess.'));
+  if (confirmation !== undefined && password !== confirmation) issues.push(N_("The passwords don't match."));
   return issues;
 }
 

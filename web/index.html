@@ -20,7 +20,7 @@
   <body>
     <div class="app">
       <aside class="sidebar">
-        <div class="brand">
+        <div class="brand" translate="no">
           <img src="./icon.svg" alt="" width="36" height="36" />
           <div>
             <div class="brand-name">Secure File</div>
@@ -237,7 +237,7 @@
               <div class="card">
                 <div class="section-title">ADD SOMEONE'S PUBLIC KEY</div>
                 <p class="small">Paste the public key they sent you, or open their .sfepub file.</p>
-                <textarea id="contact-text" class="text-input key-text" rows="5" spellcheck="false" placeholder="sfepub2…"></textarea>
+                <textarea id="contact-text" class="text-input key-text" rows="5" spellcheck="false" placeholder="sfepub2…" translate="no"></textarea>
                 <input type="text" id="contact-name" class="text-input" placeholder="Their name (optional)" maxlength="64" autocomplete="off" />
                 <p class="small" id="contact-check">The fingerprint will show here. Check it with the person before you rely on the key.</p>
                 <div class="key-actions">
@@ -278,7 +278,7 @@
               <h2 class="card-title"><span data-icon="link"></span>Join a room</h2>
               <p class="muted">Type the code the other person gave you, or scan it.</p>
               <form id="room-join-form" class="room-join">
-                <input type="text" id="room-code-input" class="text-input" placeholder="7-guitar-orbit" autocomplete="off"
+                <input type="text" id="room-code-input" class="text-input" placeholder="7-guitar-orbit" translate="no" autocomplete="off"
                   autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-label="Room code" list="room-words" />
                 <datalist id="room-words"></datalist>
                 <button class="btn primary" id="room-join" type="submit">Join</button>
@@ -383,23 +383,33 @@
             <div class="card">
               <h2><span data-icon="file-lock"></span>Works with the desktop app</h2>
               <p>Files encrypted here open in the Secure File Encryptor desktop app, and files from the desktop app open here, including files made by version 1.</p>
-              <p><a href="https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest" target="_blank" rel="noopener">Download the desktop app</a> for Windows, macOS and Linux. It is faster for very large files and folders.</p>
+              <p data-i18n-html><a href="https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest" target="_blank" rel="noopener">Download the desktop app</a> for Windows, macOS and Linux. It is faster for very large files and folders.</p>
             </div>
             <div class="card">
               <h2><span data-icon="lock"></span>How it protects your files</h2>
               <ul class="plain">
-                <li><strong>AES-256-GCM</strong> encrypts the content in 1 MB pieces, each one sealed so that any change is detected.</li>
-                <li><strong>Argon2id</strong> turns your password into the key, which makes guessing passwords slow and costly.</li>
-                <li><strong>ML-KEM-768 + X25519</strong> protect files shared with public keys, so they stay safe even against a future quantum computer.</li>
-                <li><strong>Hidden names and sizes:</strong> the original file name is stored inside the encryption.</li>
-                <li><strong>No recovery:</strong> without the password or the private key, nobody can open the file, including us.</li>
+                <li data-i18n-html><strong>AES-256-GCM</strong> encrypts the content in 1 MB pieces, each one sealed so that any change is detected.</li>
+                <li data-i18n-html><strong>Argon2id</strong> turns your password into the key, which makes guessing passwords slow and costly.</li>
+                <li data-i18n-html><strong>ML-KEM-768 + X25519</strong> protect files shared with public keys, so they stay safe even against a future quantum computer.</li>
+                <li data-i18n-html><strong>Hidden names and sizes:</strong> the original file name is stored inside the encryption.</li>
+                <li data-i18n-html><strong>No recovery:</strong> without the password or the private key, nobody can open the file, including us.</li>
               </ul>
+            </div>
+            <div class="card">
+              <h2><span data-icon="globe"></span>Language</h2>
+              <div class="select-wrap">
+                <select id="language" aria-label="Language">
+                  <option value="en" translate="no">English</option>
+                  <option value="hi" translate="no" lang="hi">हिन्दी</option>
+                </select>
+              </div>
+              <p class="small" id="language-note">The page reloads in the language you pick.</p>
             </div>
             <div class="card">
               <h2><span data-icon="open"></span>Open source</h2>
               <p id="about-version">Version %SFE_VERSION%</p>
-              <p>The code and the <a href="https://github.com/Dazedcoder1/SecureFileEncryptor/blob/main/docs/FORMAT.md" target="_blank" rel="noopener">file format</a> are public on <a href="https://github.com/Dazedcoder1/SecureFileEncryptor" target="_blank" rel="noopener">GitHub</a>.</p>
-              <p><a href="./privacy.html" target="_blank" rel="noopener">Privacy policy</a>: no accounts, no analytics, nothing uploaded except through Rooms.</p>
+              <p data-i18n-html>The code and the <a href="https://github.com/Dazedcoder1/SecureFileEncryptor/blob/main/docs/FORMAT.md" target="_blank" rel="noopener">file format</a> are public on <a href="https://github.com/Dazedcoder1/SecureFileEncryptor" target="_blank" rel="noopener">GitHub</a>.</p>
+              <p data-i18n-html><a href="./privacy.html" target="_blank" rel="noopener">Privacy policy</a>: no accounts, no analytics, nothing uploaded except through Rooms.</p>
             </div>
           </div>
         </section>

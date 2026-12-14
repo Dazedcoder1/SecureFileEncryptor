@@ -8,6 +8,7 @@
 import { argon2id, scrypt } from 'hash-wasm';
 import { KDF_ARGON2ID, KDF_SCRYPT, validateParams } from './format.js';
 import { SfeError } from './errors.js';
+import { N_ } from './text.js';
 
 const enc = new TextEncoder();
 const INFO_ENC = enc.encode('SFEP v2 encryption key');
@@ -50,12 +51,12 @@ export async function deriveMasterKey(password, salt, params) {
     if (err instanceof RangeError || /memory/i.test(String(err && err.message))) {
       throw new SfeError(
         'kdf',
-        "This device doesn't have enough free memory for this file's security level. Try a computer, or the desktop app.",
+        N_("This device doesn't have enough free memory for this file's security level. Try a computer, or the desktop app."),
       );
     }
     throw err;
   }
-  throw new SfeError('kdf', 'The file uses an unknown key-derivation method.');
+  throw new SfeError('kdf', N_('The file uses an unknown key-derivation method.'));
 }
 
 /** HKDF-SHA256 with no salt, 32 bytes out. */

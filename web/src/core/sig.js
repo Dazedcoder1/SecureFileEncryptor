@@ -18,6 +18,7 @@ import { sha512 } from '@noble/hashes/sha2.js';
 import { shake256 } from '@noble/hashes/sha3.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { invalidKey } from './errors.js';
+import { N_ } from './text.js';
 
 export const SIGNING_KEY_SIZE = 1984;
 export const SIGNATURE_SIZE = 3373;
@@ -61,12 +62,12 @@ export function compositeSign(mldsaSeed, ed25519Private, message, ctx = new Uint
 /** Throw unless both halves of a signing key are well formed. */
 export function checkSigningKey(publicKey) {
   if (!(publicKey instanceof Uint8Array) || publicKey.length !== SIGNING_KEY_SIZE) {
-    throw invalidKey('This signing key has the wrong length.');
+    throw invalidKey(N_('This signing key has the wrong length.'));
   }
   try {
     ed25519.Point.fromBytes(publicKey.subarray(MLDSA_PK));
   } catch {
-    throw invalidKey('This signing key is damaged.');
+    throw invalidKey(N_('This signing key is damaged.'));
   }
 }
 

@@ -8,6 +8,7 @@ import { keepOfflineCopy } from './offline/register.js';
 import { BIG, canSaveToFolder } from './save.js';
 import { addContactFrom, initKeys, keyStore, loadKeys, showKeys } from './keys/ui.js';
 import { passkeyOutput, passkeySupported } from './keys/passkey.js';
+import { language, message, saveLanguage, t, tn, translatePage } from './i18n.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -25,7 +26,12 @@ function human(n) {
   return i === 0 ? `${n} B` : `${n.toFixed(1)} ${units[i]}`;
 }
 const fingerprintOf = (k) => fingerprint(k.key, k.signingKey);
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) =>
+  ({
+    file: () => tn('{n} file', '{n} files', n),
+    item: () => tn('{n} item', '{n} items', n),
+    ITEM: () => tn('{n} ITEM', '{n} ITEMS', n),
+  })[word]();
 
 function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -61,8 +67,8 @@ function applyTheme() {
   document.documentElement.dataset.theme = theme;
   const btn = $('theme-toggle');
   setIcon(btn.querySelector('.ico'), theme === 'dark' ? 'sun' : 'moon');
-  btn.querySelector('.label').textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
-  btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+  btn.querySelector('.label').textContent = theme === 'dark' ? t('Light mode') : t('Dark mode');
+  btn.setAttribute('aria-label', theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode'));
 }
 
 // ------------------------------------------------------------------ worker
@@ -80,35 +86,35 @@ worker.onmessage = (e) => {
     else job.reject(msg);
   }
 };
-function runJob(message, onProgress) {
+function runJob(request, onProgress) {
   const id = nextId++;
   const promise = new Promise((resolve, reject) => pending.set(id, { resolve, reject, onProgress }));
-  worker.postMessage({ ...message, id });
+  worker.postMessage({ ...request, id });
   return { id, promise };
 }
 
 // ------------------------------------------------------------------ state
 const PAGES = {
   encrypt: {
-    title: 'Encrypt',
-    subtitle: "Lock files and folders with a password, or for someone's public key. Only the password, or the matching private key, opens them.",
+    title: t('Encrypt'),
+    subtitle: t("Lock files and folders with a password, or for someone's public key. Only the password, or the matching private key, opens them."),
     dropIcon: 'lock',
-    dropTitle: 'Drop files or folders to encrypt',
-    dropTitleTouch: 'Choose files to encrypt',
-    dropSub: 'Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included.',
+    dropTitle: t('Drop files or folders to encrypt'),
+    dropTitleTouch: t('Choose files to encrypt'),
+    dropSub: t('Each file becomes a .sfep file. A folder is packed into a single .sfep file, names included.'),
     dropSubTouch:
-      'Pick one or more files. To keep several together, turn on Pack into one file. For a whole folder, compress it to a .zip in your Files app and add the zip.',
-    verb: 'Encrypt',
+      t('Pick one or more files. To keep several together, turn on Pack into one file. For a whole folder, compress it to a .zip in your Files app and add the zip.'),
+    verb: t('Encrypt'),
     runIcon: 'lock',
   },
   decrypt: {
-    title: 'Decrypt',
-    subtitle: 'Open .sfep files with their password, or with your key if they were encrypted for you.',
+    title: t('Decrypt'),
+    subtitle: t('Open .sfep files with their password, or with your key if they were encrypted for you.'),
     dropIcon: 'unlock',
-    dropTitle: 'Drop .sfep files to decrypt',
-    dropTitleTouch: 'Choose .sfep files to decrypt',
-    dropSub: 'Original names are restored. Encrypted folders download as a .zip. Files from the desktop app, including version 1, open too.',
-    verb: 'Decrypt',
+    dropTitle: t('Drop .sfep files to decrypt'),
+    dropTitleTouch: t('Choose .sfep files to decrypt'),
+    dropSub: t('Original names are restored. Encrypted folders download as a .zip. Files from the desktop app, including version 1, open too.'),
+    verb: t('Decrypt'),
     runIcon: 'unlock',
   },
 };
@@ -165,7 +171,7 @@ function showPage(name) {
   $('options-card').hidden = !enc;
   $('lock-card').hidden = !enc;
   $('pw').autocomplete = enc ? 'new-password' : 'current-password';
-  $('pw').placeholder = 'Password';
+  $('pw').placeholder = t('Password');
   [$('pw').value, $('pw2').value] = passwords[name];
   hideBanner();
   updatePassword();
@@ -183,15 +189,15 @@ function updatePassword() {
     const colours = ['--danger', '--danger', '--warning', '--success', '--success'];
     $('meter-fill').style.width = `${Math.max(r.score, 6)}%`;
     $('meter-fill').style.background = `var(${colours[r.strength]})`;
-    $('strength-label').textContent = `Strength: ${r.label}`;
-    $('strength-hint').textContent = r.hint;
+    $('strength-label').textContent = t('Strength: {level}', { level: message(r.label) });
+    $('strength-hint').textContent = message(r.hint);
   }
   const pw2 = $('pw2').value;
   const issue = $('pw-issue');
   issue.hidden = true;
   if (enc && pw2 && pw2 !== pw && pw2.length >= Math.min(pw.length, 1)) {
     if (!pw.startsWith(pw2)) {
-      issue.textContent = "The passwords don't match.";
+      issue.textContent = t("The passwords don't match.");
       issue.hidden = false;
     }
   }
@@ -203,7 +209,7 @@ function toggleEye(btn) {
   const show = input.type === 'password';
   input.type = show ? 'text' : 'password';
   setIcon(btn.querySelector('.ico'), show ? 'eye-off' : 'eye');
-  btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  btn.setAttribute('aria-label', show ? t('Hide password') : t('Show password'));
 }
 
 async function suggestPassword() {
@@ -214,7 +220,7 @@ async function suggestPassword() {
   }
   for (const b of document.querySelectorAll('.eye')) {
     setIcon(b.querySelector('.ico'), 'eye-off');
-    b.setAttribute('aria-label', 'Hide password');
+    b.setAttribute('aria-label', t('Hide password'));
   }
   updatePassword();
   let copied = false;
@@ -225,8 +231,8 @@ async function suggestPassword() {
     /* clipboard not allowed; the password is visible to copy by hand */
   }
   $('strength-hint').textContent = copied
-    ? 'Copied to your clipboard. Save it in your password manager before you continue.'
-    : 'Save this password somewhere safe before you continue.';
+    ? t('Copied to your clipboard. Save it in your password manager before you continue.')
+    : t('Save this password somewhere safe before you continue.');
 }
 
 // ------------------------------------------------------------------ adding items
@@ -312,7 +318,7 @@ async function addToDecrypt(files) {
     items.push(
       version
         ? { kind: 'file', name: file.name, size: file.size, file, version }
-        : { kind: 'file', name: file.name, size: file.size, file, status: 'error', error: 'This is not a file encrypted by Secure File Encryptor.', invalid: true },
+        : { kind: 'file', name: file.name, size: file.size, file, status: 'error', error: t('This is not a file encrypted by Secure File Encryptor.'), invalid: true },
     );
   }
   addItems(lists.decrypt, items);
@@ -335,7 +341,7 @@ async function handleDropped(dropped) {
     if (flags.every(Boolean)) {
       showPage('decrypt');
       await addToDecrypt(plainFiles);
-      showBanner('These files are already encrypted, so they were added to Decrypt.', '', false);
+      showBanner(t('These files are already encrypted, so they were added to Decrypt.'), '', false);
       return;
     }
   }
@@ -355,7 +361,7 @@ function renderList() {
   const ul = $('items');
   ul.replaceChildren();
   $('list-head').hidden = list.length === 0;
-  $('list-count').textContent = `${plural(list.length, 'ITEM').toUpperCase()}`;
+  $('list-count').textContent = plural(list.length, 'ITEM');
   $('clear-list').disabled = !!running;
   for (const item of list) ul.append(renderItem(item));
   updateRunButton();
@@ -383,7 +389,7 @@ async function pickFolder() {
   try {
     return await window.showDirectoryPicker({ id: 'sfe-results', mode: 'readwrite', startIn: 'downloads' });
   } catch (err) {
-    if (err && err.name !== 'AbortError') showBanner("That folder can't be used.", 'Pick another one, or turn off Save straight to a folder.', true);
+    if (err && err.name !== 'AbortError') showBanner(t("That folder can't be used."), t('Pick another one, or turn off Save straight to a folder.'), true);
     return null;
   }
 }
@@ -392,18 +398,18 @@ function itemSubtitle(item) {
   if (item.status === 'error') return item.error;
   if (item.status === 'done') {
     const saved = page === 'encrypt' || item.result.kind === 'file'
-      ? `Saved as ${item.result.fileName}`
-      : `Folder saved as ${item.result.fileName}`;
+      ? t('Saved as {fileName}', { fileName: item.result.fileName })
+      : t('Folder saved as {fileName}', { fileName: item.result.fileName });
     const who = signerNote(item);
     return who ? `${saved} · ${who}` : saved;
   }
   if (item.status === 'working') {
-    if (item.phase === 'key') return 'Preparing the key…';
-    if (item.phase === 'zip') return 'Packing the folder…';
+    if (item.phase === 'key') return t('Preparing the key…');
+    if (item.phase === 'zip') return t('Packing the folder…');
     const pct = item.total ? Math.floor((item.done / item.total) * 100) : 0;
-    return `${page === 'encrypt' ? 'Encrypting' : 'Decrypting'}… ${pct}%`;
+    return page === 'encrypt' ? t('Encrypting… {pct}%', { pct }) : t('Decrypting… {pct}%', { pct });
   }
-  if (item.kind === 'folder') return `Folder · ${plural(item.count, 'file')} · ${human(item.size)}`;
+  if (item.kind === 'folder') return t('Folder · {count} · {size}', { count: plural(item.count, 'file'), size: human(item.size) });
   return human(item.size);
 }
 
@@ -424,8 +430,8 @@ function renderItem(item) {
   const actions = el('div', 'item-actions');
   if (item.status === 'done') {
     const dl = el('button', 'btn small-btn');
-    dl.append(icon('download'), document.createTextNode('Save'));
-    dl.title = `Save ${item.result.fileName} again`;
+    dl.append(icon('download'), document.createTextNode(t('Save')));
+    dl.title = t('Save {fileName} again', { fileName: item.result.fileName });
     dl.addEventListener('click', () => saveBlob(item.result.blob, item.result.fileName));
     const ok = el('span', 'ok');
     ok.append(icon('check'));
@@ -433,8 +439,8 @@ function renderItem(item) {
     if (item.result.blob) actions.append(dl);
     if (item.signer && !signedBy(item.signer)) {
       const save = el('button', 'btn small-btn');
-      save.append(icon('users'), document.createTextNode('Save key'));
-      save.title = "Save the signer's public key as a contact";
+      save.append(icon('users'), document.createTextNode(t('Save key')));
+      save.title = t("Save the signer's public key as a contact");
       save.addEventListener('click', () => {
         showPage('keys');
         addContactFrom(publicKeyText(item.signer.key, '', item.signer.signingKey));
@@ -445,7 +451,7 @@ function renderItem(item) {
   }
   if (item.status !== 'working') {
     const rm = el('button', 'icon-btn');
-    rm.setAttribute('aria-label', `Remove ${item.name}`);
+    rm.setAttribute('aria-label', t('Remove {name}', { name: item.name }));
     rm.append(icon('x'));
     rm.disabled = !!running;
     rm.addEventListener('click', () => {
@@ -516,13 +522,19 @@ function updateRunButton() {
   const runBtn = $('run');
   setIcon(runBtn.querySelector('.ico'), cfg.runIcon);
   if (running && running.mode === page) {
-    $('run-label').textContent = `${cfg.verb === 'Encrypt' ? 'Encrypting' : 'Decrypting'}…`;
+    $('run-label').textContent = page === 'encrypt' ? t('Encrypting…') : t('Decrypting…');
     runBtn.disabled = true;
     $('cancel').hidden = false;
     return;
   }
   $('cancel').hidden = true;
-  $('run-label').textContent = packing() ? 'Encrypt into one file' : todo ? `${cfg.verb} ${plural(todo, 'item')}` : cfg.verb;
+  $('run-label').textContent = packing()
+    ? t('Encrypt into one file')
+    : !todo
+      ? cfg.verb
+      : page === 'encrypt'
+        ? tn('Encrypt {n} item', 'Encrypt {n} items', todo)
+        : tn('Decrypt {n} item', 'Decrypt {n} items', todo);
   runBtn.disabled = !!running || todo === 0 || !ready();
   const usable = page === 'decrypt' && passkeySupported() && !!chosenKey()?.passkey;
   $('key-passkey').hidden = !usable;
@@ -579,7 +591,7 @@ function renderRecipients() {
   box.replaceChildren();
   const all = [...keyring.mine.map((k) => ({ ...k, yours: true })), ...keyring.contacts];
   if (!all.length) {
-    box.append(el('div', 'small', keyring.error || "No keys yet. Create your own key, or add someone's public key, on the Keys page."));
+    box.append(el('div', 'small', message(keyring.error) || t("No keys yet. Create your own key, or add someone's public key, on the Keys page.")));
     return;
   }
   for (const k of all) {
@@ -592,8 +604,8 @@ function renderRecipients() {
       else ticked.delete(k.id);
       updateRunButton();
     });
-    label.title = `Fingerprint: ${k.fingerprint}`;
-    label.append(box2, el('span', '', k.yours ? `${k.name} (you)` : k.name), el('span', 'fp', k.fingerprint.slice(0, 9)));
+    label.title = t('Fingerprint: {fingerprint}', { fingerprint: k.fingerprint });
+    label.append(box2, el('span', '', k.yours ? t('{name} (you)', { name: k.name }) : k.name), el('span', 'fp', k.fingerprint.slice(0, 9)));
     box.append(label);
   }
 }
@@ -605,7 +617,7 @@ function renderKeySelect() {
   for (const k of keyring.mine) {
     const opt = el('option', '', k.name);
     opt.value = k.id;
-    opt.title = `Fingerprint: ${k.fingerprint}`;
+    opt.title = t('Fingerprint: {fingerprint}', { fingerprint: k.fingerprint });
     select.append(opt);
   }
   if (keyring.mine.some((k) => k.id === before)) select.value = before;
@@ -614,11 +626,11 @@ function renderKeySelect() {
 function renderSignSelect() {
   const select = $('sign-select');
   const wanted = select.value || localStorage.getItem(SIGN_KEY) || '';
-  select.replaceChildren(Object.assign(el('option', '', "Don't sign"), { value: '' }));
+  select.replaceChildren(Object.assign(el('option', '', t("Don't sign")), { value: '' }));
   for (const k of keyring.mine) {
     const opt = el('option', '', k.name);
     opt.value = k.id;
-    opt.title = `Fingerprint: ${k.fingerprint}`;
+    opt.title = t('Fingerprint: {fingerprint}', { fingerprint: k.fingerprint });
     select.append(opt);
   }
   select.value = keyring.mine.some((k) => k.id === wanted) ? wanted : '';
@@ -634,8 +646,8 @@ function signedBy(signer) {
 function signerNote(item) {
   if (!item.signer) return '';
   const who = signedBy(item.signer);
-  if (who) return `Signed by ${who.yours ? `you (${who.name})` : who.name}`;
-  return `Signed by a key you haven't saved (${fingerprintOf(item.signer)})`;
+  if (who) return who.yours ? t('Signed by you ({name})', { name: who.name }) : t('Signed by {name}', { name: who.name });
+  return t("Signed by a key you haven't saved ({fingerprint})", { fingerprint: fingerprintOf(item.signer) });
 }
 
 function updateKeyCards() {
@@ -643,17 +655,17 @@ function updateKeyCards() {
   const byKey = enc && lockWith === 'key';
   for (const b of document.querySelectorAll('[data-lock]')) b.setAttribute('aria-checked', String(b.dataset.lock === lockWith));
   $('lock-note').textContent = lockWith === 'key'
-    ? "Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). No password to share: only their private keys open the files."
-    : 'Anyone with the password can open the files.';
+    ? t("Encrypt for people's public keys (ML-KEM-768 + X25519, quantum-safe). No password to share: only their private keys open the files.")
+    : t('Anyone with the password can open the files.');
   $('recipients-card').hidden = !byKey;
   $('sign-card').hidden = !enc;
   const signer = chosenSigner();
   $('sign-pass-wrap').hidden = !signer;
   $('sign-note').textContent = !keyring.mine.length
-    ? 'To sign files, create a key on the Keys page.'
+    ? t('To sign files, create a key on the Keys page.')
     : signer
-      ? 'People who have your public key will see that the files came from you, unchanged.'
-      : 'Signing shows the people who open the files that they came from you.';
+      ? t('People who have your public key will see that the files came from you, unchanged.')
+      : t('Signing shows the people who open the files that they came from you.');
   $('level-wrap').hidden = byKey;
   const { needKey, needPassword } = enc ? { needKey: false, needPassword: !byKey } : needs();
   $('pw-card').hidden = !needPassword;
@@ -662,8 +674,8 @@ function updateKeyCards() {
   $('key-select-wrap').hidden = noKeys;
   $('key-pass-wrap').hidden = noKeys;
   $('key-note').textContent = noKeys
-    ? keyring.error || 'Some files here were encrypted for a public key, and you have no key yet. Import your key backup on the Keys page.'
-    : 'Some files here were encrypted for a public key. Choose your key and enter its passphrase.';
+    ? message(keyring.error) || t('Some files here were encrypted for a public key, and you have no key yet. Import your key backup on the Keys page.')
+    : t('Some files here were encrypted for a public key. Choose your key and enter its passphrase.');
 }
 
 // ------------------------------------------------------------------ banner
@@ -672,9 +684,9 @@ function showBanner(text, sub, isError) {
   b.hidden = false;
   b.classList.toggle('error', !!isError);
   setIcon(b.querySelector('.banner-icon'), isError ? 'alert' : 'check');
-  const t = $('banner-text');
-  t.textContent = text;
-  if (sub) t.append(el('span', 'small', sub));
+  const box = $('banner-text');
+  box.textContent = text;
+  if (sub) box.append(el('span', 'small', sub));
 }
 function hideBanner() {
   $('banner').hidden = true;
@@ -689,7 +701,7 @@ async function run({ passkey = false } = {}) {
   if (mode === 'encrypt' && !byKey) {
     const issues = policyIssues(pw, $('pw2').value);
     if (issues.length) {
-      $('pw-issue').textContent = issues[0];
+      $('pw-issue').textContent = message(issues[0]);
       $('pw-issue').hidden = false;
       return;
     }
@@ -705,7 +717,7 @@ async function run({ passkey = false } = {}) {
     try {
       key = { id: myKey.id, file: myKey.file, passkey: { copy: myKey.passkey, output: await passkeyOutput(myKey.passkey) } };
     } catch (err) {
-      if (err.code !== 'cancelled') showBanner("Couldn't use the passkey", `${err.message} You can type the passphrase instead.`, true);
+      if (err.code !== 'cancelled') showBanner(t("Couldn't use the passkey"), `${message(err.message)} ${t('You can type the passphrase instead.')}`, true);
       return;
     }
   }
@@ -776,11 +788,11 @@ async function run({ passkey = false } = {}) {
         item.status = 'queued';
       } else {
         item.status = 'error';
-        item.error = err.message;
+        item.error = message(err.message);
         failed++;
         if (err.code === 'wrong-password') {
           wrongPassword++;
-          wrongMessage = err.message;
+          wrongMessage = message(err.message);
         }
       }
     }
@@ -791,12 +803,26 @@ async function run({ passkey = false } = {}) {
   if (key || signKey) worker.postMessage({ type: 'forget', run: runId });
   if (page === mode) {
     renderList();
-    const verb = mode === 'encrypt' ? 'encrypted' : 'decrypted';
-    const where = !ok ? '' : folder ? `They are in the folder ${folder.name}.` : 'Your browser saved the results to your downloads.';
-    if (cancelled) showBanner(`Stopped. ${plural(ok, 'item')} ${verb}.`, where, false);
-    else if (failed && wrongPassword === failed && !ok) showBanner(wrongMessage || 'The password is incorrect.', 'Check it and try again.', true);
-    else if (failed) showBanner(`${plural(ok, 'item')} ${verb}, ${failed} failed.`, where, true);
-    else showBanner(`${plural(ok, 'item')} ${verb}`, where, false);
+    const where = !ok ? '' : folder ? t('They are in the folder {name}.', { name: folder.name }) : t('Your browser saved the results to your downloads.');
+    if (cancelled) {
+      const text = mode === 'encrypt'
+        ? tn('Stopped. {n} item encrypted.', 'Stopped. {n} items encrypted.', ok)
+        : tn('Stopped. {n} item decrypted.', 'Stopped. {n} items decrypted.', ok);
+      showBanner(text, where, false);
+    }
+    else if (failed && wrongPassword === failed && !ok) showBanner(wrongMessage || t('The password is incorrect.'), t('Check it and try again.'), true);
+    else if (failed) {
+      const text = mode === 'encrypt'
+        ? tn('{n} item encrypted, {failed} failed.', '{n} items encrypted, {failed} failed.', ok, { failed })
+        : tn('{n} item decrypted, {failed} failed.', '{n} items decrypted, {failed} failed.', ok, { failed });
+      showBanner(text, where, true);
+    }
+    else {
+      const text = mode === 'encrypt'
+        ? tn('{n} item encrypted', '{n} items encrypted', ok)
+        : tn('{n} item decrypted', '{n} items decrypted', ok);
+      showBanner(text, where, false);
+    }
   }
 }
 
@@ -816,7 +842,7 @@ function offerUpdate(apply) {
   $('update-note').hidden = false;
   $('update-reload').onclick = () => {
     if (running || roomsActive()) {
-      $('update-text').textContent = 'A new version is ready. Finish what you are doing, then press Reload.';
+      $('update-text').textContent = t('A new version is ready. Finish what you are doing, then press Reload.');
       return;
     }
     apply();
@@ -831,12 +857,24 @@ function cancel() {
 
 // ------------------------------------------------------------------ wiring
 function init() {
+  translatePage();
   hydrateIcons();
   applyTheme();
   systemDark.addEventListener('change', applyTheme);
   $('theme-toggle').addEventListener('click', () => {
     localStorage.setItem(THEME_KEY, currentTheme() === 'dark' ? 'light' : 'dark');
     applyTheme();
+  });
+
+  $('language').value = language();
+  $('language').addEventListener('change', () => {
+    if (running || roomsActive()) {
+      $('language').value = language();
+      $('language-note').textContent = t('Finish what you are doing, then pick the language again.');
+      return;
+    }
+    saveLanguage($('language').value);
+    location.reload();
   });
 
   for (const b of document.querySelectorAll('.nav-btn')) b.addEventListener('click', () => showPage(b.dataset.page));
@@ -871,8 +909,8 @@ function init() {
   $('level').addEventListener('change', () => {
     $('level-note').textContent =
       $('level').value === 'high'
-        ? 'Slower, and needs 256 MB of free memory. Best on computers.'
-        : 'Works well on phones and computers.';
+        ? t('Slower, and needs 256 MB of free memory. Best on computers.')
+        : t('Works well on phones and computers.');
   });
 
   $('add-files').addEventListener('click', (e) => { e.stopPropagation(); $('file-input').click(); });

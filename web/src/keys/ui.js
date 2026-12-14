@@ -8,6 +8,7 @@ import { safeFilename } from '../core/names.js';
 import { drawQr, fingerprintText } from '../qr.js';
 import { canScan, scan } from '../scan.js';
 import { createPasskey, passkeySupported } from './passkey.js';
+import { message, t } from '../i18n.js';
 
 const $ = (id) => document.getElementById(id);
 let h; // helpers from main.js: el, saveBlob, runJob, onChange
@@ -44,9 +45,9 @@ function banner(text, sub = '', isError = false) {
   b.classList.toggle('error', isError);
   const ico = b.querySelector('.banner-icon');
   ico.replaceWith(Object.assign(icon(isError ? 'alert' : 'check'), { className: 'ico banner-icon' }));
-  const t = $('keys-banner-text');
-  t.textContent = text;
-  if (sub) t.append(h.el('span', 'small', sub));
+  const box = $('keys-banner-text');
+  box.textContent = message(text);
+  if (sub) box.append(h.el('span', 'small', message(sub)));
 }
 const hideBanner = () => { $('keys-banner').hidden = true; };
 
@@ -72,21 +73,21 @@ function row(iconName, name, sub, buttons) {
 
 function fp(text) {
   const f = h.el('div', 'fp', text);
-  f.title = 'Fingerprint. Compare it with the other person (for example on a call) to be sure the key is theirs.';
+  f.title = t('Fingerprint. Compare it with the other person (for example on a call) to be sure the key is theirs.');
   return f;
 }
 
 // A key imported from a backup only learns its signing key when it is first unlocked
 // (on Decrypt, or with Sign as on Encrypt). Until then its public key can't be used to check signatures.
-const NO_SIGNING_KEY = 'This copy has no signing key yet, so people can encrypt for you but not check files you sign. Use the key once (Decrypt, or Sign as on Encrypt), then share it again.';
+const NO_SIGNING_KEY = t('This copy has no signing key yet, so people can encrypt for you but not check files you sign. Use the key once (Decrypt, or Sign as on Encrypt), then share it again.');
 
 async function copyPublic(k) {
   try {
     await navigator.clipboard.writeText(publicKeyText(k.publicKey, k.name, k.signingKey));
-    const sub = `Paste it into an email or chat. Fingerprint: ${fingerprint(k.publicKey, k.signingKey)}`;
-    banner('Public key copied', k.yours && !k.signingKey ? `${sub}. ${NO_SIGNING_KEY}` : sub);
+    const sub = t('Paste it into an email or chat. Fingerprint: {fingerprint}', { fingerprint: fingerprint(k.publicKey, k.signingKey) });
+    banner(t('Public key copied'), k.yours && !k.signingKey ? `${sub}. ${NO_SIGNING_KEY}` : sub);
   } catch {
-    banner("Couldn't copy the public key", 'Save it to a file instead.', true);
+    banner(t("Couldn't copy the public key"), t('Save it to a file instead.'), true);
   }
 }
 
@@ -94,43 +95,43 @@ function render() {
   const list = $('my-keys');
   list.replaceChildren();
   if (storeError) {
-    list.append(h.el('li', 'empty', storeError));
+    list.append(h.el('li', 'empty', message(storeError)));
   } else if (!mine.length) {
-    list.append(h.el('li', 'empty', 'You have no key yet. Create one, then send your public key to the people who will send you files.'));
+    list.append(h.el('li', 'empty', t('You have no key yet. Create one, then send your public key to the people who will send you files.')));
   }
   for (const key of mine) {
-    const created = key.created ? `Created ${new Date(key.created * 1000).toLocaleDateString()}` : '';
+    const created = key.created ? t('Created {date}', { date: new Date(key.created * 1000).toLocaleDateString() }) : '';
     const sub = h.el('div', 'item-sub');
     sub.append(fp(key.fingerprint));
     if (created) sub.append(h.el('div', 'small', created));
-    if (key.passkey) sub.append(h.el('div', 'small', 'Opens with a passkey in this browser.'));
+    if (key.passkey) sub.append(h.el('div', 'small', t('Opens with a passkey in this browser.')));
     const passkeyButtons = !passkeySupported()
       ? []
       : key.passkey
-        ? [button('Passkey off', 'shield', () => passkeyOff(key), 'Stop opening this key with a passkey')]
-        : [button('Passkey', 'shield', () => showPasskey(key), 'Open this key with a passkey instead of the passphrase')];
+        ? [button(t('Passkey off'), 'shield', () => passkeyOff(key), t('Stop opening this key with a passkey'))]
+        : [button(t('Passkey'), 'shield', () => showPasskey(key), t('Open this key with a passkey instead of the passphrase'))];
     list.append(
       row('key', key.name, sub, [
         ...passkeyButtons,
-        button('QR', 'qr', () => showQr(key), 'Show the fingerprint as a QR code'),
-        button('Copy', 'copy', () => copyPublic({ ...key, yours: true }), 'Copy public key'),
-        button('Share', 'upload', () => savePublic(key), 'Save public key to share'),
-        button('Backup', 'download', () => backup(key), 'Save a backup of the private key'),
-        trash(`Delete your key “${key.name}”`, () => removeMine(key)),
+        button(t('QR'), 'qr', () => showQr(key), t('Show the fingerprint as a QR code')),
+        button(t('Copy'), 'copy', () => copyPublic({ ...key, yours: true }), t('Copy public key')),
+        button(t('Share'), 'upload', () => savePublic(key), t('Save public key to share')),
+        button(t('Backup'), 'download', () => backup(key), t('Save a backup of the private key')),
+        trash(t('Delete your key “{name}”', { name: key.name }), () => removeMine(key)),
       ]),
     );
   }
 
   const people = $('contacts');
   people.replaceChildren();
-  if (!contacts.length && !storeError) people.append(h.el('li', 'empty', 'Add the public keys of people you want to send files to.'));
+  if (!contacts.length && !storeError) people.append(h.el('li', 'empty', t('Add the public keys of people you want to send files to.')));
   for (const c of contacts) {
     const sub = h.el('div', 'item-sub');
     sub.append(fp(c.fingerprint));
     people.append(
       row('users', c.name, sub, [
-        button('Copy', 'copy', () => copyPublic(c), 'Copy public key'),
-        trash(`Remove “${c.name}”`, () => removeContact(c)),
+        button(t('Copy'), 'copy', () => copyPublic(c), t('Copy public key')),
+        trash(t('Remove “{name}”', { name: c.name }), () => removeContact(c)),
       ]),
     );
   }
@@ -142,7 +143,7 @@ function showQr(key) {
   $('qr-title').textContent = key.name;
   $('qr-fp').textContent = key.fingerprint;
   const canvas = $('qr-canvas');
-  canvas.setAttribute('aria-label', `Fingerprint ${key.fingerprint} as a QR code`);
+  canvas.setAttribute('aria-label', t('Fingerprint {fingerprint} as a QR code', { fingerprint: key.fingerprint }));
   drawQr(canvas, fingerprintText(key.fingerprint));
   $('qr-dialog').showModal();
 }
@@ -150,13 +151,13 @@ function showQr(key) {
 /** What a scanned fingerprint matches: a saved key, the key being added, or nothing. */
 export function matchFingerprint(found, { mine: own = mine, contacts: people = contacts, pending = '' } = {}) {
   const contact = people.find((c) => c.fingerprint === found);
-  if (contact) return { ok: true, text: `It matches the key you saved for ${contact.name}.` };
+  if (contact) return { ok: true, text: t('It matches the key you saved for {name}.', { name: contact.name }) };
   const key = own.find((k) => k.fingerprint === found);
-  if (key) return { ok: true, text: `It's your own key “${key.name}”.` };
-  if (pending && pending === found) return { ok: true, text: 'It matches the key you are adding. You can add it.' };
+  if (key) return { ok: true, text: t("It's your own key “{name}”.", { name: key.name }) };
+  if (pending && pending === found) return { ok: true, text: t('It matches the key you are adding. You can add it.') };
   return {
     ok: false,
-    text: `No key you saved has the fingerprint ${found}. Don't rely on a key until its fingerprint matches.`,
+    text: t("No key you saved has the fingerprint {found}. Don't rely on a key until its fingerprint matches.", { found }),
   };
 }
 
@@ -170,10 +171,10 @@ function pendingFingerprint() {
 }
 
 async function scanFingerprint() {
-  const found = await scan('fingerprint', 'Scan a key fingerprint');
+  const found = await scan('fingerprint', t('Scan a key fingerprint'));
   if (!found) return;
   const result = matchFingerprint(found.value, { pending: pendingFingerprint() });
-  banner(result.ok ? 'Fingerprint matches' : "Fingerprint doesn't match", result.text, !result.ok);
+  banner(result.ok ? t('Fingerprint matches') : t("Fingerprint doesn't match"), result.text, !result.ok);
 }
 
 function trash(label, onClick) {
@@ -194,26 +195,26 @@ async function refresh() {
 function savePublic(key) {
   const name = safeFilename(key.name, 'public key') + PUBLIC_EXTENSION;
   h.saveBlob(new Blob([publicKeyText(key.publicKey, key.name, key.signingKey)], { type: 'text/plain' }), name);
-  banner('Public key saved', key.signingKey ? 'Send this file to the people who will send you files.' : NO_SIGNING_KEY);
+  banner(t('Public key saved'), key.signingKey ? t('Send this file to the people who will send you files.') : NO_SIGNING_KEY);
 }
 
 function backup(key) {
   h.saveBlob(new Blob([key.file], { type: 'application/octet-stream' }), safeFilename(key.name, 'key') + PRIVATE_EXTENSION);
-  banner('Private key backed up', 'The backup is encrypted with your passphrase. Keep it somewhere safe, like a USB drive or your password manager.');
+  banner(t('Private key backed up'), t('The backup is encrypted with your passphrase. Keep it somewhere safe, like a USB drive or your password manager.'));
 }
 
 async function removeMine(key) {
   const ok = window.confirm(
-    `Delete your key “${key.name}”?\n\nFiles encrypted for this key can never be opened again unless you have a backup.`,
+    t('Delete your key “{name}”?\n\nFiles encrypted for this key can never be opened again unless you have a backup.', { name: key.name }),
   );
   if (!ok) return;
   await store.removeMine(key.id);
   await refresh();
-  banner(`Deleted “${key.name}”`);
+  banner(t('Deleted “{name}”', { name: key.name }));
 }
 
 async function removeContact(c) {
-  if (!window.confirm(`Remove “${c.name}” from your contacts?\n\nYou can add their key again later.`)) return;
+  if (!window.confirm(t('Remove “{name}” from your contacts?\n\nYou can add their key again later.', { name: c.name }))) return;
   await store.removeContact(c.id);
   await refresh();
 }
@@ -222,7 +223,7 @@ async function removeContact(c) {
 
 function showPasskey(key) {
   passkeyKey = key;
-  $('passkey-title').textContent = `Unlock “${key.name}” with a passkey`;
+  $('passkey-title').textContent = t('Unlock “{name}” with a passkey', { name: key.name });
   $('passkey-pass').value = '';
   $('passkey-issue').hidden = true;
   $('passkey-dialog').showModal();
@@ -230,7 +231,7 @@ function showPasskey(key) {
 }
 
 function passkeyIssue(text) {
-  $('passkey-issue').textContent = text;
+  $('passkey-issue').textContent = message(text);
   $('passkey-issue').hidden = false;
 }
 
@@ -238,7 +239,7 @@ async function passkeyOn() {
   const key = passkeyKey;
   const passphrase = $('passkey-pass').value;
   if (!key || passkeyBusy) return;
-  if (!passphrase) return passkeyIssue("Enter the key's passphrase first.");
+  if (!passphrase) return passkeyIssue(t("Enter the key's passphrase first."));
   passkeyBusy = true;
   $('passkey-on').disabled = true;
   try {
@@ -249,7 +250,7 @@ async function passkeyOn() {
     await store.setUnlock(copy);
     $('passkey-dialog').close();
     await refresh();
-    banner(`“${key.name}” now opens with your passkey`, 'On the Decrypt page, choose Use passkey instead. The passphrase still works.');
+    banner(t('“{name}” now opens with your passkey', { name: key.name }), t('On the Decrypt page, choose Use passkey instead. The passphrase still works.'));
   } catch (err) {
     if (err.code !== 'cancelled') passkeyIssue(err.message);
   } finally {
@@ -259,10 +260,10 @@ async function passkeyOn() {
 }
 
 async function passkeyOff(key) {
-  if (!window.confirm(`Stop opening “${key.name}” with a passkey?\n\nThe passphrase still works. You can turn the passkey on again later.`)) return;
+  if (!window.confirm(t('Stop opening “{name}” with a passkey?\n\nThe passphrase still works. You can turn the passkey on again later.', { name: key.name }))) return;
   await store.removeUnlock(key.id);
   await refresh();
-  banner(`“${key.name}” opens with its passphrase only`, 'You can also delete the passkey from your browser or password manager.');
+  banner(t('“{name}” opens with its passphrase only', { name: key.name }), t('You can also delete the passkey from your browser or password manager.'));
 }
 
 // ---------------------------------------------------------------- create
@@ -277,27 +278,27 @@ async function create() {
   const name = $('new-key-name').value.trim();
   const pass = $('new-key-pass').value;
   const issues = [];
-  if (!name) issues.push('Give the key a name.');
+  if (!name) issues.push(t('Give the key a name.'));
   issues.push(...policyIssues(pass, $('new-key-pass2').value).map((s) => s.replace(/password/g, 'passphrase')));
   $('new-key-issue').hidden = !issues.length;
-  $('new-key-issue').textContent = issues[0] || '';
+  $('new-key-issue').textContent = message(issues[0] || '');
   if (issues.length) return;
   creating = true;
   $('new-key-create').disabled = true;
-  $('new-key-label').textContent = 'Creating…';
+  $('new-key-label').textContent = t('Creating…');
   try {
     const key = await h.runJob({ type: 'create-key', name, passphrase: pass });
     await store.addMine(key.file, key.signingKey);
     for (const id of ['new-key-name', 'new-key-pass', 'new-key-pass2']) $(id).value = '';
     showCreate(false);
     await refresh();
-    banner(`Created “${key.name}”`, 'Share your public key with the Copy or Share button. Save a backup of the private key somewhere safe.');
+    banner(t('Created “{name}”', { name: key.name }), t('Share your public key with the Copy or Share button. Save a backup of the private key somewhere safe.'));
   } catch (err) {
-    banner("Couldn't create the key", err.message, true);
+    banner(t("Couldn't create the key"), err.message, true);
   } finally {
     creating = false;
     $('new-key-create').disabled = false;
-    $('new-key-label').textContent = 'Create key';
+    $('new-key-label').textContent = t('Create key');
   }
 }
 
@@ -314,9 +315,9 @@ async function importFile(file) {
   try {
     const key = await store.addMine(data);
     await refresh();
-    banner(`Imported “${key.name}”`, `Fingerprint: ${key.fingerprint}`);
+    banner(t('Imported “{name}”', { name: key.name }), t('Fingerprint: {fingerprint}', { fingerprint: key.fingerprint }));
   } catch (err) {
-    banner("Couldn't import the key", err.message, true);
+    banner(t("Couldn't import the key"), err.message, true);
   }
 }
 
@@ -326,16 +327,16 @@ function updateContactCheck() {
   check.classList.remove('danger');
   $('contact-add').disabled = !text || !!storeError;
   if (!text) {
-    check.textContent = 'The fingerprint will show here. Check it with the person before you rely on the key.';
+    check.textContent = t('The fingerprint will show here. Check it with the person before you rely on the key.');
     return;
   }
   try {
     const { key, name, signingKey } = parsePublicKey(text);
     if (name && !$('contact-name').value) $('contact-name').placeholder = name;
-    check.textContent = `Valid key. Fingerprint: ${fingerprint(key, signingKey)}. Ask the person to read theirs to you to be sure it really is their key.`;
-    if (!signingKey) check.textContent += ' This is an older key without a signing key: you can encrypt for them, but not check files they sign.';
+    check.textContent = t('Valid key. Fingerprint: {fingerprint}. Ask the person to read theirs to you to be sure it really is their key.', { fingerprint: fingerprint(key, signingKey) });
+    if (!signingKey) check.textContent += ' ' + t('This is an older key without a signing key: you can encrypt for them, but not check files they sign.');
   } catch (err) {
-    check.textContent = err.message;
+    check.textContent = message(err.message);
     check.classList.add('danger');
     $('contact-add').disabled = true;
   }
@@ -346,15 +347,15 @@ async function addContact() {
     const c = await store.addContact($('contact-text').value, $('contact-name').value);
     $('contact-text').value = '';
     $('contact-name').value = '';
-    $('contact-name').placeholder = 'Their name (optional)';
+    $('contact-name').placeholder = t('Their name (optional)');
     await refresh();
     if (c.upgraded) {
-      banner(`Updated “${c.name}”`, `Their key now includes a signing key, so its fingerprint changed to ${c.fingerprint}. Compare it with them once more.`);
+      banner(t('Updated “{name}”', { name: c.name }), t('Their key now includes a signing key, so its fingerprint changed to {fingerprint}. Compare it with them once more.', { fingerprint: c.fingerprint }));
     } else {
-      banner(`Added “${c.name}”`, 'You can now encrypt files for them on the Encrypt page.');
+      banner(t('Added “{name}”', { name: c.name }), t('You can now encrypt files for them on the Encrypt page.'));
     }
   } catch (err) {
-    banner("Couldn't add the contact", err.message, true);
+    banner(t("Couldn't add the contact"), err.message, true);
   }
 }
 

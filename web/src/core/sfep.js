@@ -18,6 +18,7 @@ import { decryptLegacy, LEGACY_HEADER_SIZE, readLegacyHeader } from './legacy.js
 import { headerV3Size, KEM_XWING, newHeaderV3, PRELUDE_SIZE, readHeaderV3, unwrapFileKey } from './v3.js';
 import { PUBLIC_KEY_SIZE, publicKeyOf } from './pq.js';
 import { sign, SIGNING_KEY_SIZE, signingKeyOf, verify } from './sig.js';
+import { N_, fill } from './text.js';
 
 export const MODE_PASSWORD = 'password';
 export const MODE_PUBLIC_KEY = 'public-key';
@@ -54,17 +55,17 @@ const signedMessage = (raw, contentHash) => concat(SIGNED_FILE_DOMAIN, raw, cont
  * ({key, signingKey}): who signed it is for the caller to look up among saved keys.
  */
 function checkSignature(block, raw, contentHash) {
-  if (!block || block.length !== SIGNATURE_SEGMENT_SIZE) throw corrupted("The file's signature is damaged.");
-  if (block[0] !== KEM_XWING) throw corrupted('This file is signed with a kind of key this app does not know.');
+  if (!block || block.length !== SIGNATURE_SEGMENT_SIZE) throw corrupted(N_("The file's signature is damaged."));
+  if (block[0] !== KEM_XWING) throw corrupted(N_('This file is signed with a kind of key this app does not know.'));
   const end = 1 + PUBLIC_KEY_SIZE;
   const signer = { key: block.slice(1, end), signingKey: block.slice(end, end + SIGNING_KEY_SIZE) };
   let valid;
   try {
     valid = verify(signer.signingKey, signedMessage(raw, contentHash), block.subarray(end + SIGNING_KEY_SIZE));
   } catch {
-    throw corrupted("The file's signature is damaged.");
+    throw corrupted(N_("The file's signature is damaged."));
   }
-  if (!valid) throw corrupted("The file's signature does not match: it was changed after it was signed.");
+  if (!valid) throw corrupted(N_("The file's signature does not match: it was changed after it was signed."));
   return signer;
 }
 
@@ -87,7 +88,7 @@ class SegmentWriter {
 
   async write(data, final) {
     if (this.finished) throw new Error('stream already finished');
-    if (this.counter >= MAX_SEGMENTS) throw new SfeError('too-large', 'The file is too large for this format.');
+    if (this.counter >= MAX_SEGMENTS) throw new SfeError('too-large', N_('The file is too large for this format.'));
     const iv = segmentNonce(this.prefix, this.counter, final);
     const ct = new Uint8Array(
       await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: this.aad, tagLength: 128 }, this.key, data),
@@ -233,7 +234,7 @@ async function* readSegments(blob, key, header, raw, signal, signed = false) {
   const size = blob.size;
   let pos = raw.length;
   let counter = 0;
-  const incomplete = () => corrupted('The file is incomplete (it may have been cut off).');
+  const incomplete = () => corrupted(N_('The file is incomplete (it may have been cut off).'));
   if (pos >= size) throw incomplete();
   while (true) {
     checkCancel(signal);
@@ -241,7 +242,7 @@ async function* readSegments(blob, key, header, raw, signal, signed = false) {
     const len = new DataView(await blob.slice(pos, pos + 4).arrayBuffer()).getUint32(0);
     const contentLimit = signed ? Math.max(header.chunkSize, SIGNATURE_SEGMENT_SIZE) : header.chunkSize;
     const limit = (counter === 0 ? MAX_METADATA_SIZE : contentLimit) + TAG_SIZE;
-    if (len < TAG_SIZE || len > limit) throw corrupted('The file is damaged (invalid segment length).');
+    if (len < TAG_SIZE || len > limit) throw corrupted(N_('The file is damaged (invalid segment length).'));
     const end = pos + 4 + len;
     if (end > size) throw incomplete();
     const final = end === size;
@@ -257,10 +258,10 @@ async function* readSegments(blob, key, header, raw, signal, signed = false) {
     } catch {
       throw corrupted();
     }
-    if (counter === 0 && final) throw corrupted('The file is damaged (no content after the metadata).');
-    if (signed && final && counter === 1) throw corrupted('The file is damaged (no content before the signature).');
+    if (counter === 0 && final) throw corrupted(N_('The file is damaged (no content after the metadata).'));
+    if (signed && final && counter === 1) throw corrupted(N_('The file is damaged (no content before the signature).'));
     if (signed && !final && counter > 0 && pt.length > header.chunkSize) {
-      throw corrupted('The file is damaged (invalid segment length).');
+      throw corrupted(N_('The file is damaged (invalid segment length).'));
     }
     yield { pt, pos: end, final };
     counter++;
@@ -285,7 +286,7 @@ export async function decryptFile(file, password, { onProgress, signal, fileName
   if (isPubkeyVersion(version)) {
     return decryptV3(file, identities, { onProgress, signal, output });
   }
-  if (!password) throw wrongMode('This file was locked with a password, not a key. Enter its password to open it.');
+  if (!password) throw wrongMode(N_('This file was locked with a password, not a key. Enter its password to open it.'));
   const pw = passwordBytes(password);
   onProgress?.(0, file.size, 'key');
 
@@ -313,7 +314,7 @@ export async function decryptFile(file, password, { onProgress, signal, fileName
  */
 async function decryptV3(file, identities, { onProgress, signal, output }) {
   if (!identities) {
-    throw wrongMode('This file was encrypted for a public key, so it opens with the matching private key, not a password.');
+    throw wrongMode(N_('This file was encrypted for a public key, so it opens with the matching private key, not a password.'));
   }
   onProgress?.(0, file.size, 'key');
   const head = new Uint8Array(await file.slice(0, PRELUDE_SIZE).arrayBuffer());
@@ -321,7 +322,7 @@ async function decryptV3(file, identities, { onProgress, signal, output }) {
   const header = readHeaderV3(raw);
   const seeds = typeof identities === 'function' ? await identities() : identities;
   if (!seeds || !seeds.length) {
-    throw notRecipient('This file was encrypted for a public key. Create or import your key first.');
+    throw notRecipient(N_('This file was encrypted for a public key. Create or import your key first.'));
   }
   const encKey = await unwrapFileKey(header, seeds);
   checkCancel(signal);
@@ -336,10 +337,10 @@ async function decryptSegments(file, key, header, raw, version, { onProgress, si
   try {
     meta = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(first.value.pt));
   } catch {
-    throw corrupted("The file's metadata is damaged.");
+    throw corrupted(N_("The file's metadata is damaged."));
   }
   if (!meta || typeof meta !== 'object' || (meta.kind !== KIND_FILE && meta.kind !== KIND_FOLDER)) {
-    throw corrupted("The file's metadata is damaged.");
+    throw corrupted(N_("The file's metadata is damaged."));
   }
   const name = safeFilename(String(meta.name ?? ''));
   const hasher = signed ? contentHasher(first.value.pt) : null;
@@ -381,7 +382,7 @@ async function decryptSegments(file, key, header, raw, version, { onProgress, si
   const all = tar.end();
   const who = signerOf();
   const entries = all.filter((e) => e.path === name || e.path.startsWith(name + '/'));
-  if (!entries.length) throw corrupted('The folder inside this file is damaged.');
+  if (!entries.length) throw corrupted(N_('The folder inside this file is damaged.'));
   const size = Number.isInteger(meta.size) ? meta.size : 0;
   return { kind: KIND_FOLDER, name, version, size, entries, ...who };
 }
@@ -411,7 +412,7 @@ export async function inspect(file) {
   const version = peekVersion(prefix);
   if (version === LEGACY_VERSION) {
     const h = readLegacyHeader(new Uint8Array(await file.slice(0, LEGACY_HEADER_SIZE).arrayBuffer()));
-    return { version, kdf: `PBKDF2-HMAC-SHA256, ${h.iterations.toLocaleString('en')} iterations`, size: file.size };
+    return { version, kdf: fill(N_('PBKDF2-HMAC-SHA256, {n} iterations'), { n: h.iterations.toLocaleString('en') }), size: file.size };
   }
   if (isPubkeyVersion(version)) {
     const head = new Uint8Array(await file.slice(0, PRELUDE_SIZE).arrayBuffer());

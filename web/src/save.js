@@ -1,6 +1,7 @@
 // Saving results straight into a folder the user picks (File System Access API),
 // so a large result is written to disk as it is made instead of being held in memory.
 // Browsers without the API keep using a normal download.
+import { N_, fill } from './core/text.js';
 
 /** Results at least this big are worth saving straight to a folder. */
 export const BIG = 1024 ** 3;
@@ -39,7 +40,7 @@ export async function freeName(dir, name) {
     const candidate = numberedName(name, n);
     if (!(await exists(dir, candidate))) return candidate;
   }
-  throw new Error(`There are too many files named like ${name} in that folder.`);
+  throw new Error(fill(N_('There are too many files named like {name} in that folder.'), { name }));
 }
 
 /**

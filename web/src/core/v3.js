@@ -12,6 +12,7 @@ import {
 } from './format.js';
 import { equalBytes, hkdf, importAesKey, subtle } from './kdf.js';
 import { CAPSULE_SIZE, decapsulate, encapsulate } from './pq.js';
+import { N_, fill } from './text.js';
 
 export { PUBKEY_VERSION };
 export const KEM_XWING = 1;
@@ -55,9 +56,9 @@ async function aes(rawKey, mode, data, aad) {
 export async function newHeaderV3(recipients, chunkSize, signed = false) {
   const unique = new Map();
   for (const pk of recipients) if (!unique.has(hex(pk))) unique.set(hex(pk), pk);
-  if (!unique.size) throw new SfeError('invalid-key', 'Choose at least one person to encrypt for.');
+  if (!unique.size) throw new SfeError('invalid-key', N_('Choose at least one person to encrypt for.'));
   if (unique.size > MAX_RECIPIENTS) {
-    throw new SfeError('invalid-key', `A file can be encrypted for at most ${MAX_RECIPIENTS} people.`);
+    throw new SfeError('invalid-key', fill(N_('A file can be encrypted for at most {n} people.'), { n: MAX_RECIPIENTS }));
   }
   const fileKey = globalThis.crypto.getRandomValues(new Uint8Array(FILE_KEY_SIZE));
   const noncePrefix = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_PREFIX_SIZE));
@@ -79,26 +80,26 @@ export async function newHeaderV3(recipients, chunkSize, signed = false) {
 
 /** Size of the whole v3 header, from its first 19 bytes (checked). */
 export function headerV3Size(head) {
-  if (head.length < PRELUDE_SIZE) throw invalidFormat('The file is too short to be an encrypted file.');
+  if (head.length < PRELUDE_SIZE) throw invalidFormat(N_('The file is too short to be an encrypted file.'));
   if (!MAGIC.every((b, i) => head[i] === b)) throw invalidFormat();
   if (!isPubkeyVersion(head[4])) {
-    throw unsupported(`This file uses format version ${head[4]}, which this version of the app cannot open.`);
+    throw unsupported(fill(N_('This file uses format version {version}, which this version of the app cannot open.'), { version: head[4] }));
   }
-  if (head[5] !== KEM_XWING) throw unsupported('This file uses a kind of public-key encryption this app does not know.');
+  if (head[5] !== KEM_XWING) throw unsupported(N_('This file uses a kind of public-key encryption this app does not know.'));
   const dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const chunkSize = dv.getUint32(13);
   if (chunkSize < MIN_CHUNK_SIZE || chunkSize > MAX_CHUNK_SIZE) {
-    throw invalidFormat('The file header is damaged (bad chunk size).');
+    throw invalidFormat(N_('The file header is damaged (bad chunk size).'));
   }
   const count = dv.getUint16(17);
-  if (count < 1 || count > MAX_RECIPIENTS) throw invalidFormat('The file header is damaged (bad number of recipients).');
+  if (count < 1 || count > MAX_RECIPIENTS) throw invalidFormat(N_('The file header is damaged (bad number of recipients).'));
   return PRELUDE_SIZE + count * RECIPIENT_SIZE + COMMITMENT_SIZE;
 }
 
 /** Parse a whole v3 header (its raw bytes are the segments' associated data). */
 export function readHeaderV3(raw) {
   const size = headerV3Size(raw);
-  if (raw.length !== size) throw corrupted('The file is incomplete (it may have been cut off).');
+  if (raw.length !== size) throw corrupted(N_('The file is incomplete (it may have been cut off).'));
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const count = dv.getUint16(17);
   const recipients = [];
@@ -138,5 +139,5 @@ export async function unwrapFileKey(header, seeds) {
       return hkdf(fileKey, INFO_ENC);
     }
   }
-  throw notRecipient(seeds.length === 1 ? 'This file was not encrypted for your key.' : 'This file was not encrypted for any of your keys.');
+  throw notRecipient(seeds.length === 1 ? N_('This file was not encrypted for your key.') : N_('This file was not encrypted for any of your keys.'));
 }

@@ -7,6 +7,7 @@
 // up its own challenge, because no one checks the answer except the AES-GCM tag.
 import { SfeError } from '../core/errors.js';
 import { PASSKEY, prfInput, readCopy } from '../core/unlock.js';
+import { N_ } from '../core/text.js';
 
 const UV = 0x04; // authenticator data flag: user verified
 const random = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -15,10 +16,10 @@ const toBytes = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
 const noPrf = () =>
   new SfeError(
     'unsupported',
-    "This passkey can't unlock keys. Try another passkey, a security key, or a newer browser. Your passphrase still works.",
+    N_("This passkey can't unlock keys. Try another passkey, a security key, or a newer browser. Your passphrase still works."),
   );
 const notVerified = () =>
-  new SfeError('unsupported', "The passkey didn't check it was you (no fingerprint, face or PIN), so it wasn't used.");
+  new SfeError('unsupported', N_("The passkey didn't check it was you (no fingerprint, face or PIN), so it wasn't used."));
 
 /** Whether this browser can try passkey unlock at all. The passkey itself may still lack PRF. */
 export function passkeySupported(win = globalThis) {
@@ -27,7 +28,7 @@ export function passkeySupported(win = globalThis) {
 
 function cancelled(err) {
   if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
-    return new SfeError('cancelled', 'The passkey was cancelled or timed out.');
+    return new SfeError('cancelled', N_('The passkey was cancelled or timed out.'));
   }
   return err;
 }
@@ -53,7 +54,7 @@ async function evaluate(credentials, keyId, credentialId) {
   } catch (err) {
     throw cancelled(err);
   }
-  if (!got) throw new SfeError('cancelled', 'The passkey was cancelled or timed out.');
+  if (!got) throw new SfeError('cancelled', N_('The passkey was cancelled or timed out.'));
   if (!verified(got.response?.authenticatorData)) throw notVerified();
   const first = got.getClientExtensionResults?.()?.prf?.results?.first;
   if (!first) throw noPrf();
@@ -88,7 +89,7 @@ export async function createPasskey(key, credentials = globalThis.navigator.cred
   } catch (err) {
     throw cancelled(err);
   }
-  if (!made) throw new SfeError('cancelled', 'The passkey was cancelled or timed out.');
+  if (!made) throw new SfeError('cancelled', N_('The passkey was cancelled or timed out.'));
   const credential = toBytes(made.rawId);
   const prf = made.getClientExtensionResults?.()?.prf;
   if (!prf || prf.enabled === false) throw noPrf();
@@ -102,6 +103,6 @@ export async function createPasskey(key, credentials = globalThis.navigator.cred
 /** The passkey's secret for a stored unlock copy (asks for fingerprint, face or PIN). */
 export async function passkeyOutput(copy, credentials = globalThis.navigator.credentials) {
   const c = readCopy(copy);
-  if (c.kind !== PASSKEY) throw new SfeError('unsupported', 'This unlock was set up in the desktop app.');
+  if (c.kind !== PASSKEY) throw new SfeError('unsupported', N_('This unlock was set up in the desktop app.'));
   return evaluate(credentials, c.keyId, c.credential);
 }

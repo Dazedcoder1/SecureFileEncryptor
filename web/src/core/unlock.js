@@ -11,6 +11,7 @@ import { equalBytes, subtle } from './kdf.js';
 import { publicKeyOf, SEED_SIZE } from './pq.js';
 import { keyId as keyIdOf } from './keys.js';
 import { signingKeyOf } from './sig.js';
+import { N_ } from './text.js';
 
 export const UNLOCK_VERSION = 1;
 export const PASSKEY = 'passkey';
@@ -44,7 +45,7 @@ export function unb64url(text) {
 }
 
 function idBytes(keyId) {
-  if (typeof keyId !== 'string' || !/^[0-9a-f]{20}$/.test(keyId)) throw invalidKey('That key id is not valid.');
+  if (typeof keyId !== 'string' || !/^[0-9a-f]{20}$/.test(keyId)) throw invalidKey(N_('That key id is not valid.'));
   return enc.encode(keyId);
 }
 
@@ -61,7 +62,7 @@ export async function hkdfSalted(ikm, salt, info, length = 32) {
 
 async function wrapKey(output, salt, keyId) {
   if (!(output instanceof Uint8Array) || output.length !== 32) {
-    throw invalidKey('The passkey or security key gave an answer of the wrong length.');
+    throw invalidKey(N_('The passkey or security key gave an answer of the wrong length.'));
   }
   const raw = await hkdfSalted(output, salt, concat(WRAP_INFO, idBytes(keyId)));
   return subtle().importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
@@ -69,12 +70,12 @@ async function wrapKey(output, salt, keyId) {
 
 const aad = (keyId, credential) => concat(DOMAIN, idBytes(keyId), credential);
 
-const damaged = () => invalidKey('The saved passkey unlock is damaged. Turn it off and on again.');
+const damaged = () => invalidKey(N_('The saved passkey unlock is damaged. Turn it off and on again.'));
 
 /** Check a stored copy (the JSON shape shared with the desktop app) and decode its bytes. */
 export function readCopy(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw damaged();
-  if (data.v !== UNLOCK_VERSION) throw invalidKey('This unlock was set up by a newer version of the app.');
+  if (data.v !== UNLOCK_VERSION) throw invalidKey(N_('This unlock was set up by a newer version of the app.'));
   let parts;
   try {
     parts = {
@@ -142,7 +143,7 @@ export async function openSeed(stored, output) {
       ),
     );
   } catch {
-    throw new SfeError('wrong-password', "This passkey or security key doesn't unlock this key.");
+    throw new SfeError('wrong-password', N_("This passkey or security key doesn't unlock this key."));
   }
 }
 
@@ -151,8 +152,8 @@ export async function openSeed(stored, output) {
  * @returns {Promise<{seed: Uint8Array, name: string, created: number, publicKey: Uint8Array, signingKey: Uint8Array}>}
  */
 export async function openKey(stored, output, info) {
-  if (stored?.key !== keyIdOf(info.publicKey)) throw invalidKey('This unlock belongs to another key.');
+  if (stored?.key !== keyIdOf(info.publicKey)) throw invalidKey(N_('This unlock belongs to another key.'));
   const seed = await openSeed(stored, output);
-  if (!equalBytes(publicKeyOf(seed), info.publicKey)) throw invalidKey('This unlock belongs to another key.');
+  if (!equalBytes(publicKeyOf(seed), info.publicKey)) throw invalidKey(N_('This unlock belongs to another key.'));
   return { seed, name: info.name, created: info.created, publicKey: info.publicKey, signingKey: signingKeyOf(seed) };
 }
