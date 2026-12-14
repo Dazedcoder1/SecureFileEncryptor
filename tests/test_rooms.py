@@ -41,6 +41,7 @@ from sfe.rooms.files import (
 from sfe.rooms.session import (
     CHUNK,
     MESSAGES,
+    WINDOW,
     Away,
     IncomingFile,
     Listener,
@@ -562,6 +563,9 @@ def test_a_file_that_changed_is_not_continued(tmp_path):
 
 def test_cancel_and_discard_keep_nothing(tmp_path):
     trip = make_trip(tmp_path)
+    # Bigger than the sender's window, so the sender can't finish before the receiver's cancel
+    # is handled: that cancel waits behind every frame that already arrived.
+    (trip / "big.mov").write_bytes(content(3 * WINDOW + 7, 22))
     inbox = tmp_path / "in"
     saver = Saver(inbox)
     relay = FakeRelay()
