@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from sfe import APP_NAME, HOMEPAGE, __version__
 from sfe.core.kdf import SecurityLevel, argon2_available, default_params
 from sfe.gui import widgets as w
+from sfe.gui.update_check import UpdateChecker
 from sfe.storage.settings import SettingsStore
 
 
@@ -27,9 +28,10 @@ class SettingsPage(QScrollArea):
     theme_changed = Signal(str)
     settings_changed = Signal()
 
-    def __init__(self, settings: SettingsStore) -> None:
+    def __init__(self, settings: SettingsStore, updates: UpdateChecker | None = None) -> None:
         super().__init__()
         self.settings = settings
+        self.updates = updates or UpdateChecker(settings)
         self.setWidgetResizable(True)
         inner = QWidget()
         inner.setObjectName("Content")
@@ -122,6 +124,27 @@ class SettingsPage(QScrollArea):
         self.keep_history.setChecked(s.keep_history)
         self.keep_history.toggled.connect(lambda on: self._save(keep_history=on))
         card.body.addWidget(self.keep_history)
+        self.check_updates = w.ToggleRow(
+            "Tell me about new versions",
+            "Once a day the app asks GitHub for the newest version number. "
+            "Nothing about you or your files is sent. Off by default.",
+        )
+        self.check_updates.setChecked(s.check_updates)
+        self.check_updates.toggled.connect(self._updates_toggled)
+        card.body.addWidget(self.check_updates)
+        row = QHBoxLayout()
+        self.update_status = w.label("", "Small", wrap=True)
+        row.addWidget(self.update_status, 1)
+        self.check_now = QPushButton("Check now")
+        self.check_now.clicked.connect(self._check_now)
+        row.addWidget(self.check_now)
+        self.open_release = w.icon_button("Open release page", "open", role="accent")
+        self.open_release.clicked.connect(self._open_release)
+        row.addWidget(self.open_release)
+        card.body.addLayout(row)
+        self.updates.done.connect(self._update_done)
+        self.updates.failed.connect(self._update_failed)
+        self._show_update_state()
 
         # About
         card = self._card(root, "ABOUT")
@@ -143,6 +166,45 @@ class SettingsPage(QScrollArea):
         self.settings.update(**changes)
         self._refresh_output()
         self.settings_changed.emit()
+
+    # ---------------------------------------------------------------- updates
+    def _updates_toggled(self, on: bool) -> None:
+        self._save(check_updates=on)
+        self._show_update_state()
+        if on:
+            self.updates.check_if_due()
+
+    def _check_now(self) -> None:
+        if self.updates.check_now():
+            self.update_status.setText("Checking…")
+            self.check_now.setEnabled(False)
+
+    def _update_done(self, _release) -> None:
+        self.check_now.setEnabled(True)
+        self._show_update_state()
+
+    def _update_failed(self, message: str) -> None:
+        self.check_now.setEnabled(True)
+        self.update_status.setText(message)
+
+    def _show_update_state(self) -> None:
+        on = self.settings.settings.check_updates
+        latest = self.updates.latest
+        self.check_now.setVisible(on)
+        self.open_release.setVisible(on and latest is not None)
+        if not on:
+            self.update_status.setText("")
+        elif latest is not None:
+            self.update_status.setText(f"Version {latest.version} is out. You have {__version__}.")
+        elif self.settings.settings.last_update_check:
+            self.update_status.setText("You have the newest version.")
+        else:
+            self.update_status.setText("Not checked yet.")
+        self.update_status.setVisible(on)
+
+    def _open_release(self) -> None:
+        if self.updates.latest is not None:
+            QDesktopServices.openUrl(QUrl(self.updates.latest.page))
 
     def _set_theme(self, key: str) -> None:
         self._save(theme=key)

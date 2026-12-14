@@ -55,6 +55,8 @@ class Settings:
     history_limit: int = 200
     window_geometry: str = ""
     rooms_folder: str = ""  # "" = the Downloads folder
+    check_updates: bool = False  # privacy first: the app contacts nobody until the user turns this on
+    last_update_check: float = 0.0  # Unix time of the last successful check
 
     def validated(self) -> Settings:
         s = self

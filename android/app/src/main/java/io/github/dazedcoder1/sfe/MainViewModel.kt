@@ -24,6 +24,7 @@ import io.github.dazedcoder1.sfe.core.NotEnoughMemoryException
 import io.github.dazedcoder1.sfe.core.Passwords
 import io.github.dazedcoder1.sfe.core.SecurityLevel
 import io.github.dazedcoder1.sfe.core.SfeException
+import io.github.dazedcoder1.sfe.core.Updates
 import io.github.dazedcoder1.sfe.core.WrongPasswordException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,6 +79,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var secureScreen by mutableStateOf(prefs.secureScreen); private set
     var roomServer by mutableStateOf(prefs.roomServer); private set
 
+    // Update notices: only offered for copies installed from the APK.
+    val updatesOffered = UpdateCheck.installedFromApk(app)
+    var checkUpdates by mutableStateOf(updatesOffered && prefs.checkUpdates); private set
+    var newRelease by mutableStateOf<Updates.Release?>(null); private set
+    var updateStatus by mutableStateOf<String?>(null); private set
+    private var updateRunning = false
+
     // Encrypt page.
     val encryptItems = mutableStateListOf<Item>()
     var password by mutableStateOf("")
@@ -125,6 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var unlockedKeyId by mutableStateOf<String?>(null); private set
 
     init {
+        checkUpdatesIfDue()
         Kdf.memoryGuard = { needed ->
             val rt = Runtime.getRuntime()
             fun free() = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
@@ -361,6 +370,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setHideNamesDefaultChoice(v: Boolean) { hideNamesDefault = v; prefs.hideNames = v; hideNames = v }
     fun setSecure(v: Boolean) { secureScreen = v; prefs.secureScreen = v }
     fun setRoomServerChoice(v: String) { roomServer = v; prefs.roomServer = v.trim() }
+    fun setCheckUpdatesChoice(v: Boolean) {
+        checkUpdates = v && updatesOffered
+        prefs.checkUpdates = checkUpdates
+        if (checkUpdates) checkUpdatesIfDue() else { newRelease = null; updateStatus = null }
+    }
+
+    /** Ask GitHub at most once a day, and only if the user turned it on. */
+    fun checkUpdatesIfDue() {
+        if (checkUpdates && Updates.due(prefs.lastUpdateCheck, System.currentTimeMillis())) checkUpdatesNow()
+    }
+
+    fun checkUpdatesNow() {
+        if (!checkUpdates || updateRunning) return
+        updateRunning = true
+        updateStatus = "Checking…"
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { UpdateCheck.fetch(BuildConfig.VERSION_NAME) }
+            withContext(Dispatchers.Main) {
+                updateRunning = false
+                result.onSuccess { found ->
+                    prefs.lastUpdateCheck = System.currentTimeMillis()
+                    newRelease = found
+                    updateStatus = if (found == null) "You have the newest version." else "Version ${found.version} is out."
+                    if (found != null && !busy && encryptSummary == null && decryptSummary == null) {
+                        notice = "Version ${found.version} is out. See Settings."
+                    }
+                }.onFailure {
+                    updateStatus = "Couldn't reach GitHub. The app will try again tomorrow."
+                    prefs.lastUpdateCheck = System.currentTimeMillis()
+                }
+            }
+        }
+    }
 
     /** Sending files to another device by room code. */
     val rooms = Rooms(this, viewModelScope)

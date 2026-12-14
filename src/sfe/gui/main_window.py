@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -28,6 +29,7 @@ from sfe.gui.pages.crypto_page import CryptoPage, is_encrypted
 from sfe.gui.pages.keys_page import KeysPage
 from sfe.gui.pages.rooms_page import RoomsPage
 from sfe.gui.pages.settings_page import SettingsPage
+from sfe.gui.update_check import UpdateChecker
 from sfe.storage.history import History, HistoryError
 from sfe.storage.keyring import Keyring
 from sfe.storage.settings import SettingsStore
@@ -76,7 +78,9 @@ class MainWindow(QMainWindow):
         self.keys_page = KeysPage(settings, self.keyring)
         self.rooms_page = RoomsPage(settings)
         self.activity_page = ActivityPage(settings, self.history)
-        self.settings_page = SettingsPage(settings)
+        self.updates = UpdateChecker(settings)
+        self.updates.done.connect(self._update_found)
+        self.settings_page = SettingsPage(settings, self.updates)
         pages = (
             self.encrypt_page,
             self.decrypt_page,
@@ -101,6 +105,8 @@ class MainWindow(QMainWindow):
         if settings.settings.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(settings.settings.window_geometry.encode()))
         self.go(PAGE_ENCRYPT)
+        # The optional update check (off by default) waits until the window is up.
+        QTimer.singleShot(3000, self.updates.check_if_due)
 
     # ---------------------------------------------------------------- sidebar
     def _build_sidebar(self) -> QWidget:
@@ -140,6 +146,13 @@ class MainWindow(QMainWindow):
         self.nav.idToggled.connect(lambda *_: self._retint_nav(theme.current()))
 
         lay.addStretch(1)
+        self.update_btn = QPushButton()
+        self.update_btn.setObjectName("Ghost")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.clicked.connect(self._open_update)
+        self.update_btn.hide()
+        lay.addWidget(self.update_btn, 0, Qt.AlignLeft)
+        theme.hub.subscribe(lambda p: self.update_btn.setIcon(icons.icon("open", p.accent, 18)))
         self.theme_btn = QPushButton()
         self.theme_btn.setObjectName("Ghost")
         self.theme_btn.setCursor(Qt.PointingHandCursor)
@@ -158,6 +171,16 @@ class MainWindow(QMainWindow):
         dark = p.name == "dark"
         self.theme_btn.setText("  Light mode" if dark else "  Dark mode")
         self.theme_btn.setIcon(icons.icon("sun" if dark else "moon", p.muted, 18))
+
+    def _update_found(self, release) -> None:
+        if release is not None:
+            self.update_btn.setText(f"  Version {release.version} is out")
+            self.update_btn.setToolTip("Opens the release page on GitHub")
+        self.update_btn.setVisible(release is not None)
+
+    def _open_update(self) -> None:
+        if self.updates.latest is not None:
+            QDesktopServices.openUrl(QUrl(self.updates.latest.page))
 
     # ------------------------------------------------------------- navigation
     def go(self, index: int) -> None:
@@ -221,6 +244,8 @@ class MainWindow(QMainWindow):
             self.history = None
 
     def _settings_changed(self) -> None:
+        if not self.settings.settings.check_updates:
+            self.update_btn.hide()
         had = self.history is not None
         self._open_history()
         if had != (self.history is not None):

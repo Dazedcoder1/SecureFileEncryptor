@@ -65,6 +65,7 @@ describe.skipIf(!haveRelay)('the Rooms page', () => {
     $('room-host').click();
     await until(() => visible('room-wait') && /^\d+-[a-z]+-[a-z]+$/.test(text('room-code')), 'the room code');
     const code = text('room-code');
+    expect($('room-qr').dataset.text).toBe(`${location.origin}${location.pathname}#room=${code}`);
 
     // The other device: the room engine with no page.
     const other = new RoomSession({ relayUrl: relay.url, app: 'android' });

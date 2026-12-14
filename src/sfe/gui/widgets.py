@@ -439,6 +439,44 @@ class ProgressCard(Card):
         self.cancel.setText("Cancelling…")
 
 
+# ---------------------------------------------------------------------- QR code
+class QrCode(QWidget):
+    """A QR code, always dark on light so phone cameras can read it in either theme."""
+
+    QUIET = 4  # modules of light border the QR standard asks for
+
+    def __init__(self, size: int = 184, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self._rows: list[list[bool]] = []
+        self._text = ""
+
+    def text(self) -> str:
+        return self._text
+
+    def set_text(self, text: str) -> None:
+        from sfe import qr
+
+        self._text = text
+        self._rows = qr.matrix(text) if text else []
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt name
+        if not self._rows:
+            return
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#ffffff"))
+        n = len(self._rows) + 2 * self.QUIET
+        cell = self.width() / n
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#000000"))
+        for y, row in enumerate(self._rows):
+            for x, dark in enumerate(row):
+                if dark:
+                    p.drawRect(QRectF((x + self.QUIET) * cell, (y + self.QUIET) * cell, cell + 0.5, cell + 0.5))
+        p.end()
+
+
 # ---------------------------------------------------------------------- banner
 class Banner(QFrame):
     """Inline result message with an optional action button."""
