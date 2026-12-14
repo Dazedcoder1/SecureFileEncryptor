@@ -73,11 +73,25 @@ def test_stamp_writes_every_copy(tmp_path, monkeypatch):
             assert lock["packages"][key] == before["packages"][key]
 
 
-def test_stamp_refuses_a_bad_tag_and_changes_nothing(tmp_path, monkeypatch, capsys):
+def test_stamp_with_a_named_tag_uses_the_version_file(tmp_path, monkeypatch, capsys):
+    (tmp_path / "VERSION").write_text("2.2.0\n")
+    init = tmp_path / "__init__.py"
+    init.write_text('__version__ = "2.2.0"\n')
+    monkeypatch.setattr(version, "VERSION_FILE", tmp_path / "VERSION")
+    monkeypatch.setattr(version, "PY_INIT", init)
+    monkeypatch.setattr(version, "WEB_PACKAGE", tmp_path / "missing.json")
+    monkeypatch.setattr(version, "WEB_LOCK", tmp_path / "missing-lock.json")
+    assert version.main(["stamp", "--tag", "Securityfour"]) == 0
+    out = capsys.readouterr()
+    assert out.out.strip() == "2.2.0"
+    assert "::warning::" in out.err and "Securityfour" in out.err
+    assert (tmp_path / "VERSION").read_text() == "2.2.0\n"
+
+
+def test_a_v_tag_with_a_bad_version_is_still_refused(tmp_path, monkeypatch, capsys):
     (tmp_path / "VERSION").write_text("2.1.0\n")
     monkeypatch.setattr(version, "VERSION_FILE", tmp_path / "VERSION")
-    assert version.main(["stamp", "--tag", "Securityfour"]) == 1
-    assert "v2.1.0" in capsys.readouterr().err
+    assert version.main(["stamp", "--tag", "v2.100.0"]) == 1
     assert (tmp_path / "VERSION").read_text() == "2.1.0\n"
 
 

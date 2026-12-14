@@ -4,12 +4,18 @@ name: Build apps
 # - Publishing a GitHub release attaches the Windows, macOS and Linux downloads
 #   to it (and fills in empty release notes from CHANGELOG.md), with a GitHub
 #   attestation for each and an updated SHA256SUMS (see README, "Verify your download").
-# - Running it by hand only uploads build artifacts.
-# The version comes from the release tag, which must look like v2.1.0 (see scripts/version.py).
+# - Running it by hand only uploads build artifacts, or, with a release tag, attaches the
+#   downloads to that existing release.
+# A tag like v2.1.0 sets the version; other tag names use the VERSION file (see scripts/version.py).
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the downloads to the release with this tag (leave empty to only build)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -26,11 +32,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Version from the release tag (must look like v2.1.0)
-        if: github.event_name == 'release'
+      - name: Version from the release tag (v2.1.0 form, or VERSION for other names)
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         shell: bash
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
         run: python scripts/version.py stamp --tag "$TAG"
       - name: Qt system libraries
         if: runner.os == 'Linux'
@@ -66,7 +72,7 @@ jobs:
             dist/*Setup*.exe
 
   attach:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -75,7 +81,7 @@ jobs:
       attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -89,18 +95,18 @@ jobs:
       - name: Attach downloads to the release
         run: gh release upload "$TAG" assets/* --clobber --repo "$GITHUB_REPOSITORY"
       - name: Fill in empty release notes
-        if: github.event.release.body == ''
+        if: github.event_name == 'release' && github.event.release.body == ''
         run: |
-          version="${TAG#v}"
+          version="$(python3 scripts/version.py --tag "$TAG")"
           awk -v v="$version" '$0 ~ "^## "v"$" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           if [ -s notes.md ]; then gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"; fi
 
   checksums:
     name: SHA256SUMS for the release
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: attach
     uses: ./.github/workflows/checksums.yml
     with:
-      tag: ${{ github.event.release.tag_name }}
+      tag: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
     permissions:
       contents: write

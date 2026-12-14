@@ -6,8 +6,8 @@ name: Android app
 # - Publishing a GitHub release attaches SecureFileEncryptor-Android.apk to it, with a
 #   GitHub attestation and an updated SHA256SUMS (see README, "Verify your download").
 # - Running it by hand with a release tag attaches the APK to that existing release.
-# The app's version comes from the release tag, which must look like v2.1.0 (see scripts/version.py);
-# other builds use the VERSION file.
+# A release tag like v2.1.0 sets the app's version; other tag names and other builds use the
+# VERSION file (see scripts/version.py).
 on:
   pull_request:
     paths:
@@ -157,7 +157,7 @@ jobs:
           else
             echo "::notice::No SFE_KEYSTORE_BASE64 secret, so the APK is signed with a temporary debug key."
           fi
-      - name: Version from the release tag (must look like v2.1.0)
+      - name: Version from the release tag (v2.1.0 form, or VERSION for other names)
         if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         working-directory: .
         env:

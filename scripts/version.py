@@ -1,8 +1,8 @@
 """One version for the desktop app, the website and the Android app.
 
-The release tag is the source of truth. A release is tagged ``vMAJOR.MINOR.PATCH``
-(for example ``v2.1.0``), and the release builds write that version into every app
-before building. Builds from a branch use the ``VERSION`` file at the top of the repo.
+A release tagged ``vMAJOR.MINOR.PATCH`` (for example ``v2.1.0``) gets that version: the
+release builds write it into every app before building. A release with any other tag name
+(like ``Securityfour``) and builds from a branch use the ``VERSION`` file at the top of the repo.
 
     python scripts/version.py                    # the version from VERSION
     python scripts/version.py --tag v2.1.0       # check a tag, print 2.1.0
@@ -99,10 +99,19 @@ def stamp(version: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", nargs="?", choices=["show", "stamp", "code"], default="show")
-    ap.add_argument("--tag", default="", help="release tag like v2.1.0 (default: use the VERSION file)")
+    ap.add_argument("--tag", default="", help="release tag like v2.1.0 (other names, or none, use the VERSION file)")
     args = ap.parse_args(argv)
     try:
-        version = from_tag(args.tag) if args.tag else read_file()
+        if args.tag and not TAG_RE.match(args.tag.strip()):
+            # A release named some other way still builds, with the version on its commit.
+            version = read_file()
+            print(
+                f"::warning::The tag '{args.tag.strip()}' doesn't look like v{version}, so the apps get "
+                f"{version} from the VERSION file. App stores and the F-Droid update check need v-tags.",
+                file=sys.stderr,
+            )
+        else:
+            version = from_tag(args.tag) if args.tag else read_file()
         if args.command == "stamp":
             before = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.exists() else ""
             if before != version:
