@@ -1,0 +1,1 @@
+Hindi: pick Language in Settings. Sign files so people can see they came from you. Scan room codes and key fingerprints as QR codes. Rooms send whole folders and a stopped transfer can carry on. Fixes for rooms that closed when someone switched apps.
