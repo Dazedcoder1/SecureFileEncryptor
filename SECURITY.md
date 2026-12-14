@@ -41,6 +41,8 @@ These are outside what any file-encryption app can promise:
 
 The [privacy policy](https://dazedcoder1.github.io/SecureFileEncryptor/privacy.html) says the same in plain words: what the apps keep on your device, what the room server, the STUN server and GitHub see, and that there are no accounts or analytics.
 
+For a full review, [docs/REVIEW.md](docs/REVIEW.md) sets out the scope, the threat model, where the code is and how to run the tests.
+
 ## Cryptography used
 
 All primitives come from the [`cryptography`](https://cryptography.io) library (OpenSSL); nothing is home-made.
