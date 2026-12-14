@@ -1,0 +1,45 @@
+{
+  "about": "Unlock copies (docs/FORMAT.md). Each implementation must turn output+salt+nonce+credential+key_id into copy, and open it back to seed.",
+  "hkdf_rfc5869": [
+    {
+      "case": "A.1",
+      "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt": "000102030405060708090a0b0c",
+      "info": "f0f1f2f3f4f5f6f7f8f9",
+      "length": 42,
+      "okm": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    },
+    {
+      "case": "A.3",
+      "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt": "",
+      "info": "",
+      "length": 42,
+      "okm": "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    }
+  ],
+  "vectors": [
+    {
+      "key_id": "0123456789abcdef0123",
+      "kind": "passkey",
+      "output": "6c9b5a676581f8d0ef0c6ae7fe42e836b84ba229d36facfff5ae80b4221ab165",
+      "seed": "7fd66910b46fd4d1ec3d422fd5bd91b8e15a153c8ba2da744a627e49ebef5244",
+      "credential": "fcaafa77b11c5ca541809862831b6e33",
+      "salt": "3ee68e30637050509ea09acd805d1a077082eb3b13965f60e8841655cf746489",
+      "nonce": "7ea7c2dcc47d047a12229933",
+      "prf_input": "6151d81a7b9bc5ad1a84b625eb40de38b9b9c7ed74756dea07cf78bbb45c8a27",
+      "copy": "15a929aad06f8de5c4dafc1f49faf152bedc4155d49f92c1d4789cf8abd346571abe404647f1d36be43409c86037c60f"
+    },
+    {
+      "key_id": "3f2a9c0177de4b10a5c2",
+      "kind": "security-key",
+      "output": "c0a704489a64431ffcb772275dd458a07fa82de00a9427d6c7b1dee36b85a1f9",
+      "seed": "3719058eda3a3f517d3ecd86f17c710cf5f18848cc8f47794720bb9c58f9b9da",
+      "credential": "16f36420356657649e75b2bd09f4ef4bae7849049926f4850169f4e69371f329",
+      "salt": "be51c0dc901e76b1564d1efa1fc86421d6ad369f62cc0b167d5e787870e31eda",
+      "nonce": "bf8e1f2cd3962cffd9e85de2",
+      "prf_input": "e653056f673e9d0a9fad22402c98127b2ff1da93e3cbfaa4aea986ad85f29251",
+      "copy": "c5b48a9370ba4803081bc1cf8932d8f328008dc0b8dae45dbef2c17595e85211c9dfb658e1d97f0c62bebd0c76581d24"
+    }
+  ]
+}
