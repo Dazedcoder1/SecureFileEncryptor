@@ -181,7 +181,7 @@ src/sfe/
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry and AppStream data, F-Droid draft
 scripts/       build.py, checksums.py, make_icons.py, screenshots.py, appimage.py, store_images.py, store_manifests.py
-fastlane/      Play Store and F-Droid listing (text and pictures); see docs/STORE.md
+fastlane/      F-Droid listing (text and pictures); see docs/STORE.md
 web/           the browser version, including rooms (web/src/rooms/)
 android/       the Android app
 relay/         the room server (Cloudflare Worker)
@@ -208,7 +208,7 @@ The *Build apps* workflow then builds the Windows installer and portable zip, th
 
 ## App stores
 
-What is ready for Google Play, F-Droid, winget, Homebrew and Linux, and what is left to submit: [docs/STORE.md](docs/STORE.md).
+What is ready for F-Droid, winget, Homebrew and Linux, and what is left to submit: [docs/STORE.md](docs/STORE.md).
 
 ## Licence
 

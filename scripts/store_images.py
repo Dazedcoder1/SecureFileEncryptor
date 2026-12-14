@@ -3,8 +3,8 @@
     QT_QPA_PLATFORM=offscreen python scripts/store_images.py
 
 Writes, under fastlane/metadata/android/en-US/images/:
-- icon.png: the app icon, 512 x 512 (Google Play's size)
-- featureGraphic.png: the banner at the top of the Play listing, 1024 x 500
+- icon.png: the app icon, 512 x 512 (the listing's size)
+- featureGraphic.png: the banner at the top of the F-Droid listing, 1024 x 500
 
 Phone screenshots come from android/scripts/store_screenshots.py on an emulator.
 """

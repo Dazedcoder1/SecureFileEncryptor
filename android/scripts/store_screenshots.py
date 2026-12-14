@@ -5,7 +5,7 @@
 Installs the APK fresh, turns on Android's demo mode (a tidy status bar with a full
 battery and the clock at 12:00), then opens each tab in light and dark mode and saves
 a PNG of the screen: OUT_DIR/light/1-encrypt.png and so on. The emulator job runs it
-after the tests; the pictures go up as the "play-screenshots" artifact.
+after the tests; the pictures go up as the "store-screenshots" artifact.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ def capture(out: Path, mode: str) -> list[Path]:
 
 
 def main() -> int:
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "play-screenshots")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "store-screenshots")
     apk = os.environ["APK"]
     adb("uninstall", PKG, check=False)
     adb("install", "-r", apk)

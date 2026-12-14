@@ -56,7 +56,7 @@ if [ ${#room_args[@]} -gt 0 ]; then
 fi
 # Store screenshots of the release APK. Only for the listing, so a problem here
 # never fails the job.
-python3 -I scripts/store_screenshots.py "${RUNNER_TEMP:-/tmp}/play-screenshots" \
+python3 -I scripts/store_screenshots.py "${RUNNER_TEMP:-/tmp}/store-screenshots" \
   || echo "::warning::Could not take the store screenshots."
 
 [ "${tests_failed:-0}" = 0 ] && [ "$selftest_ok" = 1 ] && [ "$room_ok" = 1 ]

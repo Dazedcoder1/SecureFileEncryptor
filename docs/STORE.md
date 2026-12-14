@@ -1,7 +1,11 @@
 # Getting into app stores
 
 What this repository has ready for each store, and the steps only the owner can take
-(accounts, fees, submitting). Nothing here is submitted automatically.
+(accounts, submitting). Nothing here is submitted automatically.
+
+The app is not going on Google Play or Apple's App Store (the owner's choice, Dec 14).
+Android users get the APK from GitHub releases or F-Droid; Mac users get the download or the
+Homebrew cask.
 
 ## Licence
 
@@ -15,66 +19,25 @@ The store files point at a release's own downloads, so releases need tags like `
 (see "Making a release" in the README). Release 2.0.2 was tagged `Securitythree`, which the
 F-Droid update check and the manifest script below don't understand.
 
-## Google Play
-
-**In the repository**
-
-- `fastlane/metadata/android/en-US/`: title, short and full description, what's new for
-  version code 20100, the 512 px icon and the 1024 × 500 banner (`scripts/store_images.py`
-  draws both). This is the layout `fastlane supply` reads; the text can also be pasted into
-  Play Console by hand.
-- Phone screenshots: the *Android app* workflow's emulator job takes them from the release
-  APK, in light and dark mode, and uploads them as the `play-screenshots` artifact
-  (`android/scripts/store_screenshots.py`). Pick 2 to 8 and put them in
-  `fastlane/metadata/android/en-US/images/phoneScreenshots/`.
-
-**What you need to do**
-
-1. Make a Play Console developer account: a one-time fee of US$25 and an identity check.
-2. New personal accounts must run a **closed test with at least 12 testers who stay opted in
-   for 14 days in a row** before the app can go to production. Organisation accounts don't.
-3. Build an app bundle with the same key as the GitHub APK (it reads the same `SFE_KEYSTORE_*`
-   variables as CI; see android/README.md), from the release tag:
-   `cd android && SFE_RELAY_URL=https://sfe-relay.securefileencryptor.workers.dev ./gradlew :app:bundleRelease`.
-   The bundle is `android/app/build/outputs/bundle/release/app-release.aab`.
-4. Play App Signing: Play signs what it delivers. When you set it up, Play Console offers to
-   use **your existing key** (it gives you a tool that encrypts `release.jks` for upload). Choose
-   that, and copies from Play and from GitHub update each other. If you let Play make a new
-   key instead, the two have different fingerprints and people switching have to uninstall
-   first (encrypted files aren't affected either way). This is a one-time choice.
-5. Fill in the forms below, add the privacy policy link (roadmap item 14), upload the bundle
-   and the store files, and send the app for review.
-
-**Data safety answers** (from what the app does; check them against the current build)
-
-| Question | Answer | Why |
-| --- | --- | --- |
-| Does your app collect or share any of the required user data types? | **No** | Encrypting and decrypting happen on the phone. Files sent in rooms are end-to-end encrypted, which Play doesn't count as collected. The room server keeps a count of recent attempts per IP address in memory for 10 minutes to limit abuse, and uses it for nothing else, so it isn't location data |
-| Is all of the user data collected by your app encrypted in transit? | Yes (only asked if you answer yes above) | Rooms use TLS to the server and AES-256-GCM end to end |
-| Do you provide a way for users to request that their data is deleted? | No data is kept | Nothing about the user is stored off the phone |
-
-**Other Play Console forms**
-
-- App access: everything works without signing in.
-- Ads: the app has no ads.
-- Content rating (IARC questionnaire): category *Utility, Productivity, Communication or
-  Other*; no violence, sexual content, language, drugs or gambling. To the question about
-  users exchanging content, answer **yes**: rooms let two people send each other files.
-- Target audience: I suggest 18 and over, which keeps the app out of the Families programme's
-  extra rules. It's your choice.
-- News app, government app, financial features, health: no.
-- Permissions: internet access, used by rooms, and the fingerprint permission (`USE_BIOMETRIC`), used only when someone turns on fingerprint or face unlock for a key. The app never receives fingerprint data, so the Data safety answer stays "no data collected".
-
 ## F-Droid
 
 **In the repository**
 
 - `packaging/fdroid/io.github.dazedcoder1.sfe.yml`: draft build recipe. F-Droid builds the
-  app from source and signs it with its own key, so its copies also can't update the GitHub
-  or Play ones.
-- F-Droid reads the store text and pictures from `fastlane/metadata/android/` in this repo.
+  app from source and signs it with its own key, so its copies can't update the GitHub
+  ones (and the other way round).
+- F-Droid reads the store text and pictures from `fastlane/metadata/android/en-US/` in this
+  repo: title, short and full description, what's new for version code 20100, the 512 px icon
+  and the 1024 × 500 banner (`scripts/store_images.py` draws both).
+- Phone screenshots: the *Android app* workflow's emulator job takes them from the release
+  APK, in light and dark mode, and uploads them as the `store-screenshots` artifact
+  (`android/scripts/store_screenshots.py`). Pick 2 to 8 and put them in
+  `fastlane/metadata/android/en-US/images/phoneScreenshots/`.
 - The room server address is passed as the Gradle property `sfeRelayUrl`, because F-Droid's
   builders can't set environment variables.
+- Permissions, as the listing explains them: internet access, used only by rooms, and the
+  fingerprint permission (`USE_BIOMETRIC`), used only when someone turns on fingerprint or face
+  unlock for a key. The app never receives fingerprint data.
 
 **What you need to do**
 
@@ -124,8 +87,7 @@ Flathub submission would start from later.
 ## Checklist of what only you can do
 
 - [ ] Tag the next release `v2.1.0` (or later)
-- [ ] Google Play: account and fee, 12-tester closed test for 14 days, forms, upload
 - [ ] F-Droid: GitLab account, merge request to fdroiddata
 - [ ] winget: pull request to microsoft/winget-pkgs
 - [ ] Homebrew: create the `homebrew-tap` repository and add the cask
-- [ ] Pick the Play screenshots from the `play-screenshots` artifact
+- [ ] Pick the F-Droid screenshots from the `store-screenshots` artifact

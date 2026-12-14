@@ -11,7 +11,7 @@
 ### New
 
 - Linux: each release now also has `SecureFileEncryptor-x86_64.AppImage`, one file that runs on most distributions without installing.
-- Ready for app stores: the Play Store listing (text, icon, banner, and phone screenshots taken on an emulator), an F-Droid draft, and a script that writes the winget manifest and a Homebrew cask for a release. [docs/STORE.md](docs/STORE.md) lists what is left to submit.
+- Ready for F-Droid, winget and Homebrew: the F-Droid listing (text, icon, banner, and phone screenshots taken on an emulator) and build recipe, and a script that writes the winget manifest and a Homebrew cask for a release. [docs/STORE.md](docs/STORE.md) lists what is left to submit.
 - The project now has a licence: the GNU General Public License, version 3 or later.
 - **Rooms send folders.** *Send folder* on the desktop, *Add folder* on the website and in the Android app, and `sfe room send FOLDER` send a whole folder, and it arrives with the same folders inside. The website saves a received folder as a `.zip`. Up to 10,000 files at a time.
 - **A transfer that stopped part way can continue.** If a room closes before everything arrived (the connection dropped, or someone left), the desktop and Android app keep what arrived for 24 hours. Send the same files again in a new room and only the rest travels. *Discard* (or `sfe room receive --discard-unfinished`) deletes what was kept.

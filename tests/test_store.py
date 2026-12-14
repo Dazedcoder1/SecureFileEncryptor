@@ -1,4 +1,4 @@
-"""Store files: Play listing text, F-Droid draft, winget/Homebrew manifests, AppImage layout."""
+"""Store files: F-Droid listing text, F-Droid draft, winget/Homebrew manifests, AppImage layout."""
 
 from __future__ import annotations
 
@@ -34,10 +34,10 @@ def png_size(path: Path) -> tuple[int, int]:
     return struct.unpack(">II", head[16:24])
 
 
-# ---- Google Play / F-Droid listing -----------------------------------------------------
+# ---- F-Droid listing -----------------------------------------------------
 
 
-def test_play_listing_fits_play_limits():
+def test_listing_fits_the_store_limits():
     assert len((LISTING / "title.txt").read_text(encoding="utf-8").strip()) <= 30
     assert len((LISTING / "short_description.txt").read_text(encoding="utf-8").strip()) <= 80
     assert len((LISTING / "full_description.txt").read_text(encoding="utf-8").strip()) <= 4000
@@ -45,18 +45,18 @@ def test_play_listing_fits_play_limits():
         assert len(log.read_text(encoding="utf-8").strip()) <= 500
 
 
-def test_play_changelog_exists_for_the_current_version_code():
+def test_listing_changelog_exists_for_the_current_version_code():
     version = (ROOT / "VERSION").read_text().strip()
     major, minor, patch = map(int, version.split("."))
     assert (LISTING / "changelogs" / f"{major * 10000 + minor * 100 + patch}.txt").is_file()
 
 
-def test_play_pictures_have_the_sizes_play_asks_for():
+def test_listing_pictures_have_the_right_sizes():
     assert png_size(LISTING / "images" / "icon.png") == (512, 512)
     assert png_size(LISTING / "images" / "featureGraphic.png") == (1024, 500)
 
 
-def test_play_listing_explains_every_permission():
+def test_listing_explains_every_permission():
     manifest = (ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
     assert re.findall(r'uses-permission android:name="([^"]+)"', manifest) == [
         "android.permission.INTERNET",
@@ -228,4 +228,4 @@ def test_emulator_job_takes_store_screenshots_without_failing_on_them():
     script = (ROOT / "android" / "scripts" / "emulator-check.sh").read_text(encoding="utf-8")
     assert re.search(r"store_screenshots\.py[^\n]*\\\n\s*\|\| echo", script)
     wf = (ROOT / ".github" / "workflows" / "android.yml").read_text(encoding="utf-8")
-    assert "name: play-screenshots" in wf
+    assert "name: store-screenshots" in wf
