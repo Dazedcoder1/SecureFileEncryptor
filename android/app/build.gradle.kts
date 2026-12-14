@@ -34,7 +34,9 @@ android {
         versionName = sfeVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The room server this build uses (see relay/README.md). Empty: set one in Settings.
-        val relay = (System.getenv("SFE_RELAY_URL") ?: "").trim().replace("\"", "")
+        // The sfeRelayUrl Gradle property works too, for builders that can't set variables (F-Droid).
+        val relay = (System.getenv("SFE_RELAY_URL") ?: providers.gradleProperty("sfeRelayUrl").orNull ?: "")
+            .trim().replace("\"", "")
         buildConfigField("String", "SFE_RELAY_URL", "\"$relay\"")
     }
 

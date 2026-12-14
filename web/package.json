@@ -2,6 +2,7 @@
   "name": "securefileencryptor-web",
   "private": true,
   "version": "2.1.0",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "vite",
