@@ -192,6 +192,10 @@ The *Build apps* workflow then builds the Windows installer and portable zip, th
 
 What is ready for Google Play, F-Droid, winget, Homebrew and Linux, and what is left to submit: [docs/STORE.md](docs/STORE.md).
 
+## Licence
+
+GNU General Public License, version 3 or later. See [LICENSE](LICENSE).
+
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).

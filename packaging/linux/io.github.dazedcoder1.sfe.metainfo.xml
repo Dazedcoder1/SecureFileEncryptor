@@ -3,6 +3,7 @@
 <component type="desktop-application">
   <id>io.github.dazedcoder1.sfe</id>
   <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>Secure File Encryptor Pro</name>
   <summary>Encrypt files and folders with a password or a public key</summary>
   <developer id="io.github.dazedcoder1">

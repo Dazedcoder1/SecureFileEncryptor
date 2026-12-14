@@ -62,6 +62,17 @@ def test_play_listing_only_claims_the_internet_permission():
     assert "only permission is internet access" in (LISTING / "full_description.txt").read_text(encoding="utf-8")
 
 
+def test_every_store_file_names_the_same_licence():
+    assert (ROOT / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
+    assert 'license = "GPL-3.0-or-later"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    fdroid = (ROOT / "packaging" / "fdroid" / "io.github.dazedcoder1.sfe.yml").read_text(encoding="utf-8")
+    assert "License: GPL-3.0-or-later" in fdroid
+    meta = ET.parse(ROOT / "packaging" / "linux" / "io.github.dazedcoder1.sfe.metainfo.xml").getroot()
+    assert meta.findtext("project_license") == "GPL-3.0-or-later"
+    for pkg in ("web", "relay"):
+        assert '"license": "GPL-3.0-or-later"' in (ROOT / pkg / "package.json").read_text(encoding="utf-8")
+
+
 def test_fdroid_draft_matches_the_android_build():
     text = (ROOT / "packaging" / "fdroid" / "io.github.dazedcoder1.sfe.yml").read_text(encoding="utf-8")
     gradle = (ROOT / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")

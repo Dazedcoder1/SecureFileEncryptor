@@ -12,6 +12,7 @@
 
 - Linux: each release now also has `SecureFileEncryptor-x86_64.AppImage`, one file that runs on most distributions without installing.
 - Ready for app stores: the Play Store listing (text, icon, banner, and phone screenshots taken on an emulator), an F-Droid draft, and a script that writes the winget manifest and a Homebrew cask for a release. [docs/STORE.md](docs/STORE.md) lists what is left to submit.
+- The project now has a licence: the GNU General Public License, version 3 or later.
 
 ### Changed
 

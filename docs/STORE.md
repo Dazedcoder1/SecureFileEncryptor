@@ -1,14 +1,13 @@
 # Getting into app stores
 
 What this repository has ready for each store, and the steps only the owner can take
-(accounts, fees, licence, submitting). Nothing here is submitted automatically.
+(accounts, fees, submitting). Nothing here is submitted automatically.
 
-## First: pick a licence
+## Licence
 
-The repository has no `LICENSE` file yet. F-Droid only takes free software, winget and
-Flathub ask for the licence's name, and without a licence nobody else may legally reuse the
-code. Add a `LICENSE` file (for example MIT, Apache-2.0 or GPL-3.0-or-later) and use its
-[SPDX name](https://spdx.org/licenses/) below where it says `TODO-SPDX-licence` or `--license`.
+The project is published under the GNU General Public License, version 3 or later
+(`GPL-3.0-or-later`, in `LICENSE`). F-Droid only takes free software, and winget, Flathub
+and the AppStream data ask for the licence's name; all the files here use that one.
 
 ## Release tags
 
@@ -79,15 +78,14 @@ F-Droid update check and the manifest script below don't understand.
 
 **What you need to do**
 
-1. Add a licence (above) and set `License` in the draft.
-2. After the next release tagged `v…`, set `commit` to that tag's full commit hash.
-3. Make a GitLab account, fork `gitlab.com/fdroid/fdroiddata`, add the file as
+1. After the next release tagged `v…`, set `commit` to that tag's full commit hash.
+2. Make a GitLab account, fork `gitlab.com/fdroid/fdroiddata`, add the file as
    `metadata/io.github.dazedcoder1.sfe.yml` and open a merge request. F-Droid's reviewers may
    ask questions, for example whether rooms count as depending on a network service.
 
 ## Windows: winget
 
-`python scripts/store_manifests.py --tag v2.1.0 --license <SPDX>` writes the three manifest
+`python scripts/store_manifests.py --tag v2.1.0 --license GPL-3.0-or-later` writes the three manifest
 files to `build/store/winget/manifests/d/Dazedcoder1/SecureFileEncryptor/2.1.0/`, with the
 installer's address and SHA-256 taken from the release's `SHA256SUMS`.
 
@@ -125,7 +123,6 @@ Flathub submission would start from later.
 
 ## Checklist of what only you can do
 
-- [ ] Choose a licence and add `LICENSE`
 - [ ] Tag the next release `v2.1.0` (or later)
 - [ ] Google Play: account and fee, 12-tester closed test for 14 days, forms, upload
 - [ ] F-Droid: GitLab account, merge request to fdroiddata
