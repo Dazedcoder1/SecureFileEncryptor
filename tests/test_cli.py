@@ -190,3 +190,35 @@ def test_sign_and_see_who_signed(tmp_path, monkeypatch, capsys):
     )
     assert "signed by “Alice”" in capsys.readouterr().out
     assert cli.main(["encrypt", "--to", "Alice", "--sign", "Alice", str(src)]) == 2  # Bob has no key called Alice
+
+
+def test_keys_security_key(tmp_path, monkeypatch, capsys):
+    from sfe import security_key
+    from test_security_key import FakeClient
+
+    _keys_pytest_skip()
+    client = FakeClient()
+    monkeypatch.setattr(security_key, "open_client", lambda **kw: client)
+    monkeypatch.setenv("SFE_DATA_DIR", str(tmp_path / "me"))
+    assert run(monkeypatch, ["keys", "new", "Laptop", "--password-stdin"], KEY_PHRASE + "\n") == 0
+    src = tmp_path / "a.txt"
+    src.write_text("touch me")
+    assert cli.main(["encrypt", "-q", "--to", "me", str(src)]) == 0
+    enc = tmp_path / "a.txt.sfep"
+
+    # Not set up yet.
+    assert cli.main(["decrypt", "--security-key", "-o", str(tmp_path / "x"), str(enc)]) == 1
+    assert "security-key NAME on" in capsys.readouterr().err
+
+    assert run(monkeypatch, ["keys", "security-key", "Laptop", "on", "--password-stdin"], "wrong\n") == 1
+    assert run(monkeypatch, ["keys", "security-key", "Laptop", "on", "--password-stdin"], KEY_PHRASE + "\n") == 0
+    capsys.readouterr()
+    assert cli.main(["keys", "list"]) == 0
+    assert "opens with a security key" in capsys.readouterr().out
+
+    out = tmp_path / "out"
+    assert cli.main(["decrypt", "--security-key", "--key", "Laptop", "-o", str(out), str(enc)]) == 0
+    assert (out / "a.txt").read_text() == "touch me"
+
+    assert cli.main(["keys", "security-key", "Laptop", "off"]) == 0
+    assert cli.main(["decrypt", "--security-key", "-o", str(tmp_path / "y"), str(enc)]) == 1

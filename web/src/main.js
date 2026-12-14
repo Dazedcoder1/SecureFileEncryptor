@@ -7,6 +7,7 @@ import { initRooms, roomsActive, showRooms } from './rooms/ui.js';
 import { keepOfflineCopy } from './offline/register.js';
 import { BIG, canSaveToFolder } from './save.js';
 import { addContactFrom, initKeys, keyStore, loadKeys, showKeys } from './keys/ui.js';
+import { passkeyOutput, passkeySupported } from './keys/passkey.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -523,6 +524,9 @@ function updateRunButton() {
   $('cancel').hidden = true;
   $('run-label').textContent = packing() ? 'Encrypt into one file' : todo ? `${cfg.verb} ${plural(todo, 'item')}` : cfg.verb;
   runBtn.disabled = !!running || todo === 0 || !ready();
+  const usable = page === 'decrypt' && passkeySupported() && !!chosenKey()?.passkey;
+  $('key-passkey').hidden = !usable;
+  $('key-passkey').disabled = !!running || todo === 0 || !passkeyReady();
 }
 
 /** Whether what the run needs (password, people or key) has been given. */
@@ -533,6 +537,13 @@ function ready() {
   }
   const { needKey, needPassword } = needs();
   return (!needPassword || !!$('pw').value) && (!needKey || (!!chosenKey() && !!$('key-pass').value));
+}
+
+/** Whether Decrypt can run with the chosen key's passkey in place of its passphrase. */
+function passkeyReady() {
+  if (page !== 'decrypt' || !passkeySupported()) return false;
+  const { needKey, needPassword } = needs();
+  return needKey && !!chosenKey()?.passkey && (!needPassword || !!$('pw').value);
 }
 
 // ------------------------------------------------------------------ public keys
@@ -670,11 +681,11 @@ function hideBanner() {
 }
 
 // ------------------------------------------------------------------ run
-async function run() {
+async function run({ passkey = false } = {}) {
   const mode = page;
   const pw = $('pw').value;
   const byKey = mode === 'encrypt' && lockWith === 'key';
-  if (!ready()) return;
+  if (passkey ? !passkeyReady() : !ready()) return;
   if (mode === 'encrypt' && !byKey) {
     const issues = policyIssues(pw, $('pw2').value);
     if (issues.length) {
@@ -688,7 +699,16 @@ async function run() {
   const recipients = byKey ? chosenRecipients().map((k) => k.publicKey) : null;
   const { needKey } = mode === 'decrypt' ? needs() : { needKey: false };
   const myKey = needKey ? chosenKey() : null;
-  const key = myKey ? { id: myKey.id, file: myKey.file, passphrase: $('key-pass').value } : null;
+  let key = myKey ? { id: myKey.id, file: myKey.file, passphrase: $('key-pass').value } : null;
+  if (key && passkey) {
+    // Asked first, while the click still counts as the user's.
+    try {
+      key = { id: myKey.id, file: myKey.file, passkey: { copy: myKey.passkey, output: await passkeyOutput(myKey.passkey) } };
+    } catch (err) {
+      if (err.code !== 'cancelled') showBanner("Couldn't use the passkey", `${err.message} You can type the passphrase instead.`, true);
+      return;
+    }
+  }
   const signer = mode === 'encrypt' ? chosenSigner() : null;
   const signKey = signer ? { id: signer.id, file: signer.file, passphrase: $('sign-pass').value } : null;
   const runId = runSeq++;
@@ -826,6 +846,7 @@ function init() {
   $('key-pass').addEventListener('input', updateRunButton);
   $('key-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('run').disabled) run(); });
   $('key-select').addEventListener('change', updateRunButton);
+  $('key-passkey').addEventListener('click', () => run({ passkey: true }));
   $('sign-select').addEventListener('change', () => {
     localStorage.setItem(SIGN_KEY, $('sign-select').value);
     updateKeyCards();
@@ -891,7 +912,7 @@ function init() {
 
   $('clear-list').addEventListener('click', () => { lists[page].length = 0; hideBanner(); renderList(); });
   $('banner-close').addEventListener('click', hideBanner);
-  $('run').addEventListener('click', run);
+  $('run').addEventListener('click', () => run());
   $('cancel').addEventListener('click', cancel);
   window.addEventListener('beforeunload', (e) => { if (running || roomsActive()) { e.preventDefault(); e.returnValue = ''; } });
   initRooms({ human, plural, saveBlob, el });

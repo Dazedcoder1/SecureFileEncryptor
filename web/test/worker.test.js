@@ -106,6 +106,23 @@ describe('the worker', () => {
     expect(out.signer).toEqual({ key: key.publicKey, signingKey: key.signingKey });
   });
 
+  it('seals a passkey unlock copy and opens files with it, without the passphrase', async () => {
+    const output = new Uint8Array(32).fill(7);
+    const credential = new Uint8Array([1, 2, 3]);
+    await expect(send({ type: 'seal-unlock', file: key.file, passphrase: 'wrong', output, credential }))
+      .rejects.toMatchObject({ code: 'wrong-password' });
+    const copy = await send({ type: 'seal-unlock', file: key.file, passphrase: 'my key passphrase', output, credential });
+    expect(copy).toMatchObject({ v: 1, kind: 'passkey', key: expect.stringMatching(/^[0-9a-f]{20}$/) });
+    expect(JSON.stringify(copy)).not.toContain('passphrase');
+    const file = await encrypt('four', 'd.txt');
+    unlocks.count = 0;
+    const out = await send({ type: 'decrypt', key: { id: 'me', file: key.file, passkey: { copy, output } }, run: 20, file });
+    expect(await out.blob.text()).toBe('four');
+    expect(unlocks.count).toBe(0); // the passphrase was never needed
+    const wrong = { id: 'me', file: key.file, passkey: { copy, output: new Uint8Array(32).fill(8) } };
+    await expect(send({ type: 'decrypt', key: wrong, run: 21, file })).rejects.toMatchObject({ code: 'wrong-password' });
+  });
+
   it('makes new keys', async () => {
     const made = await send({ type: 'create-key', name: ' New  key ', passphrase: 'passphrase here' });
     expect(made.name).toBe('New key');

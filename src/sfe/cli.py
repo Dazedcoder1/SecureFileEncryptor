@@ -87,11 +87,38 @@ def _recipients(args) -> tuple[keys.PublicKey, ...]:
     return tuple(out)
 
 
+def _security_key_client():
+    from sfe import security_key
+
+    def ask_pin() -> str | None:
+        return getpass.getpass("Security key PIN: ") or None
+
+    def on_touch() -> None:
+        print("Touch your security key\u2026", file=sys.stderr)
+
+    return security_key.open_client(ask_pin=ask_pin, on_touch=on_touch)
+
+
 def _identity_loader(args):
     """Unlock your key(s) the first time a public-key file needs them."""
     ring = Keyring()
 
+    def load_with_security_key() -> list[keys.PrivateKey]:
+        from sfe import security_key
+
+        mine = [ring.find_mine(args.key)] if args.key else ring.my_keys()
+        ready = [(k, ring.unlock_copy(k)) for k in mine if k is not None]
+        ready = [(k, copy) for k, copy in ready if copy is not None]
+        if not ready:
+            raise InvalidKeyError(
+                "None of your keys here opens with a security key. Turn it on with 'sfe keys security-key NAME on'."
+            )
+        client = _security_key_client()
+        return [key.unlock_with(copy, security_key.output_for(client, copy)) for key, copy in ready]
+
     def load() -> list[keys.PrivateKey]:
+        if getattr(args, "security_key", False):
+            return load_with_security_key()
         if args.key:
             path = Path(args.key)
             if path.is_file():
@@ -280,7 +307,8 @@ def _keys_list(ring: Keyring, _args) -> int:
     mine, contacts = ring.my_keys(), ring.contacts()
     print("Your keys" + ("" if mine else ": none yet. Create one with 'sfe keys new NAME'."))
     for k in mine:
-        print(f"  {k.name:<28} {k.fingerprint}")
+        extra = "  (opens with a security key)" if ring.unlock_copy(k) is not None else ""
+        print(f"  {k.name:<28} {k.fingerprint}{extra}")
     print("Contacts" + ("" if contacts else ": none yet. Add one with 'sfe keys import FILE'."))
     for c in contacts:
         print(f"  {c.name:<28} {c.fingerprint}")
@@ -380,7 +408,29 @@ def _keys_delete(ring: Keyring, args) -> int:
     return EXIT_OK
 
 
+def _keys_security_key(ring: Keyring, args) -> int:
+    from sfe import security_key
+    from sfe.core import unlock
+
+    key = ring.find_mine(args.name)
+    if key is None:
+        return _fail(f"You have no key called \u201c{args.name}\u201d.")
+    if args.state == "off":
+        ring.remove_unlock_copy(key)
+        print(f"\u201c{key.name}\u201d no longer opens with a security key. Its passphrase still does.")
+        return EXIT_OK
+    phrase = _read_password(args, False, f"Passphrase for \u201c{key.name}\u201d ({key.fingerprint}): ", "passphrase")
+    private = key.unlock(passwords.to_bytes(phrase))
+    client = _security_key_client()
+    credential, output = security_key.create(client, key.info.public.id, key.name)
+    ring.set_unlock_copy(key, unlock.seal(output, private.seed, key.info.public.id, credential, unlock.SECURITY_KEY))
+    print(f"\u201c{key.name}\u201d now opens with your security key on this computer: sfe decrypt --security-key FILE")
+    print("Its passphrase still works too.")
+    return EXIT_OK
+
+
 _KEY_COMMANDS = {
+    "security-key": _keys_security_key,
     "list": _keys_list,
     "new": _keys_new,
     "export": _keys_export,
@@ -431,6 +481,11 @@ def build_parser() -> argparse.ArgumentParser:
     dec = sub.add_parser("decrypt", help="decrypt .sfep files")
     common(dec)
     dec.add_argument("--key", help="for public-key files: which of your keys to use (default: try them all)")
+    dec.add_argument(
+        "--security-key",
+        action="store_true",
+        help="open your key with its security key instead of the passphrase (see 'sfe keys security-key')",
+    )
 
     info = sub.add_parser("info", help="show how a .sfep file was encrypted (no password needed)")
     info.add_argument("paths", nargs="+")
@@ -453,6 +508,12 @@ def build_parser() -> argparse.ArgumentParser:
     k = ksub.add_parser("import", help="add public keys (contacts) or .sfekey backups ('-' reads stdin)")
     k.add_argument("files", nargs="+")
     k.add_argument("--name", help="name for an imported public key (overrides the one in the file)")
+    k = ksub.add_parser(
+        "security-key", help="open one of your keys with a FIDO2 security key on this computer (passphrase still works)"
+    )
+    k.add_argument("name")
+    k.add_argument("state", choices=["on", "off"])
+    k.add_argument("--password-stdin", action="store_true", help="read the passphrase from stdin")
     k = ksub.add_parser("delete", help="delete one of your keys or a contact")
     k.add_argument("name")
     k.add_argument("--yes", action="store_true", help="confirm")

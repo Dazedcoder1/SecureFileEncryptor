@@ -8,6 +8,9 @@ import { createKey, keyFileInfo, parsePublicKey, publicKeyText, unlockKey } from
 import { newSeed, publicKeyOf } from '../src/core/pq.js';
 import { signingKeyOf } from '../src/core/sig.js';
 import { KDF_ARGON2ID } from '../src/core/format.js';
+import { keyId } from '../src/core/keys.js';
+import { openSeed, PASSKEY, sealCopy } from '../src/core/unlock.js';
+import { createHmac } from 'node:crypto';
 
 const here = `${process.cwd()}/test/`;
 const FAST = { kdfId: KDF_ARGON2ID, timeCost: 1, memory: 8 * 1024, parallelism: 1 };
@@ -60,7 +63,14 @@ describe('the Keys page', () => {
       el,
       saveBlob: (blob, name) => saved.push({ blob, name }),
       // The page sends 'create-key' to the worker; here it runs in place, with quick settings.
-      runJob: async (msg) => createKey(msg.name, msg.passphrase, { params: FAST }),
+      runJob: async (msg) => {
+        if (msg.type === 'check-key') return !!(await unlockKey(msg.file, msg.passphrase));
+        if (msg.type === 'seal-unlock') {
+          const k = await unlockKey(msg.file, msg.passphrase);
+          return sealCopy({ output: msg.output, seed: k.seed, keyId: keyId(k.publicKey), credential: msg.credential, kind: PASSKEY });
+        }
+        return createKey(msg.name, msg.passphrase, { params: FAST });
+      },
       onChange: changes,
     });
     await ui.showKeys();
@@ -186,6 +196,55 @@ describe('the Keys page', () => {
     pickFile('key-import-input', new NodeFile([publicKeyText(publicKeyOf(newSeed()), 'Carol')], 'carol.sfepub'));
     await until(() => names('contacts').length === 2, 'the contact from a file');
     expect(names('contacts')).toContain('Carol');
+  });
+
+  it('turns passkey unlock on after checking the passphrase, and off again', async () => {
+    const made = [];
+    const secret = Buffer.alloc(32, 3);
+    const authData = new Uint8Array(37);
+    authData[32] = 0x05; // user present and verified
+    const credentials = {
+      async create({ publicKey }) {
+        made.push(publicKey);
+        return {
+          rawId: new Uint8Array([1, 2, 3]).buffer,
+          response: { getAuthenticatorData: () => authData.buffer },
+          getClientExtensionResults: () => ({
+            prf: { enabled: true, results: { first: createHmac('sha256', secret).update(publicKey.extensions.prf.eval.first).digest() } },
+          }),
+        };
+      },
+    };
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+    window.PublicKeyCredential = function PublicKeyCredential() {};
+    Object.defineProperty(navigator, 'credentials', { value: credentials, configurable: true });
+    await ui.showKeys();
+    const row = () => rows('my-keys').find((r) => r.querySelector('.item-name').textContent === 'Alice laptop');
+    press('Passkey', row());
+    expect($('passkey-dialog').open).toBe(true);
+    press('Turn on');
+    expect($('passkey-issue').textContent).toMatch(/passphrase first/);
+    type('passkey-pass', 'not it');
+    press('Turn on');
+    await until(() => !$('passkey-issue').hidden, 'the wrong passphrase');
+    expect($('passkey-issue').textContent).toMatch(/incorrect/);
+    expect(made.length).toBe(0); // no passkey made for a typo
+    type('passkey-pass', 'a long and lovely passphrase');
+    press('Turn on');
+    await until(() => row().textContent.includes('Opens with a passkey'), 'passkey unlock');
+    expect(made[0].authenticatorSelection.userVerification).toBe('required');
+    expect($('passkey-dialog').open).toBe(false);
+    const { mine } = await ui.loadKeys();
+    const key = mine.find((k) => k.name === 'Alice laptop');
+    const output = new Uint8Array(createHmac('sha256', secret).update(made[0].extensions.prf.eval.first).digest());
+    expect(await openSeed(key.passkey, output)).toEqual((await unlockKey(key.file, 'a long and lovely passphrase')).seed);
+
+    window.confirm = vi.fn(() => true);
+    press('Passkey off', row());
+    await until(() => !row().textContent.includes('Opens with a passkey'), 'passkey off');
+    expect((await ui.loadKeys()).mine.find((k) => k.name === 'Alice laptop').passkey).toBe(null);
+    delete window.PublicKeyCredential;
+    await ui.showKeys();
   });
 
   it('deletes only after asking', async () => {
