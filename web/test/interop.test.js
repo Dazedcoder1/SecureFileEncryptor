@@ -8,6 +8,7 @@ import { decryptFile } from '../src/core/sfep.js';
 import { estimate } from '../src/core/passwords.js';
 import { fingerprint, keyFileInfo, parsePublicKey, unlockKey } from '../src/core/keys.js';
 import { publicKeyOf } from '../src/core/pq.js';
+import { signingKeyOf } from '../src/core/sig.js';
 
 const dir = process.env.SFE_PY_VECTORS;
 const seeds = (c) => (c.seed ? [Uint8Array.from(Buffer.from(c.seed, 'hex'))] : undefined);
@@ -17,13 +18,22 @@ const sha = async (blob) => createHash('sha256').update(new Uint8Array(await blo
 describe.skipIf(!dir)('files from the desktop app', () => {
   const manifest = dir ? JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) : { cases: [], strength: [] };
 
-  for (const c of manifest.cases) {
+  for (const c of manifest.cases.filter((x) => x.refuse)) {
+    it(`refuses the forged file ${c.file}`, async () => {
+      const file = new File([readFileSync(join(dir, c.file))], c.file);
+      await expect(open(file, c)).rejects.toMatchObject({ code: 'corrupted', message: expect.stringContaining(c.refuse) });
+    }, 60_000);
+  }
+
+  for (const c of manifest.cases.filter((x) => !x.refuse)) {
     it(`decrypts ${c.file}`, async () => {
       const file = new File([readFileSync(join(dir, c.file))], c.file);
       const out = await open(file, c);
       expect(out.kind).toBe(c.kind);
       expect(out.name).toBe(c.name);
       expect(out.version).toBe(c.version ?? 2);
+      if (c.signer) expect(fingerprint(out.signer.key, out.signer.signingKey)).toBe(c.signer);
+      else expect(out.signer).toBeUndefined();
       if (c.kind === 'file') {
         expect(out.blob.size).toBe(c.size);
         expect(await sha(out.blob)).toBe(c.sha256);
@@ -74,8 +84,10 @@ describe.skipIf(!dir)('files from the desktop app', () => {
       expect(keyFileInfo(data).name).toBe(k.name);
       const key = await unlockKey(data, k.passphrase);
       expect(Buffer.from(key.seed).toString('hex')).toBe(k.seed);
-      expect(fingerprint(publicKeyOf(key.seed))).toBe(k.fingerprint);
-      expect(fingerprint(parsePublicKey(k.text).key)).toBe(k.fingerprint);
+      expect(fingerprint(publicKeyOf(key.seed), signingKeyOf(key.seed))).toBe(k.fingerprint);
+      if (k.fingerprint_v1) expect(fingerprint(publicKeyOf(key.seed))).toBe(k.fingerprint_v1);
+      const parsed = parsePublicKey(k.text);
+      expect(fingerprint(parsed.key, parsed.signingKey)).toBe(k.fingerprint);
       expect(parsePublicKey(k.text).name).toBe(k.name);
     }, 60_000);
   }

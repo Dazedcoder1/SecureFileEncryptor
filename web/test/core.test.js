@@ -93,8 +93,13 @@ describe('tampering', () => {
   });
   it('a future format version', async () => {
     const data = await setup();
-    data[4] = 4;
+    data[4] = 9;
     await expectCode(data, 'unsupported');
+  });
+  it('an unsigned file relabelled as signed', async () => {
+    const data = await setup();
+    data[4] = 4; // the header is checked with every segment, so this can't pass
+    await expectCode(data, 'corrupted');
   });
   it('out-of-range KDF memory is refused before running the KDF', async () => {
     const data = await setup();

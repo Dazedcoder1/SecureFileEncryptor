@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { File as NodeFile } from 'node:buffer';
 import { createKey, keyFileInfo, parsePublicKey, publicKeyText, unlockKey } from '../src/core/keys.js';
 import { newSeed, publicKeyOf } from '../src/core/pq.js';
+import { signingKeyOf } from '../src/core/sig.js';
 import { KDF_ARGON2ID } from '../src/core/format.js';
 
 const here = `${process.cwd()}/test/`;
@@ -108,6 +109,8 @@ describe('the Keys page', () => {
     expect(keyFileInfo(file).name).toBe('Alice laptop');
     const key = await unlockKey(file, 'a long and lovely passphrase');
     expect(publicKeyOf(key.seed)).toEqual(parsed.key);
+    // A key made here shares its signing key too, so people can check files it signs.
+    expect(parsed.signingKey).toEqual(signingKeyOf(key.seed));
     expect(fp).toMatch(/^[0-9A-F]{4}( [0-9A-F]{4}){4}$/);
   });
 
@@ -117,6 +120,7 @@ describe('the Keys page', () => {
     press('Copy', rows('my-keys')[0]);
     await until(() => writeText.mock.calls.length, 'the copy');
     expect(writeText.mock.calls[0][0]).toMatch(/^# Secure File Encryptor public key\n# Name: Alice laptop\n/);
+    expect(writeText.mock.calls[0][0]).toContain('\nsfepub2');
   });
 
   it('adds someone’s key after showing its fingerprint', async () => {
@@ -132,6 +136,25 @@ describe('the Keys page', () => {
     await until(() => names('contacts').length === 1, 'the contact');
     expect(names('contacts')).toEqual(['Bob at work']);
     expect($('contact-text').value).toBe('');
+  });
+
+  it("updates a contact when their key gains a signing key, and asks to compare it again", async () => {
+    const seed = newSeed();
+    type('contact-text', publicKeyText(publicKeyOf(seed), 'Dana'));
+    expect($('contact-check').textContent).toContain('older key without a signing key');
+    press('Add');
+    await until(() => names('contacts').includes('Dana'), 'Dana');
+    ui.addContactFrom(publicKeyText(publicKeyOf(seed), '', signingKeyOf(seed)));
+    expect($('contact-check').textContent).not.toContain('older key');
+    press('Add');
+    await until(() => $('keys-banner-text').textContent.startsWith('Updated “Dana”'), 'the update');
+    expect($('keys-banner-text').textContent).toContain('Compare it with them once more');
+    expect(names('contacts').filter((n) => n === 'Dana')).toHaveLength(1);
+    const confirm = window.confirm;
+    window.confirm = () => true;
+    press('Remove “Dana”');
+    await until(() => !names('contacts').includes('Dana'), 'Dana removed');
+    window.confirm = confirm;
   });
 
   it('imports a key backup, and takes a public key file as a contact', async () => {
