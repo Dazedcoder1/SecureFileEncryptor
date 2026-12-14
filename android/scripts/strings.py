@@ -25,6 +25,14 @@ CORE_CODE = ANDROID / "core/src/main/kotlin"
 
 PLACEHOLDER = re.compile(r"%(\d+)\$([sd])")
 
+# Resource names become Java and Kotlin fields, so these words can't be names.
+RESERVED = set(
+    "abstract as assert boolean break byte case catch char class const continue default do double else enum"
+    " extends false final finally float for fun goto if implements import in instanceof int interface is long"
+    " native new null object package private protected public return short static strictfp super switch"
+    " synchronized this throw throws transient true try typealias typeof val var void volatile when while".split()
+)
+
 # Text that is the same in Hindi on purpose.
 SAME_IN_EVERY_LANGUAGE = {
     "Secure File Encryptor",
@@ -207,6 +215,8 @@ def check() -> list[str]:
     en_s, en_p, en_a = load(RES / "values/strings.xml")
     hi_s, hi_p, hi_a = load(RES / "values-hi/strings.xml")
 
+    for name in sorted((en_s.keys() | en_p.keys() | en_a.keys()) & RESERVED):
+        problems.append(f"{name} can't be a resource name: it is a reserved word in Java or Kotlin")
     for name in sorted(en_s.keys() ^ hi_s.keys()):
         problems.append(f"string {name} is in only one of values and values-hi")
     for name in sorted(en_s.keys() & hi_s.keys()):

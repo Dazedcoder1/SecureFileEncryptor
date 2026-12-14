@@ -56,7 +56,7 @@
     <string name="close">Close</string>
     <string name="code_copied">Code copied</string>
     <string name="connected">Connected</string>
-    <string name="continue">Continue</string>
+    <string name="continue_button">Continue</string>
     <string name="copied">Copied</string>
     <string name="copy">Copy</string>
     <string name="could_not_read_or_write">Could not read or write: %1$s</string>

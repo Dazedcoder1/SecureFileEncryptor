@@ -56,7 +56,7 @@
     <string name="close">बंद करें</string>
     <string name="code_copied">कोड कॉपी हुआ</string>
     <string name="connected">जुड़ गए</string>
-    <string name="continue">जारी रखें</string>
+    <string name="continue_button">जारी रखें</string>
     <string name="copied">कॉपी हुआ</string>
     <string name="copy">कॉपी करें</string>
     <string name="could_not_read_or_write">पढ़ा या लिखा नहीं जा सका: %1$s</string>

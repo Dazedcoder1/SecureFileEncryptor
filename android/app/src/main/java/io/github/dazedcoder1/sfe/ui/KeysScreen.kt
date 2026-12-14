@@ -537,7 +537,7 @@ fun KeysScreen(vm: MainViewModel) {
                         vm.turnOnBiometric(id, pass, askBiometric)
                     },
                     enabled = turnOnPass.isNotEmpty(),
-                ) { Text(tr(R.string.continue), color = p.accent) }
+                ) { Text(tr(R.string.continue_button), color = p.accent) }
             },
             dismissButton = { TextButton(onClick = { turnOnFor = null; turnOnPass = "" }) { Text(tr(R.string.cancel)) } },
         )
