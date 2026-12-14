@@ -550,3 +550,53 @@ describe.skipIf(!haveRelay)('getting into a room', () => {
     expect((await hostClosed).message).toMatch(/asleep/);
   }, 30_000);
 });
+
+// The room server limits how often one network may open and join rooms.
+describe.skipIf(!haveRelay)('too many attempts', () => {
+  let relay;
+  beforeAll(async () => {
+    const { startRelay } = await import('../../relay/test/helpers.js');
+    relay = await startRelay({ HOST_ATTEMPTS: '1', JOIN_ATTEMPTS: '1' });
+  }, 120_000);
+  afterAll(async () => relay?.stop());
+
+  // Cloudflare sets CF-Connecting-IP itself; the local test relay takes it from the request.
+  const from = (ip) =>
+    class {
+      constructor(url) {
+        return new WebSocket(url, { headers: { 'CF-Connecting-IP': ip } });
+      }
+    };
+  const closedWith = (session) =>
+    new Promise((resolve) => {
+      const off = session.on('state', (e) => {
+        if (e.state === 'closed') {
+          off();
+          resolve(e);
+        }
+      });
+    });
+
+  it('says so when joining, and when opening a room', async () => {
+    const WS = from('198.51.100.20');
+    const first = new RoomSession({ relayUrl: relay.url, WebSocket: WS });
+    const firstClosed = closedWith(first);
+    await first.join('9876-apple-zebra');
+    expect((await firstClosed).message).toMatch(/no room with that code/);
+
+    const second = new RoomSession({ relayUrl: relay.url, WebSocket: WS });
+    const secondClosed = closedWith(second);
+    await second.join('9875-apple-zebra');
+    const e = await secondClosed;
+    expect(e.code).toBe('too-many');
+    expect(e.message).toBe('Too many attempts from this network. Try again later.');
+
+    const host = new RoomSession({ relayUrl: relay.url, WebSocket: WS });
+    expect(await host.host()).toBeTruthy();
+    const again = new RoomSession({ relayUrl: relay.url, WebSocket: WS });
+    const againClosed = closedWith(again);
+    expect(await again.host()).toBeFalsy();
+    expect((await againClosed).code).toBe('too-many');
+    host.close();
+  }, 30_000);
+});
