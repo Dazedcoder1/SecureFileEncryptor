@@ -20,7 +20,7 @@ import locale
 import os
 import re
 import xml.etree.ElementTree as ET
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 CONTEXT = "sfe"
@@ -50,7 +50,7 @@ def load_ts(path: Path) -> dict[str, str]:
     return out
 
 
-@lru_cache(maxsize=None)
+@cache
 def catalog(language: str) -> dict[str, str]:
     path = LOCALE_DIR / f"sfe_{language}.ts"
     return load_ts(path) if language != "en" and path.is_file() else {}
@@ -113,9 +113,19 @@ def _fill(text: str, values: dict) -> str:
     return _PLACEHOLDER.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text)
 
 
+def fill(text: str, /, **values) -> str:
+    """Fill in ``{name}`` placeholders of text that is already translated."""
+    return _fill(text, values)
+
+
 def tr(source: str, /, **values) -> str:
     """Translate ``source`` and fill in its ``{name}`` placeholders."""
     return _fill(_catalog.get(source, source), values)
+
+
+def N_(source: str) -> str:  # noqa: N802 - the usual gettext name
+    """Mark ``source`` for translation without translating it yet (translate it later with :func:`tr`)."""
+    return source
 
 
 def trn(one: str, many: str, n: int, /, **values) -> str:

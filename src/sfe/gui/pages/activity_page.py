@@ -153,5 +153,5 @@ class ActivityPage(QWidget):
         try:
             self.history.clear()
         except HistoryError as exc:
-            QMessageBox.warning(self, "Clear history", str(exc))
+            QMessageBox.warning(self, tr("Clear history"), message(str(exc)))
         self.reload()

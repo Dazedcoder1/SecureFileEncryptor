@@ -21,6 +21,7 @@ from typing import Any
 
 from sfe.core import unlock
 from sfe.core.errors import CryptoError
+from sfe.i18n import N_
 
 RP_ID = "sfe-desktop"
 ORIGIN = "https://sfe-desktop"
@@ -33,14 +34,14 @@ class SecurityKeyError(CryptoError):
 
 class CancelledError(SecurityKeyError):
     def __init__(self) -> None:
-        super().__init__("The security key was cancelled or timed out.")
+        super().__init__(N_("The security key was cancelled or timed out."))
 
 
-NOT_SUPPORTED = (
+NOT_SUPPORTED = N_(
     "This security key can't unlock keys (it has no hmac-secret). Try another security key. "
     "Your passphrase still works."
 )
-NOT_VERIFIED = "The security key didn't check it was you (no PIN or fingerprint), so it wasn't used."
+NOT_VERIFIED = N_("The security key didn't check it was you (no PIN or fingerprint), so it wasn't used.")
 
 
 def available() -> bool:

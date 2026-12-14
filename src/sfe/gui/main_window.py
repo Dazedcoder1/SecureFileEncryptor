@@ -30,7 +30,7 @@ from sfe.gui.pages.keys_page import KeysPage
 from sfe.gui.pages.rooms_page import RoomsPage
 from sfe.gui.pages.settings_page import SettingsPage
 from sfe.gui.update_check import UpdateChecker
-from sfe.i18n import tr, trn
+from sfe.i18n import N_, tr, trn
 from sfe.storage.history import History, HistoryError
 from sfe.storage.keyring import Keyring
 from sfe.storage.settings import SettingsStore
@@ -39,12 +39,12 @@ logger = logging.getLogger(__name__)
 
 PAGE_ENCRYPT, PAGE_DECRYPT, PAGE_KEYS, PAGE_ROOMS, PAGE_ACTIVITY, PAGE_SETTINGS = range(6)
 _NAV = (
-    ("Encrypt", "lock"),
-    ("Decrypt", "unlock"),
-    ("Keys", "key"),
-    ("Rooms", "rooms"),
-    ("Activity", "clock"),
-    ("Settings", "settings"),
+    (N_("Encrypt"), "lock"),
+    (N_("Decrypt"), "unlock"),
+    (N_("Keys"), "key"),
+    (N_("Rooms"), "rooms"),
+    (N_("Activity"), "clock"),
+    (N_("Settings"), "settings"),
 )
 
 

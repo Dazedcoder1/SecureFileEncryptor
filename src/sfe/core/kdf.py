@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from sfe.core.errors import InvalidFileFormatError, KdfUnavailableError
+from sfe.i18n import N_
 
 KDF_ARGON2ID = 1
 KDF_SCRYPT = 2
@@ -79,7 +80,9 @@ class KdfParams:
     def describe(self) -> str:
         mib = self.memory_bytes // (1024 * 1024)
         if self.kdf_id == KDF_ARGON2ID:
-            return f"Argon2id, {mib} MiB, {self.time_cost} passes, {self.parallelism} lanes"
+            return N_("Argon2id, {mib} MiB, {passes} passes, {lanes} lanes").format(
+                mib=mib, passes=self.time_cost, lanes=self.parallelism
+            )
         if self.kdf_id == KDF_SCRYPT:
             return f"scrypt, N=2^{self.time_cost}, r={self.memory}, p={self.parallelism} ({mib} MiB)"
         return self.name

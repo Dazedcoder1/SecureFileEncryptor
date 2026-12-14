@@ -29,6 +29,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from sfe.core.paths import safe_filename, safe_folders
+from sfe.i18n import N_
 from sfe.rooms import spake2
 from sfe.rooms.code import make_code, nameplate_for, parse_code
 from sfe.rooms.relay import Connector, RelaySocket, websocket_connector
@@ -59,24 +60,32 @@ RING_BYTES = 12 * 1024 * 1024  # sent frames kept to send again after a drop
 
 # What to tell the person for each way a room can end. Same wording as the website, "app" for "page".
 MESSAGES = {
-    "no-room": "There's no room with that code. Check the number, or ask for a new code.",
-    "full": "Someone has already joined that room. Ask the sender for a new code.",
-    "wrong-code": "The code didn't match, so the room closed. If you typed it, check it with the other person. "
-    "A new room is needed either way.",
-    "peer-left": "The other device left the room.",
-    "expired": "The room closed because it was open too long.",
-    "too-large": "The room closed: a message was too large.",
-    "taken": "Could not open a room right now. Try again.",
-    "network": "Couldn't reach the room server. Check your internet connection and try again.",
-    "timeout": "The other device stopped responding.",
-    "protocol": "The other device sent something this version does not understand.",
-    "bad-request": "The room server refused the request.",
-    "away-too-long": "The other device didn't come back in time, so the room closed.",
-    "lost-connection": "This device lost its connection to the room and couldn't get back in time, so the room closed.",
-    "host-away": "The device that made this room isn't answering anymore. Its page may have gone to sleep. "
-    "Ask them for a new code, and to keep the room open on screen until you join.",
-    "asleep": "The room closed because this app was asleep when the other device tried to join. "
-    "Start a new room, and keep the app open until they join.",
+    "no-room": N_("There's no room with that code. Check the number, or ask for a new code."),
+    "full": N_("Someone has already joined that room. Ask the sender for a new code."),
+    "wrong-code": N_(
+        "The code didn't match, so the room closed. If you typed it, check it with the other person. "
+        "A new room is needed either way."
+    ),
+    "peer-left": N_("The other device left the room."),
+    "expired": N_("The room closed because it was open too long."),
+    "too-large": N_("The room closed: a message was too large."),
+    "taken": N_("Could not open a room right now. Try again."),
+    "network": N_("Couldn't reach the room server. Check your internet connection and try again."),
+    "timeout": N_("The other device stopped responding."),
+    "protocol": N_("The other device sent something this version does not understand."),
+    "bad-request": N_("The room server refused the request."),
+    "away-too-long": N_("The other device didn't come back in time, so the room closed."),
+    "lost-connection": N_(
+        "This device lost its connection to the room and couldn't get back in time, so the room closed."
+    ),
+    "host-away": N_(
+        "The device that made this room isn't answering anymore. Its page may have gone to sleep. "
+        "Ask them for a new code, and to keep the room open on screen until you join."
+    ),
+    "asleep": N_(
+        "The room closed because this app was asleep when the other device tried to join. "
+        "Start a new room, and keep the app open until they join."
+    ),
 }
 
 
@@ -1164,7 +1173,7 @@ class RoomSession:
             return
         self._abort_incoming()
         self._send_json(t="cancel", id=e.offer_id)
-        self._listener.on_save_failed(e.offer_id, str(e.cause) or "The file could not be saved.")
+        self._listener.on_save_failed(e.offer_id, str(e.cause) or N_("The file could not be saved."))
 
     def _handle_data(self, data: bytes) -> None:
         job = self._incoming

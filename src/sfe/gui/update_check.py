@@ -10,6 +10,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, Signal
 
 from sfe import __version__, updates
+from sfe.i18n import tr
 from sfe.storage.settings import SettingsStore
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ class UpdateChecker(QObject):
             logger.info("Update check failed: %s", exc)
             self.settings.update(last_update_check=self._clock())  # one try a day, as the message says
             self._running = False
-            self.failed.emit("Couldn't reach GitHub. The app will try again tomorrow.")
+            self.failed.emit(tr("Couldn't reach GitHub. The app will try again tomorrow."))
             return
         self.settings.update(last_update_check=self._clock())
         self.latest = release

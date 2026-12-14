@@ -246,7 +246,7 @@ class SettingsPage(QScrollArea):
                 self._show_menu_state(None)
         except (OSError, menus.MenuError) as exc:
             self._show_menu_state(
-                str(exc)
+                message(str(exc))
                 if isinstance(exc, menus.MenuError)
                 else tr("That didn't work. Details were saved in the app log.")
             )

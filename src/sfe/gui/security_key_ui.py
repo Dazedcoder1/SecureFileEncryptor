@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QWidget
 
 from sfe import APP_NAME, security_key
+from sfe.i18n import tr
 
 
 class _PinAsker(QObject):
@@ -37,7 +38,9 @@ class _PinAsker(QObject):
 
     @Slot()
     def _show(self) -> None:
-        text, ok = QInputDialog.getText(self._parent, APP_NAME, "Enter your security key's PIN.", QLineEdit.Password)
+        text, ok = QInputDialog.getText(
+            self._parent, APP_NAME, tr("Enter your security key's PIN."), QLineEdit.Password
+        )
         self._answer = text if ok and text else None
 
     def ask(self) -> str | None:

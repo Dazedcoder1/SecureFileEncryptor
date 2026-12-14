@@ -13,6 +13,7 @@ from sfe.core.errors import CryptoError, OperationCancelledError
 from sfe.core.kdf import KdfParams
 from sfe.core.keys import PrivateKey, PublicKey
 from sfe.core.paths import encrypted_name, resolve_target
+from sfe.i18n import N_
 
 ENCRYPT = "encrypt"
 DECRYPT = "decrypt"
@@ -100,16 +101,16 @@ def friendly_error(exc: BaseException) -> str:
     if isinstance(exc, CryptoError):
         return str(exc)
     if isinstance(exc, PermissionError):
-        return "Permission denied. Check that you can read the file and write to the output folder."
+        return N_("Permission denied. Check that you can read the file and write to the output folder.")
     if isinstance(exc, FileNotFoundError):
-        return "The file was not found. It may have been moved or deleted."
+        return N_("The file was not found. It may have been moved or deleted.")
     if isinstance(exc, IsADirectoryError):
-        return "A folder is in the way of the output file."
+        return N_("A folder is in the way of the output file.")
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-        return "The disk is full. Free some space and try again."
+        return N_("The disk is full. Free some space and try again.")
     if isinstance(exc, OSError):
-        return f"A file system error occurred ({exc.strerror or exc.__class__.__name__})."
-    return "An unexpected error occurred."
+        return N_("A file system error occurred ({reason}).").format(reason=exc.strerror or exc.__class__.__name__)
+    return N_("An unexpected error occurred.")
 
 
 def dedupe(paths: Iterable[Path]) -> list[Path]:

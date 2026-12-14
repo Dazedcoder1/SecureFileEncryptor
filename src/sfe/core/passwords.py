@@ -15,6 +15,8 @@ import string
 import unicodedata
 from dataclasses import dataclass
 
+from sfe.i18n import N_
+
 MIN_LENGTH = 8
 
 # A short list of the most common passwords and words that appear in them.
@@ -88,7 +90,7 @@ class Strength(enum.IntEnum):
 
     @property
     def label(self) -> str:
-        return ["Very weak", "Weak", "Fair", "Strong", "Very strong"][self]
+        return [N_("Very weak"), N_("Weak"), N_("Fair"), N_("Strong"), N_("Very strong")][self]
 
 
 @dataclass(frozen=True)
@@ -149,11 +151,11 @@ def _effective_length(pw: str) -> float:
 
 def estimate(password: str) -> StrengthReport:
     if not password:
-        return StrengthReport(Strength.VERY_WEAK, 0.0, "Enter a password.")
+        return StrengthReport(Strength.VERY_WEAK, 0.0, N_("Enter a password."))
     lower = password.lower()
     stripped = re.sub(r"[\d\W_]+$", "", lower)
     if lower in _COMMON or stripped in _COMMON or len(set(password)) <= 2:
-        return StrengthReport(Strength.VERY_WEAK, 5.0, "This is one of the first passwords anyone would try.")
+        return StrengthReport(Strength.VERY_WEAK, 5.0, N_("This is one of the first passwords anyone would try."))
 
     bits = _effective_length(password) * math.log2(_charset_size(password))
     # Common words inside the password cost an attacker little.
@@ -166,15 +168,15 @@ def estimate(password: str) -> StrengthReport:
     bits = max(bits, 1.0)
 
     if len(password) < MIN_LENGTH:
-        return StrengthReport(Strength.VERY_WEAK, bits, f"Use at least {MIN_LENGTH} characters.")
+        return StrengthReport(Strength.VERY_WEAK, bits, N_("Use at least {n} characters.").format(n=MIN_LENGTH))
     if bits < 36:
-        level, hint = Strength.WEAK, "Make it longer. A few unrelated words work well."
+        level, hint = Strength.WEAK, N_("Make it longer. A few unrelated words work well.")
     elif bits < 50:
-        level, hint = Strength.FAIR, "Good start. Add another word or a few more characters."
+        level, hint = Strength.FAIR, N_("Good start. Add another word or a few more characters.")
     elif bits < 70:
-        level, hint = Strength.STRONG, "Strong password."
+        level, hint = Strength.STRONG, N_("Strong password.")
     else:
-        level, hint = Strength.VERY_STRONG, "Excellent password."
+        level, hint = Strength.VERY_STRONG, N_("Excellent password.")
     return StrengthReport(level, bits, hint)
 
 
@@ -182,11 +184,11 @@ def policy_issues(password: str, confirmation: str | None = None) -> list[str]:
     """Problems that block encryption. Kept short on purpose: length and match."""
     issues = []
     if len(password) < MIN_LENGTH:
-        issues.append(f"The password needs at least {MIN_LENGTH} characters.")
+        issues.append(N_("The password needs at least {n} characters.").format(n=MIN_LENGTH))
     elif estimate(password).strength == Strength.VERY_WEAK:
-        issues.append("This password is too easy to guess.")
+        issues.append(N_("This password is too easy to guess."))
     if confirmation is not None and password != confirmation:
-        issues.append("The passwords don't match.")
+        issues.append(N_("The passwords don't match."))
     return issues
 
 
