@@ -19,6 +19,30 @@ export function safeFilename(name, fallback = 'decrypted') {
   return Array.from(out).slice(0, 240).join('');
 }
 
+function cleanPart(part) {
+  let out = '';
+  for (const ch of part) out += BAD.has(ch) || ch.charCodeAt(0) < 32 ? '_' : ch;
+  out = out.trim().replace(/\.+$/, '');
+  if (!out || out === '.' || out === '..') return '';
+  if (RESERVED.has(out.split('.')[0].toUpperCase())) out = '_' + out;
+  return Array.from(out).slice(0, 240).join('');
+}
+
+export const MAX_FOLDER_PATH = 1000;
+export const MAX_FOLDER_DEPTH = 32;
+
+/**
+ * The folders a received file goes into, from the "/"-separated path the other
+ * device sent (docs/ROOMS.md, "Protocol 2"). Each part is cleaned like a file
+ * name. null if the path is too long or too deep to accept.
+ * Matches safe_folders in sfe/core/paths.py (tests/data/room-paths.json).
+ */
+export function safeFolders(path) {
+  if (Array.from(String(path)).length > MAX_FOLDER_PATH) return null;
+  const parts = String(path).replace(/\\/g, '/').split('/').map(cleanPart).filter(Boolean);
+  return parts.length <= MAX_FOLDER_DEPTH ? parts : null;
+}
+
 export function randomHex(bytes) {
   const b = globalThis.crypto.getRandomValues(new Uint8Array(bytes));
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');

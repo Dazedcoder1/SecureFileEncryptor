@@ -3,9 +3,12 @@ package io.github.dazedcoder1.sfe.core.rooms
 import io.github.dazedcoder1.sfe.core.content
 import io.github.dazedcoder1.sfe.core.sha
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -27,10 +30,12 @@ class RoomInteropTest {
     }
 
     /** The website's engine in a node process; lines it prints go to a queue. */
-    private class WebPeer(repo: File, relay: String, mode: String, files: String) {
+    private class WebPeer(repo: File, relay: String, mode: String, files: String, old: Boolean = false) {
         val lines = LinkedBlockingQueue<String>()
         val process: Process = ProcessBuilder("node", "scripts/room-peer.mjs", relay, mode, files)
-            .directory(File(repo, "web")).redirectErrorStream(true).start()
+            .directory(File(repo, "web")).redirectErrorStream(true)
+            .apply { if (old) environment()["SFE_PEER_MAX"] = "1" }
+            .start()
         init {
             Thread { process.inputStream.bufferedReader().forEachLine { lines.put(it) } }.apply { isDaemon = true }.start()
         }
@@ -83,6 +88,123 @@ class RoomInteropTest {
             assertEquals("FILE back.bin ${back.size} ${sha(back)}", web.next("FILE"))
             web.next("CLOSED")
             assertEquals("peer-left", me.closed.get(30, TimeUnit.SECONDS))
+        } finally {
+            web.process.destroy()
+        }
+    }
+
+    // Folders and continuing (protocol 2) between Android and the website. Leaving a room is
+    // queued behind the data already here (up to the 4 MiB window), so big.bin is big enough
+    // to still be part way when the room closes.
+    private val webTrip = "Trip/big.bin:9437191:22,Trip/day 1/beach.jpg:700001:21,Trip/notes.txt:12:23"
+
+    private fun webTrip(bigSeed: Int = 22) = listOf(
+        "Trip/big.bin 9437191 ${sha(content(9437191, bigSeed))}",
+        "Trip/day 1/beach.jpg 700001 ${sha(content(700001, 21))}",
+        "Trip/notes.txt 12 ${sha(content(12, 23))}",
+    )
+
+    private fun treeShas(dir: File) = dir.walk().filter { it.isFile }.map {
+        "${it.relativeTo(dir).invariantSeparatorsPath} ${it.length()} ${sha(it.readBytes())}"
+    }.sorted().toList()
+
+    /** Android hosts a room that the website sends [files] into, and leaves once [after] bytes are here. */
+    private fun interruptedFromWeb(dir: File, files: String, after: Long) {
+        val me = Peer(relay!!, JdkConnector(), saver = RoomSaver(FileFolder(dir)))
+        var left = false
+        me.onProgress = {
+            if (it.incoming && it.done >= after && !left) {
+                left = true
+                me.session.close()
+            }
+        }
+        val web = WebPeer(repo(), relay, me.session.host()!!, files)
+        try {
+            web.next("CLOSED")
+            me.closed.get(30, TimeUnit.SECONDS)
+            assertTrue(left)
+        } finally {
+            web.process.destroy()
+        }
+    }
+
+    @Test
+    fun androidSendsAFolderToTheWebsite() {
+        assumeTrue(relay != null, "SFE_ROOM_RELAY not set")
+        val web = WebPeer(repo(), relay!!, "host", "")
+        try {
+            val me = Peer(relay, JdkConnector())
+            me.session.join(web.next("CODE").split(' ')[1])
+            me.connected.get(30, TimeUnit.SECONDS)
+            assertEquals(2, me.session.protocol)
+            val big = content(2 * 1024 * 1024 + 5, 8)
+            val files = listOf(inFolders("big.bin", big, listOf("Box", "In")), inFolders("note.txt", "hi".toByteArray(), listOf("Box")))
+            assertEquals(RoomSession.SendResult.SENT, me.session.send(files))
+            assertEquals("FILE Box/In/big.bin ${big.size} ${sha(big)}", web.next("FILE"))
+            assertEquals("FILE Box/note.txt 2 ${sha("hi".toByteArray())}", web.next("FILE"))
+            me.session.close()
+        } finally {
+            web.process.destroy()
+        }
+    }
+
+    @Test
+    fun websiteSendsAFolderAndAndroidContinuesIt(@TempDir dir: File) {
+        assumeTrue(relay != null, "SFE_ROOM_RELAY not set")
+        interruptedFromWeb(dir, webTrip, 2L * 1024 * 1024)
+        val kept = RoomSaver(FileFolder(dir)).unfinished()
+        assertEquals(3, kept.files)
+        assertTrue(kept.saved >= 2L * 1024 * 1024 && kept.saved < 9L * 1024 * 1024, "saved ${kept.saved}")
+
+        // The website sends the same folder in a new room: Android asks for the rest only.
+        val me = Peer(relay!!, JdkConnector(), saver = RoomSaver(FileFolder(dir)))
+        val done = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        me.onProgress = { if (it.incoming) done += it.done }
+        val web = WebPeer(repo(), relay, me.session.host()!!, webTrip)
+        try {
+            me.received.get(60, TimeUnit.SECONDS)
+            assertEquals(webTrip(), treeShas(dir))
+            // Data arrives 64 KiB at a time; one step of megabytes is the part that was already here.
+            assertTrue(done.zipWithNext { a, b -> b - a }.max() >= 2L * 1024 * 1024 - 64 * 1024, "$done")
+            assertTrue(me.changed.isEmpty())
+            me.session.close()
+        } finally {
+            web.process.destroy()
+        }
+    }
+
+    @Test
+    fun websiteSaysWhenAFileChangedSinceLastTime(@TempDir dir: File) {
+        assumeTrue(relay != null, "SFE_ROOM_RELAY not set")
+        interruptedFromWeb(dir, webTrip, 1024L * 1024)
+        // Same name, size and date, other bytes: only the SHA-256 at the end can tell.
+        val me = Peer(relay!!, JdkConnector(), saver = RoomSaver(FileFolder(dir)))
+        val web = WebPeer(repo(), relay, me.session.host()!!, webTrip.replace(":22,", ":99,"))
+        try {
+            assertEquals("CHANGED big.bin", web.next("CHANGED"))
+            me.received.get(60, TimeUnit.SECONDS)
+            assertEquals(listOf(true to listOf("big.bin")), me.changed.toList())
+            assertEquals(webTrip().drop(1), treeShas(dir))
+            me.session.close()
+        } finally {
+            web.process.destroy()
+        }
+    }
+
+    @Test
+    fun foldersAndAnOlderWebsite() {
+        assumeTrue(relay != null, "SFE_ROOM_RELAY not set")
+        val web = WebPeer(repo(), relay!!, "host", "", old = true)
+        try {
+            val me = Peer(relay, JdkConnector())
+            me.session.join(web.next("CODE").split(' ')[1])
+            me.connected.get(30, TimeUnit.SECONDS)
+            assertEquals(1, me.session.protocol)
+            val note = "hi".toByteArray()
+            assertThrows(IllegalArgumentException::class.java) { me.session.send(listOf(inFolders("note.txt", note, listOf("Box")))) }
+            assertEquals(RoomSession.SendResult.SENT, me.session.send(listOf(outgoing("note.txt", note))))
+            assertEquals("FILE note.txt 2 ${sha(note)}", web.next("FILE"))
+            me.session.close()
         } finally {
             web.process.destroy()
         }

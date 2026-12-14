@@ -9,12 +9,18 @@
 
 ### New
 
+- **Rooms send folders.** *Send folder* on the desktop, *Add folder* on the website and in the Android app, and `sfe room send FOLDER` send a whole folder, and it arrives with the same folders inside. The website saves a received folder as a `.zip`. Up to 10,000 files at a time.
+- **A transfer that stopped part way can continue.** If a room closes before everything arrived (the connection dropped, or someone left), the desktop and Android app keep what arrived for 24 hours. Send the same files again in a new room and only the rest travels. *Discard* (or `sfe room receive --discard-unfinished`) deletes what was kept.
+- Every file sent in a room is now checked with SHA-256 when it arrives. A file that changed since an earlier, unfinished try is not kept, and both sides say so.
+- This is room protocol 2 (see `docs/ROOMS.md`). Older apps still send and receive single files with the new ones; to send them a folder, they need an update.
+- **Rooms on the desktop.** A new *Rooms* page sends files to and from the website and the Android app with a code, and so do `sfe room send FILE...` and `sfe room receive`. The desktop app always goes through the room server. Received files go to Downloads unless you pick another folder, and `sfe room receive` asks before saving anything (or `--yes`).
 - **Public keys on the website.** A new *Keys* page creates keys, imports key backups (`.sfekey`) from the desktop app and keeps people's public keys. *Encrypt* can lock files for people's public keys, and *Decrypt* opens version 3 files with your key and its passphrase. Keys are kept only in that browser, encrypted with their passphrase, so save a backup of each key you create there.
 - **Public keys on Android.** The Android app has a *Keys* page too (from *Manage keys* or Settings): create a key, share your public key, back it up as a `.sfekey` file or import one from the desktop app or the website, and keep people's public keys. *Encrypt* can lock files for people, and *Decrypt* opens version 3 files with your key and its passphrase.
 
 ### Changed
 
 - The desktop app, the website and the Android app now share one version number, taken from the release tag (like `v2.1.0`). Each app shows it in Settings or About. The Android app said 2.0.0 before.
+- The Android app's version code now follows the version (20100 for 2.1.0) instead of the build number, so an update always counts as newer.
 
 ## 2.1.0
 
@@ -26,7 +32,6 @@ Shipped in the releases named 2.0.1 and 2.0.2.
 
 ### New
 
-- **Rooms on the desktop.** A new *Rooms* page sends files to and from the website and the Android app with a code, and so do `sfe room send FILE...` and `sfe room receive`. The desktop app always goes through the room server. Received files go to Downloads unless you pick another folder, and `sfe room receive` asks before saving anything (or `--yes`).
 - **Rooms: send files to another device with a short code.** Start a room on the website or the Android app, give the other person the code (like `7-guitar-orbit`), and send files both ways. The code sets up a key with SPAKE2 (RFC 9382), so the room server only passes on data it can't read, and a wrong code closes the room. In browsers that allow it, files go straight from one device to the other. See `docs/ROOMS.md`; the room server is in `relay/` (Cloudflare Workers), and the *Room relay* workflow puts it online once the Cloudflare secrets are saved.
 - The Android app now asks for internet access, used only by rooms.
 - **Share files without sharing a password.** Create a key pair on the new *Keys* page (or `sfe keys new`), send people your public key, and encrypt files and folders for one or more of them with *Lock with: Public key* (or `sfe encrypt --to NAME`). Each person opens the file with their own private key and passphrase.
@@ -40,7 +45,7 @@ Shipped in the releases named 2.0.1 and 2.0.2.
 
 - Needs `cryptography` 48 or later.
 - Adds two dependencies for rooms: `pycryptodomex` (P-256 arithmetic for SPAKE2) and `websockets` (the connection to the room server).
-- Password-locked files are unchanged (format version 2), and every older file still opens.
+- Password-locked files are unchanged (format version 2), and every older file still opens. The web app opens password files only for now.
 
 ## 2.0.0
 

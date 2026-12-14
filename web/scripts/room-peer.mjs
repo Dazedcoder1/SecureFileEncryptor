@@ -5,9 +5,12 @@
 //   node room-peer.mjs <relay-url> host  <files> [expect]   receive first, then send
 //   node room-peer.mjs <relay-url> <code> <files> [expect]  send first, then receive, then leave
 //
-// <files> and [expect] are comma lists of name:size:seed. Prints one line per event:
+// <files> and [expect] are comma lists of name:size:seed; a name with "/" is a file in
+// folders (protocol 2), and every file has the same date, so a transfer that
+// stopped can continue. Prints one line per event:
 // CODE c, CONNECTED app, FILE name size sha256, RECEIVED, CHECK ok|bad, SENT result,
-// CLOSED why. CHECK compares what arrived with [expect], when given.
+// CHANGED names, CLOSED why. CHECK compares what arrived with [expect], when given.
+// SFE_PEER_MAX=1 in the environment makes it act like an app from before protocol 2.
 import { createHash } from 'node:crypto';
 import { RoomSession } from '../src/rooms/session.js';
 
@@ -26,8 +29,11 @@ function content(size, seed) {
 
 const files = spec
   ? spec.split(',').map((s) => {
-      const [name, size, seed] = s.split(':');
-      return new File([content(Number(size), Number(seed))], name);
+      const [path, size, seed] = s.split(':');
+      const parts = path.split('/');
+      const file = new File([content(Number(size), Number(seed))], parts.pop(), { lastModified: 1_700_000_000_000 });
+      if (parts.length) file.folders = parts;
+      return file;
     })
   : [];
 
@@ -37,7 +43,7 @@ const sink = (meta) => {
   return {
     write: (b) => hash.update(b),
     close: () => {
-      const line = `${meta.name} ${meta.size} ${hash.digest('hex')}`;
+      const line = `${[...(meta.folders ?? []), meta.name].join('/')} ${meta.size} ${hash.digest('hex')}`;
       got.push(line);
       say('FILE', line);
     },
@@ -45,7 +51,8 @@ const sink = (meta) => {
   };
 };
 
-const room = new RoomSession({ relayUrl, sink, app: 'interop' });
+const max = Number(process.env.SFE_PEER_MAX) || undefined;
+const room = new RoomSession({ relayUrl, sink, app: 'interop', max });
 let connected;
 const ready = new Promise((r) => (connected = r));
 let gotFiles;
@@ -59,6 +66,7 @@ room.on('state', (s) => {
   }
 });
 room.on('code', (c) => say('CODE', c));
+room.on('changed', (c) => say('CHANGED', c.names.join(',')));
 room.on('offer', (o) => room.accept(o.id));
 room.on('received', () => {
   say('RECEIVED');

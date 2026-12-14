@@ -79,3 +79,40 @@ def test_stamp_refuses_a_bad_tag_and_changes_nothing(tmp_path, monkeypatch, caps
     assert version.main(["stamp", "--tag", "Securityfour"]) == 1
     assert "v2.1.0" in capsys.readouterr().err
     assert (tmp_path / "VERSION").read_text() == "2.1.0\n"
+
+
+@pytest.mark.parametrize(
+    "v, code", [("1.0.0", 10000), ("2.1.0", 20100), ("2.1.1", 20101), ("2.10.0", 21000), ("10.99.99", 109999)]
+)
+def test_android_version_code(v, code):
+    assert version.version_code(v) == code
+
+
+def test_version_codes_only_go_up():
+    order = ["1.0.0", "2.0.0", "2.0.1", "2.0.99", "2.1.0", "2.1.1", "2.99.99", "3.0.0", "10.0.0"]
+    codes = [version.version_code(v) for v in order]
+    assert codes == sorted(codes) and len(set(codes)) == len(codes)
+    # Before 2.1.0 the code was the CI run number, 26 at most; every new code is far above it.
+    assert min(codes) > 26
+
+
+def test_version_code_below_the_floor_is_refused(tmp_path, monkeypatch):
+    with pytest.raises(version.VersionError):
+        version.version_code("0.9.9")
+    (tmp_path / "VERSION").write_text("2.1.0\n")
+    monkeypatch.setattr(version, "VERSION_FILE", tmp_path / "VERSION")
+    assert version.main(["stamp", "--tag", "v0.9.9"]) == 1
+    assert (tmp_path / "VERSION").read_text() == "2.1.0\n"
+
+
+def test_gradle_uses_the_same_rule():
+    gradle = (ROOT / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    assert "major * 10000 + minor * 100 + patch" in gradle
+    assert "versionCode = sfeVersionCode" in gradle
+    assert "SFE_VERSION_CODE" not in gradle
+    assert "run_number" not in (ROOT / ".github" / "workflows" / "android.yml").read_text(encoding="utf-8")
+
+
+def test_code_command(capsys):
+    assert version.main(["code", "--tag", "v2.1.0"]) == 0
+    assert capsys.readouterr().out.strip() == "20100"

@@ -1,8 +1,10 @@
-"""``sfe room send FILE...`` and ``sfe room receive``.
+"""``sfe room send FILE_OR_FOLDER...`` and ``sfe room receive``.
 
 Either side can start the room (and print a code) or join one with ``--code``.
 Files are end-to-end encrypted between the two devices; the relay in the
-middle only passes on frames it cannot read.
+middle only passes on frames it cannot read. If a room closes part way, the
+receiver keeps what arrived for 24 hours, and sending the same files again
+continues where it stopped.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from pathlib import Path
 
 from sfe.rooms import relay_url
 from sfe.rooms.code import CodeError
-from sfe.rooms.files import default_folder, outgoing, save_to
+from sfe.rooms.files import collect, default_folder, discard_unfinished, save_to, unfinished
 from sfe.rooms.relay import Connector, websocket_connector
 from sfe.rooms.session import (
     Listener,
@@ -68,6 +70,10 @@ class _Events(Listener):
 
     def on_save_failed(self, offer_id: int, message: str) -> None:
         self.q.put(("save-failed", message))
+
+    def on_changed(self, incoming: bool, offer_id: int, names: list[str]) -> None:
+        for name in names:
+            print(f"{name} changed since last time. Send it again.", file=sys.stderr)
 
     def on_progress(self, p: Progress) -> None:
         if not self.bar or not p.total:
@@ -135,9 +141,16 @@ def send(paths: list[Path], code: str | None, relay: str | None, quiet: bool) ->
         _err(f"not found: {', '.join(str(p) for p in missing)}")
         return EXIT_USAGE
     try:
-        files: list[Outgoing] = [outgoing(p) for p in paths]
+        picked = collect(paths)
     except (OSError, ValueError) as e:
         _err(str(e))
+        return EXIT_USAGE
+    files: list[Outgoing] = picked.files
+    if not quiet:
+        for p in picked.skipped:
+            print(f"skip  {p} (not a plain file)", file=sys.stderr)
+    if not files:
+        _err("No files to send: the folder is empty." if any(p.is_dir() for p in paths) else "No files to send.")
         return EXIT_USAGE
     events = _Events(quiet)
 
@@ -157,7 +170,7 @@ def send(paths: list[Path], code: str | None, relay: str | None, quiet: bool) ->
             print(f"Offering {n} file{'s' if n != 1 else ''} ({_human(total)})…", file=sys.stderr)
         try:
             result = session.send(files)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             _err(str(e))
             return EXIT_FAILED
         if result == SendResult.SENT:
@@ -180,7 +193,7 @@ def _ask(offer: Offer) -> bool:
     n = len(offer.files)
     print(f"The other device wants to send {n} file{'s' if n != 1 else ''} ({_human(offer.total)}):", file=sys.stderr)
     for f in offer.files[:20]:
-        print(f"  {f.name}  {_human(f.size)}", file=sys.stderr)
+        print(f"  {'/'.join((*f.folders, f.name))}  {_human(f.size)}", file=sys.stderr)
     if n > 20:
         print(f"  …and {n - 20} more", file=sys.stderr)
     if not sys.stdin.isatty():
@@ -193,13 +206,25 @@ def _ask(offer: Offer) -> bool:
     return answer in ("y", "yes")
 
 
-def receive(code: str | None, folder: Path | None, relay: str | None, yes: bool, quiet: bool) -> int:
+def receive(
+    code: str | None, folder: Path | None, relay: str | None, yes: bool, quiet: bool, discard: bool = False
+) -> int:
     folder = (folder or default_folder()).expanduser()
     try:
         folder.mkdir(parents=True, exist_ok=True)
+        if discard:
+            discard_unfinished(folder)
+        left = unfinished(folder)
     except OSError as e:
         _err(f"Can't use the folder {folder}: {e.strerror or e}")
         return EXIT_USAGE
+    if left and not quiet:
+        print(
+            f"{left.arrived} of {left.files} files from a transfer that stopped part way are here "
+            f"({_human(left.saved)} of {_human(left.size)}). If the same files are sent again, they continue. "
+            "To delete what arrived instead, add --discard-unfinished.",
+            file=sys.stderr,
+        )
     events = _Events(quiet)
     session = RoomSession(relay_url(relay), events, save_to(folder), connector=connector, app="cli")
     try:
@@ -236,6 +261,8 @@ def receive(code: str | None, folder: Path | None, relay: str | None, yes: bool,
                 return EXIT_FAILED
             elif kind == "state" and rest[0] == State.CLOSED:
                 _err(rest[2] or "The room closed.")
+                if session.protocol >= 2 and unfinished(folder):
+                    print("What arrived is kept for 24 hours: send the same files again to continue.", file=sys.stderr)
                 return EXIT_FAILED
     except KeyboardInterrupt:
         _err("cancelled")
