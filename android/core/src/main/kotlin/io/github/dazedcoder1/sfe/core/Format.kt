@@ -13,6 +13,7 @@ object Format {
     val MAGIC = byteArrayOf('S'.code.toByte(), 'F'.code.toByte(), 'E'.code.toByte(), 'P'.code.toByte())
     const val VERSION = 2
     const val LEGACY_VERSION = 1
+    const val PUBKEY_VERSION = 3
     const val EXTENSION = ".sfep"
 
     const val SALT_SIZE = 16
@@ -30,7 +31,7 @@ object Format {
             throw InvalidFileFormatException("This is not a file encrypted by Secure File Encryptor.")
         }
         val version = prefix[4].toInt() and 0xff
-        if (version != LEGACY_VERSION && version != VERSION) {
+        if (version != LEGACY_VERSION && version != VERSION && version != PUBKEY_VERSION) {
             throw UnsupportedVersionException(
                 "This file uses format version $version, which this version of the app cannot open.",
             )
@@ -97,6 +98,98 @@ class Header(
                 throw InvalidFileFormatException("The file header is damaged (bad chunk size).")
             }
             return Header(params, salt, prefix, chunk.toInt(), commitment)
+        }
+    }
+}
+
+/**
+ * Public-key files, format version 3. Same segments as v2; only the header differs:
+ *
+ *   magic 4 "SFEP" | version 1 (3) | kem_id 1 (1 = X-Wing) | nonce_prefix 7 | chunk_size 4 | count 2
+ *   recipients count x (capsule 1120 || wrapped file key 48) | commitment 32
+ *
+ * The whole header is the segments' associated data; the first 19 bytes (the
+ * prelude) are bound into every wrapped file key.
+ */
+class HeaderV3(
+    val kemId: Int,
+    val noncePrefix: ByteArray,
+    val chunkSize: Int,
+    val recipients: List<Recipient>,
+    val commitment: ByteArray,
+) {
+    class Recipient(val capsule: ByteArray, val wrappedKey: ByteArray)
+
+    fun prelude(): ByteArray = prelude(kemId, noncePrefix, chunkSize, recipients.size)
+
+    fun pack(): ByteArray {
+        val buf = ByteBuffer.allocate(PRELUDE_SIZE + recipients.size * RECIPIENT_SIZE + Kdf.COMMITMENT_SIZE)
+        buf.put(prelude())
+        recipients.forEach { buf.put(it.capsule).put(it.wrappedKey) }
+        buf.put(commitment)
+        return buf.array()
+    }
+
+    companion object {
+        const val KEM_XWING = Keys.KEM_XWING
+        const val KEM_NAME = "ML-KEM-768 + X25519 (X-Wing)"
+        const val WRAPPED_KEY_SIZE = 32 + Format.TAG_SIZE
+        const val RECIPIENT_SIZE = Xwing.CAPSULE_SIZE + WRAPPED_KEY_SIZE
+        const val MAX_RECIPIENTS = 64
+        const val PRELUDE_SIZE = 4 + 1 + 1 + Format.NONCE_PREFIX_SIZE + 4 + 2 // 19
+
+        fun prelude(kemId: Int, noncePrefix: ByteArray, chunkSize: Int, count: Int): ByteArray =
+            ByteBuffer.allocate(PRELUDE_SIZE)
+                .put(Format.MAGIC).put(Format.PUBKEY_VERSION.toByte()).put(kemId.toByte())
+                .put(noncePrefix).putInt(chunkSize).putShort(count.toShort())
+                .array()
+
+        /** Check the prelude; returns the number of recipients (the rest of the header follows it). */
+        fun checkPrelude(prelude: ByteArray): Int {
+            if (prelude.size != PRELUDE_SIZE) throw InvalidFileFormatException("The file is too short to be an encrypted file.")
+            val buf = ByteBuffer.wrap(prelude)
+            val magic = ByteArray(4).also { buf.get(it) }
+            if (!magic.contentEquals(Format.MAGIC)) {
+                throw InvalidFileFormatException("This is not a file encrypted by Secure File Encryptor.")
+            }
+            val version = buf.get().toInt() and 0xff
+            if (version != Format.PUBKEY_VERSION) {
+                throw UnsupportedVersionException(
+                    "This file uses format version $version, which this version of the app cannot open.",
+                )
+            }
+            if ((buf.get().toInt() and 0xff) != KEM_XWING) {
+                throw UnsupportedVersionException("This file uses a kind of public-key encryption this app does not know.")
+            }
+            buf.position(buf.position() + Format.NONCE_PREFIX_SIZE)
+            val chunk = buf.int.toLong() and 0xffffffffL
+            if (chunk !in Format.MIN_CHUNK_SIZE..Format.MAX_CHUNK_SIZE) {
+                throw InvalidFileFormatException("The file header is damaged (bad chunk size).")
+            }
+            val count = buf.short.toInt() and 0xffff
+            if (count !in 1..MAX_RECIPIENTS) {
+                throw InvalidFileFormatException("The file header is damaged (bad number of recipients).")
+            }
+            return count
+        }
+
+        fun sizeFor(count: Int) = PRELUDE_SIZE + count * RECIPIENT_SIZE + Kdf.COMMITMENT_SIZE
+
+        /** Parse a whole v3 header (its exact bytes). */
+        fun unpack(raw: ByteArray): HeaderV3 {
+            if (raw.size < PRELUDE_SIZE) throw InvalidFileFormatException("The file is too short to be an encrypted file.")
+            val count = checkPrelude(raw.copyOf(PRELUDE_SIZE))
+            if (raw.size != sizeFor(count)) throw CorruptedFileException("The file is incomplete (it may have been cut off).")
+            val buf = ByteBuffer.wrap(raw)
+            buf.position(6)
+            val prefix = ByteArray(Format.NONCE_PREFIX_SIZE).also { buf.get(it) }
+            val chunk = buf.int
+            buf.short
+            val recipients = List(count) {
+                Recipient(ByteArray(Xwing.CAPSULE_SIZE).also { buf.get(it) }, ByteArray(WRAPPED_KEY_SIZE).also { buf.get(it) })
+            }
+            val commitment = ByteArray(Kdf.COMMITMENT_SIZE).also { buf.get(it) }
+            return HeaderV3(KEM_XWING, prefix, chunk, recipients, commitment)
         }
     }
 }

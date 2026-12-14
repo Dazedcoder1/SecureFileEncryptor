@@ -223,6 +223,26 @@ select {
 }
 .update-note .banner-text { color: var(--text); }
 
+/* ------------------------------------------------------------- keys */
+.segmented { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface2); }
+.segmented button {
+  flex: 1; border: 0; background: transparent; padding: 7px 10px; border-radius: 8px; cursor: pointer; color: var(--muted);
+}
+.segmented button[aria-checked='true'] { background: var(--surface); color: var(--text); font-weight: 600; }
+.segmented + .small { margin-bottom: 0; }
+.checks { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+.checks label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.checks input { accent-color: var(--accent); width: 16px; height: 16px; }
+.checks .fp { margin-left: auto; }
+.fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.key-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.list-head.first { margin-top: 0; }
+.key-text { width: 100%; box-sizing: border-box; resize: vertical; color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+#create-card .text-input, #contact-name { margin-bottom: 12px; width: 100%; box-sizing: border-box; }
+.key-text { margin-bottom: 8px; }
+#key-select-wrap { margin-bottom: 12px; }
+.empty { color: var(--muted); padding: 6px 2px; }
+
 /* ------------------------------------------------------------- about */
 .about { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 .about h2 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
