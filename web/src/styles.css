@@ -322,7 +322,16 @@ select {
   .content { padding-left: 12px; padding-right: 12px; }
   .item.has-actions { flex-wrap: wrap; }
   .item.has-actions .item-body { flex: 1 1 0; min-width: 0; }
-  .item.has-actions .item-actions { flex: 1 1 100%; justify-content: flex-start; padding-left: 48px; }
+  /* Key and contact buttons: an even grid across the whole row, up to three a line. */
+  .item.has-actions .item-actions {
+    flex: 1 1 100%; display: grid; gap: 8px; padding-top: 2px;
+    grid-template-columns: repeat(auto-fit, minmax(max(84px, calc((100% - 16px) / 3)), 1fr));
+  }
+  .item.has-actions .item-actions > .btn { width: 100%; min-width: 0; padding: 9px 8px; }
+  .item.has-actions .item-actions > .icon-btn {
+    justify-content: center; align-items: center; border: 1px solid var(--border); background: var(--surface2); color: var(--danger);
+  }
+  .item.has-actions .item-actions > .icon-btn:hover { border-color: var(--danger); }
   .card { padding: 16px 14px; }
   .page-head h1 { font-size: 21px; }
   .room-code { font-size: 22px; }
