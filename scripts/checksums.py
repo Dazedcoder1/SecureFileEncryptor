@@ -27,7 +27,8 @@ def sha256(path: Path) -> str:
 
 
 def write(folder: Path) -> str:
-    files = sorted(p for p in folder.iterdir() if p.is_file() and p.name != NAME)
+    # Sort by the plain name: Windows paths compare without case, which would change the order.
+    files = sorted((p for p in folder.iterdir() if p.is_file() and p.name != NAME), key=lambda p: p.name)
     if not files:
         raise SystemExit(f"No files to list in {folder}")
     text = "".join(f"{sha256(p)}  {p.name}\n" for p in files)
