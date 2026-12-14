@@ -5,12 +5,15 @@ name: Android app
 #   run the tests, the file-format checks against the Python core and an emulator run.
 # - Publishing a GitHub release attaches SecureFileEncryptor-Android.apk to it.
 # - Running it by hand with a release tag attaches the APK to that existing release.
+# The app's version comes from the release tag, which must look like v2.1.0 (see scripts/version.py);
+# other builds use the VERSION file.
 on:
   pull_request:
     paths:
       - "android/**"
       - "relay/**"
       - "docs/room-words.txt"
+      - "VERSION"
       - "web/src/rooms/**"
       - "web/scripts/room-peer.mjs"
       - "src/sfe/core/**"
@@ -22,6 +25,7 @@ on:
       - "android/**"
       - "relay/**"
       - "docs/room-words.txt"
+      - "VERSION"
       - "web/src/rooms/**"
       - "web/scripts/room-peer.mjs"
       - "src/sfe/core/**"
@@ -152,6 +156,12 @@ jobs:
           else
             echo "::notice::No SFE_KEYSTORE_BASE64 secret, so the APK is signed with a temporary debug key."
           fi
+      - name: Version from the release tag (must look like v2.1.0)
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        working-directory: .
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
+        run: python3 scripts/version.py stamp --tag "$TAG"
       - name: Find the room server
         id: relay
         env:

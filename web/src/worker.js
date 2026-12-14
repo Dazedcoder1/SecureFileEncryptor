@@ -1,6 +1,7 @@
 // Runs encryption and decryption off the main thread so the page stays responsive.
 import { decryptFile, encryptFile, encryptFolder, folderToZip } from './core/sfep.js';
 import { SfeError } from './core/errors.js';
+import { folderOutput } from './save.js';
 
 const jobs = new Map();
 
@@ -19,7 +20,9 @@ self.onmessage = async (event) => {
     last = now;
     self.postMessage({ type: 'progress', id: msg.id, done, total, phase });
   };
-  const opts = { onProgress, signal: controller.signal };
+  // With a folder from the page, results are written straight into it as they are made.
+  const folder = msg.folder ? folderOutput(msg.folder) : null;
+  const opts = { onProgress, signal: controller.signal, output: folder?.output };
   try {
     let result;
     if (msg.type === 'encrypt') {
@@ -33,27 +36,41 @@ self.onmessage = async (event) => {
       const out = await decryptFile(msg.file, msg.password, opts);
       if (out.kind === 'folder') {
         self.postMessage({ type: 'progress', id: msg.id, done: 1, total: 1, phase: 'zip' });
-        const zip = await folderToZip(out.entries);
+        const sink = folder ? await folder.output(`${out.name}.zip`) : null;
+        const zip = await folderToZip(out.entries, sink);
         result = { blob: zip, fileName: `${out.name}.zip`, kind: 'folder', name: out.name, version: out.version };
       } else {
         const type = guessType(out.name);
-        const blob = type ? new Blob([out.blob], { type }) : out.blob;
+        const blob = out.blob && type ? new Blob([out.blob], { type }) : out.blob;
         result = { blob, fileName: out.name, kind: 'file', name: out.name, version: out.version };
       }
     }
+    if (folder) {
+      await folder.finish();
+      // The name in the folder can differ when a file with that name was already there.
+      result = { ...result, blob: null, saved: true, fileName: folder.names[folder.names.length - 1] };
+    }
     self.postMessage({ type: 'done', id: msg.id, result });
   } catch (err) {
+    await folder?.discard();
     const known = err instanceof SfeError;
-    if (!known) console.error(err);
+    const saving = !known && SAVE_ERRORS[err && err.name];
+    if (!known && !saving) console.error(err);
     self.postMessage({
       type: 'error',
       id: msg.id,
-      code: known ? err.code : 'internal',
-      message: known ? err.message : `Something went wrong: ${err && err.message ? err.message : err}`,
+      code: known ? err.code : saving ? 'save' : 'internal',
+      message: known ? err.message : saving || `Something went wrong: ${err && err.message ? err.message : err}`,
     });
   } finally {
     jobs.delete(msg.id);
   }
+};
+
+const SAVE_ERRORS = {
+  QuotaExceededError: "There isn't enough free space on the disk.",
+  NotAllowedError: "The browser didn't let the page write to that folder. Try again and allow it.",
+  NoModificationAllowedError: "That folder can't be written to. Pick another one.",
 };
 
 const TYPES = {

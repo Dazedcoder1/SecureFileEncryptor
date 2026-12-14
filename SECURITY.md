@@ -44,7 +44,7 @@ All primitives come from the [`cryptography`](https://cryptography.io) library (
 - ML-KEM-768 (FIPS 203) and X25519 (RFC 7748), combined as X-Wing (draft-connolly-cfrg-xwing-kem); only the short X-Wing combiner is written in the app, and it is tested against the draft's published test vectors
 - HKDF-SHA256 for key separation and key commitment
 - STREAM online authenticated encryption (Hoang, Reyhanitabar, Rogaway, Vizár, 2015)
-- Rooms: SPAKE2 (RFC 9382, P-256) from [@noble/curves](https://github.com/paulmillr/noble-curves) on the website and Bouncy Castle on Android, checked against the RFC's test vectors; AES-256-GCM and HKDF from WebCrypto and `javax.crypto`
+- Rooms: SPAKE2 (RFC 9382, P-256) from [@noble/curves](https://github.com/paulmillr/noble-curves) on the website, Bouncy Castle on Android and [PyCryptodome](https://www.pycryptodome.org/) on the desktop, checked against the RFC's test vectors; AES-256-GCM and HKDF from WebCrypto, `javax.crypto` and `cryptography`
 
 The byte layout is in [docs/FORMAT.md](docs/FORMAT.md).
 

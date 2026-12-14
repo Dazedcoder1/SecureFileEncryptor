@@ -35,7 +35,7 @@
         </nav>
         <div class="sidebar-foot">
           <button class="theme-btn" id="theme-toggle"><span data-icon="sun"></span><span class="label">Light mode</span></button>
-          <div class="version">Version 2.0.0 · AES-256-GCM</div>
+          <div class="version">Version %SFE_VERSION% · AES-256-GCM</div>
         </div>
       </aside>
 
@@ -125,6 +125,18 @@
                   <label class="field-label" for="pack-name">Name for the packed file</label>
                   <input type="text" id="pack-name" class="text-input" value="My files" maxlength="100" autocomplete="off" />
                 </div>
+              </div>
+
+              <div class="card" id="save-card" hidden>
+                <div class="section-title">SAVING</div>
+                <div class="toggle-row" id="to-folder-row" hidden>
+                  <div>
+                    <div>Save straight to a folder</div>
+                    <div class="small">Results are written to disk as they are made, so very large files work. You pick the folder when you start.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="to-folder" /><span></span></label>
+                </div>
+                <p class="small" id="memory-note" hidden>This browser holds each result in memory until it is saved, so files over about 2 GB may not work. Chrome or Edge on a computer can save straight to a folder, or use the desktop app.</p>
               </div>
 
               <button class="btn primary big" id="run"><span data-icon="lock"></span><span id="run-label">Encrypt</span></button>
@@ -274,6 +286,7 @@
             </div>
             <div class="card">
               <h2><span data-icon="open"></span>Open source</h2>
+              <p id="about-version">Version %SFE_VERSION%</p>
               <p>The code and the <a href="https://github.com/Dazedcoder1/SecureFileEncryptor/blob/main/docs/FORMAT.md" target="_blank" rel="noopener">file format</a> are public on <a href="https://github.com/Dazedcoder1/SecureFileEncryptor" target="_blank" rel="noopener">GitHub</a>.</p>
             </div>
           </div>

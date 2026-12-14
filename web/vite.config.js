@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import { offlinePlugin } from './scripts/offline.mjs';
+import { versionHtml } from './scripts/version.mjs';
 
 // The room server's address is fixed at build time (VITE_SFE_RELAY_URL), and the
 // page's Content-Security-Policy allows connections to that one server only.
@@ -27,7 +28,7 @@ export default defineConfig(({ mode }) => {
   const relay = (process.env.VITE_SFE_RELAY_URL ?? env.VITE_SFE_RELAY_URL ?? '').trim();
   return {
     base: './',
-    plugins: [relayCsp(relay), offlinePlugin()],
+    plugins: [relayCsp(relay), { name: 'sfe-version', transformIndexHtml: (html) => versionHtml(html) }, offlinePlugin()],
     build: {
       target: 'es2022',
       modulePreload: { polyfill: false },
