@@ -1,7 +1,10 @@
 # Design note: signed files (who sent this?)
 
-Roadmap item 16. Status: **proposal, waiting for approval.** Nothing here is
-built yet.
+Roadmap item 16. Status: **approved ("Build as proposed") and built** on the
+desktop, the command line, the website and Android. The byte-level format is in
+`docs/FORMAT.md`, *Versions 4 and 5: signed*. One detail settled while
+building: the ML-DSA half signs M' with the label as its FIPS 204 context, as
+RFC 10073 says.
 
 ## What it adds
 
