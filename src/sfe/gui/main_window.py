@@ -194,6 +194,26 @@ class MainWindow(QMainWindow):
         if index == PAGE_ACTIVITY:
             self.activity_page.reload()
 
+    def open_for(self, mode: str | None, paths: list[Path]) -> None:
+        """Files from a right-click menu ("encrypt" / "decrypt") or from "Open with" (None)."""
+        paths = [p for p in paths if p.exists()]
+        if mode == "encrypt":
+            self.go(PAGE_ENCRYPT)
+            self.encrypt_page.add_paths(paths)
+        elif mode == "decrypt":
+            self.go(PAGE_DECRYPT)
+            encrypted = [p for p in paths if is_encrypted(p)]
+            self.decrypt_page.add_paths(encrypted)
+            skipped = len(paths) - len(encrypted)
+            if skipped:
+                self.decrypt_page.banner.show_message(
+                    "info",
+                    f"{skipped} item{'s were' if skipped != 1 else ' was'} not added",
+                    "Only files encrypted with this app can be decrypted.",
+                )
+        elif paths:
+            self.route_paths(paths)
+
     def route_paths(self, paths: list[Path]) -> None:
         """Send encrypted files to Decrypt and everything else to Encrypt."""
         paths = [p for p in paths if p.exists()]
