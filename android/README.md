@@ -1,6 +1,6 @@
 # Secure File Encryptor for Android
 
-The Android app encrypts and decrypts files and whole folders with a password or for people's public keys, on the phone itself. It reads and writes the same `.sfep` files as the desktop app and the website (format v2 with a password, v3 with public keys, and v1 for reading), so a file locked on one opens on the others.
+The Android app encrypts and decrypts files and whole folders with a password or for people's public keys, on the phone itself. It reads and writes the same `.sfep` files as the desktop app and the website (format v2 with a password, v3 with public keys, v4 and v5 when signed, and v1 for reading), so a file locked on one opens on the others.
 
 **Download:** [SecureFileEncryptor-Android.apk](https://github.com/Dazedcoder1/SecureFileEncryptor/releases/latest/download/SecureFileEncryptor-Android.apk). Open it on the phone and allow installing from your browser or Files app when Android asks. Needs Android 8.0 or newer.
 
@@ -9,6 +9,7 @@ The Android app encrypts and decrypts files and whole folders with a password or
 - **Encrypt:** add files from any app (phone storage, Drive, Downloads) or a whole folder, choose a password or the people to encrypt for, and pick where to save. Options to hide file names and to pack several items into one encrypted file.
 - **Decrypt:** add `.sfep` files; folders come back as folders. Files encrypted for you open with your key and its passphrase.
 - **Keys:** create a key pair, share your public key, back up your private key as a `.sfekey` file, import a backup from the desktop app or the website, and keep people's public keys. Open it from *Manage keys* on Encrypt or Decrypt, or from Settings.
+- **Signed files:** *Sign as* on Encrypt signs files with one of your keys; Decrypt shows who signed a file, and *Save the signer's key* adds a signer you haven't saved yet.
 - **Fingerprint or face unlock (optional, Android 11 and newer):** on the Keys page, turn on *Unlock with fingerprint or face* for a key. Decrypt then shows *Use fingerprint or face*. The passphrase always works too.
 - **Rooms:** send files and folders to another phone, a computer or someone on the website, with a short code. Received files go to your save folder, with their folders. A transfer that stopped part way continues in a new room within a day (when the save folder is on the phone's own storage). See [docs/ROOMS.md](../docs/ROOMS.md).
 - **Share to the app:** share files from another app to Secure File Encryptor, or open a `.sfep` file with it.
@@ -17,7 +18,7 @@ The Android app encrypts and decrypts files and whole folders with a password or
 ## How it is built
 
 - Kotlin and Jetpack Compose (Material 3), with the desktop app's colours in light and dark.
-- `core/` is a plain Kotlin library with the file format: AES-256-GCM in the STREAM construction (`javax.crypto`), Argon2id, scrypt, HKDF and PBKDF2 from [Bouncy Castle](https://www.bouncycastle.org/). Public keys use ML-KEM-768 and X25519 from Bouncy Castle, joined as X-Wing; only the short X-Wing combiner is written in the app, and it is checked against the draft's published test vectors. Keys are kept in the app's private storage (`keys/mine` and `keys/contacts`), private keys sealed with their passphrase. Fingerprint unlock keeps a second copy of a key's secret in `keys/biometric`, sealed with AES-256-GCM under an Android Keystore key that only opens right after a strong (class 3) fingerprint or face check and that Android deletes if fingerprints or faces are added.
+- `core/` is a plain Kotlin library with the file format: AES-256-GCM in the STREAM construction (`javax.crypto`), Argon2id, scrypt, HKDF and PBKDF2 from [Bouncy Castle](https://www.bouncycastle.org/). Public keys use ML-KEM-768 and X25519 from Bouncy Castle, joined as X-Wing; only the short X-Wing combiner is written in the app, and it is checked against the draft's published test vectors. Signatures use ML-DSA-65 and Ed25519 from Bouncy Castle, combined as Composite ML-DSA (RFC 10073) and checked against its test vectors. Keys are kept in the app's private storage (`keys/mine` and `keys/contacts`), private keys sealed with their passphrase. Fingerprint unlock keeps a second copy of a key's secret in `keys/biometric`, sealed with AES-256-GCM under an Android Keystore key that only opens right after a strong (class 3) fingerprint or face check and that Android deletes if fingerprints or faces are added.
 - Files are reached through Android's own file picker (Storage Access Framework), so the app asks for no storage permission. Its one permission is internet access, used only by rooms to reach the room server ([OkHttp](https://square.github.io/okhttp/)).
 
 ## Tests

@@ -7,6 +7,8 @@ import { encryptFile, encryptFolder } from '../src/core/sfep.js';
 import { KDF_ARGON2ID, KDF_SCRYPT, LEVELS } from '../src/core/format.js';
 import { publicKeyOf } from '../src/core/pq.js';
 import { fingerprint, publicKeyText, sealKey } from '../src/core/keys.js';
+import { signingKeyOf } from '../src/core/sig.js';
+import { reseal } from './forge.mjs';
 
 const out = process.argv[2];
 if (!out) throw new Error('usage: node scripts/make-vectors.mjs OUT_DIR');
@@ -85,13 +87,44 @@ cases.push({
   files: [{ path: 'Photos/a.jpg', sha256: sha(photo) }], dirs: ['Photos'], version: 3,
 });
 
+// Versions 4 and 5: signed by Dave. `signer` is his fingerprint; a forged file must be refused.
+const dave = content(32, 25);
+const daveFingerprint = fingerprint(publicKeyOf(dave), signingKeyOf(dave));
+async function addSigned(label, name, data, { recipients, opener, password } = {}) {
+  const opts = recipients ? { recipients: recipients.map(publicKeyOf), signer: dave, chunkSize: 4096 } : { params: FAST, signer: dave };
+  const { blob: signed } = await encryptFile(new File([data], name), password ?? null, opts);
+  writeFileSync(join(out, `${label}.sfep`), new Uint8Array(await signed.arrayBuffer()));
+  const who = recipients ? { seed: hex(opener), others: [hex(carol)], version: 5 } : { password, version: 4 };
+  cases.push({ file: `${label}.sfep`, ...who, kind: 'file', name, size: data.length, sha256: sha(data), signer: daveFingerprint });
+  return signed;
+}
+const signedV5 = await addSigned('v5-signed', 'signed.bin', content(4096 * 2 + 3, 26), { recipients: [alice, bob], opener: bob });
+await addSigned('v5-signed-empty', 'empty.txt', new Uint8Array(0), { recipients: [bob], opener: bob });
+await addSigned('v4-signed', 'signed with a password.txt', new TextEncoder().encode('signed in a browser'), { password: PASSWORD });
+const { blob: signedFolder } = await encryptFolder('Docs', [{ path: 'b.txt', file: new File(['bee'], 'b.txt') }], null, {
+  recipients: [publicKeyOf(alice)], signer: dave, chunkSize: 4096,
+});
+writeFileSync(join(out, 'v5-signed-folder.sfep'), new Uint8Array(await signedFolder.arrayBuffer()));
+cases.push({
+  file: 'v5-signed-folder.sfep', seed: hex(alice), others: [hex(carol)], kind: 'folder', name: 'Docs',
+  files: [{ path: 'Docs/b.txt', sha256: sha(new TextEncoder().encode('bee')) }], dirs: ['Docs'], signer: daveFingerprint, version: 5,
+});
+// What Bob could try: other contents under Dave's signature.
+const forged = await reseal(bob, signedV5, (segments) => [segments[0], new TextEncoder().encode('not what Dave signed'), segments.at(-1)]);
+writeFileSync(join(out, 'v5-forged.sfep'), new Uint8Array(await forged.arrayBuffer()));
+cases.push({ file: 'v5-forged.sfep', seed: hex(bob), others: [hex(carol)], refuse: 'signature', version: 5 });
+
 const KEY_PASSPHRASE = 'ke\u0301y passphrase ✓'; // decomposed on purpose
 const keys = [];
 for (const [name, seed, params] of [['Alice', alice, FAST], ['Bob', bob, SCRYPT]]) {
   const file = `${name.toLowerCase()}.sfekey`;
   writeFileSync(join(out, file), await sealKey({ seed, name, created: 1765600000 }, KEY_PASSPHRASE, params));
   const pk = publicKeyOf(seed);
-  keys.push({ file, passphrase: KEY_PASSPHRASE, name, seed: hex(seed), fingerprint: fingerprint(pk), text: publicKeyText(pk, name) });
+  const signingKey = signingKeyOf(seed);
+  keys.push({
+    file, passphrase: KEY_PASSPHRASE, name, seed: hex(seed), fingerprint: fingerprint(pk, signingKey), fingerprint_v1: fingerprint(pk),
+    text: publicKeyText(pk, name, signingKey),
+  });
 }
 
 writeFileSync(join(out, 'manifest.json'), JSON.stringify({ cases, keys }, null, 1));

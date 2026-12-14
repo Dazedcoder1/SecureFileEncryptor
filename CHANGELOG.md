@@ -11,6 +11,8 @@
 
 ### New
 
+- **Signed files: see who a file came from.** Pick one of your keys under *Sign as* on *Encrypt* (desktop, website and Android) or use `sfe encrypt --sign KEY`. Whoever opens the file sees *Signed by* with your name if they saved your public key, or your key's fingerprint if not, and a file changed after signing does not open. Signatures use ML-DSA-65 and Ed25519 together (Composite ML-DSA, RFC 10073) and sit inside the encryption, so only people who can open the file see who signed it. Signing is off unless you choose a key. Signed files are format versions 4 and 5 (see `docs/FORMAT.md`); older apps can't open them. Your existing keys can sign, with no new backup needed.
+- Public keys that can also check signatures are a longer `sfepub2` text, with a new fingerprint that covers both parts. Saving someone's `sfepub2` key replaces their older key and asks you to compare the new fingerprint. `sfepub1` keys still work for encrypting.
 - Linux: each release now also has `SecureFileEncryptor-x86_64.AppImage`, one file that runs on most distributions without installing.
 - Ready for F-Droid, winget and Homebrew: the F-Droid listing (text, icon, banner, and phone screenshots taken on an emulator) and build recipe, and a script that writes the winget manifest and a Homebrew cask for a release. [docs/STORE.md](docs/STORE.md) lists what is left to submit.
 - The project now has a licence: the GNU General Public License, version 3 or later.

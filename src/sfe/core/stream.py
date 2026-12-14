@@ -122,6 +122,7 @@ class EncryptingWriter(io.RawIOBase):
         chunk_size: int,
         progress: ProgressCallback | None = None,
         cancel: CancelCallback | None = None,
+        hasher=None,
     ) -> None:
         super().__init__()
         self._segments = segments
@@ -129,6 +130,7 @@ class EncryptingWriter(io.RawIOBase):
         self._buf = bytearray()
         self._progress = progress
         self._cancel = cancel
+        self._hasher = hasher  # sees all plaintext, for signed files
         self.bytes_written = 0
 
     def writable(self) -> bool:
@@ -138,6 +140,8 @@ class EncryptingWriter(io.RawIOBase):
         if self._cancel is not None and self._cancel():
             raise OperationCancelledError("Cancelled.")
         view = memoryview(data)
+        if self._hasher is not None:
+            self._hasher.update(view)
         self._buf += view
         while len(self._buf) > self._chunk:
             self._segments.write_segment(bytes(self._buf[: self._chunk]), final=False)
@@ -147,19 +151,27 @@ class EncryptingWriter(io.RawIOBase):
             self._progress(self.bytes_written)
         return len(view)
 
-    def finish(self) -> None:
-        self._segments.write_segment(bytes(self._buf), final=True)
+    def finish(self, final: bool = True) -> None:
+        """Write the last content segment. Signed files pass ``final=False``: their signature comes after it."""
+        self._segments.write_segment(bytes(self._buf), final=final)
         self._buf.clear()
 
 
 class DecryptingReader(io.RawIOBase):
-    """Readable file object over the payload segments of a v2 file."""
+    """Readable file object over the payload segments of a file.
+
+    For a signed file (``hasher`` given) the final segment is the
+    signature segment, not content: it is kept in :attr:`signature` and
+    the content is fed to ``hasher`` as it is read.
+    """
 
     def __init__(
         self,
         segments: SegmentReader,
         progress: ProgressCallback | None = None,
         cancel: CancelCallback | None = None,
+        hasher=None,
+        chunk_size: int | None = None,
     ) -> None:
         super().__init__()
         self._segments = segments
@@ -167,6 +179,10 @@ class DecryptingReader(io.RawIOBase):
         self._pos = 0
         self._progress = progress
         self._cancel = cancel
+        self._hasher = hasher
+        self._chunk = chunk_size
+        self._content_segments = 0
+        self.signature: bytes | None = None
         self.bytes_read = 0
 
     def readable(self) -> bool:
@@ -177,7 +193,19 @@ class DecryptingReader(io.RawIOBase):
             return False
         if self._cancel is not None and self._cancel():
             raise OperationCancelledError("Cancelled.")
-        self._buf, _ = self._segments.read_segment()
+        data, final = self._segments.read_segment()
+        if self._hasher is not None:
+            if final:
+                if self._content_segments == 0:
+                    raise CorruptedFileError("The file is damaged (no content before the signature).")
+                self.signature = data
+                self._buf, self._pos = b"", 0
+                return False
+            if self._chunk is not None and len(data) > self._chunk:
+                raise CorruptedFileError("The file is damaged (invalid segment length).")
+            self._content_segments += 1
+            self._hasher.update(data)
+        self._buf = data
         self._pos = 0
         self.bytes_read += len(self._buf)
         if self._progress is not None:

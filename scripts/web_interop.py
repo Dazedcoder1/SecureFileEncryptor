@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from sfe.core import engine, passwords
 from sfe.core import keys as keys_module
-from sfe.core.errors import NotARecipientError
+from sfe.core.errors import CorruptedFileError, NotARecipientError
 from sfe.core.kdf import KDF_ARGON2ID, KDF_SCRYPT, KdfParams, SecurityLevel, default_params
 from sfe.core.keys import PrivateKey, PublicKey
 
@@ -213,6 +213,70 @@ def make(out: Path) -> None:
         }
     )
 
+    # Versions 4 and 5: signed. ``signer`` is the signer's fingerprint; ``refuse`` files must not open.
+    dave = PrivateKey(content(32, 25), "Dave")
+
+    def add_signed(label, name, data, opener, **kwargs):
+        path = src / label
+        path.mkdir()
+        f = path / name
+        f.write_bytes(data)
+        target = out / f"{label}.sfep"
+        engine.encrypt_file(f, target, chunk_size=4096, signer=dave, **kwargs)
+        case = {
+            "file": target.name,
+            "kind": "file",
+            "name": name,
+            "size": len(data),
+            "sha256": sha(data),
+            "signer": dave.public.fingerprint,
+            "version": 5 if "recipients" in kwargs else 4,
+        }
+        if opener is None:
+            case["password"] = PASSWORD
+        else:
+            case.update(seed=opener.seed.hex(), others=[carol.seed.hex()])
+        cases.append(case)
+        return target
+
+    signed = add_signed(
+        "v5-signed", "signed.bin", content(4096 * 2 + 3, 26), bob, recipients=[alice.public, bob.public]
+    )
+    add_signed("v5-signed-empty", "empty.txt", b"", alice, recipients=[alice.public])
+    add_signed(
+        "v4-signed",
+        "signed with a password.txt",
+        b"Signed and locked.\n",
+        None,
+        password=passwords.to_bytes(PASSWORD),
+        params=FAST,
+    )
+
+    signed_folder = src / "v5-signed-folder" / "Docs"
+    signed_folder.mkdir(parents=True)
+    (signed_folder / "b.txt").write_bytes(content(300, 27))
+    engine.encrypt_folder(signed_folder, out / "v5-signed-folder.sfep", recipients=[bob.public], signer=dave)
+    cases.append(
+        {
+            "file": "v5-signed-folder.sfep",
+            "seed": bob.seed.hex(),
+            "others": [carol.seed.hex()],
+            "kind": "folder",
+            "name": "Docs",
+            "files": [{"path": "Docs/b.txt", "sha256": sha(content(300, 27))}],
+            "dirs": ["Docs"],
+            "signer": dave.public.fingerprint,
+            "version": 5,
+        }
+    )
+
+    # Alice, a recipient of Dave's signed file, changes its content and keeps Dave's signature.
+    forged = out / "v5-forged.sfep"
+    forge(signed, forged, alice, b"Changed by Alice.")
+    cases.append(
+        {"file": forged.name, "seed": bob.seed.hex(), "others": [carol.seed.hex()], "refuse": "signature", "version": 5}
+    )
+
     keys = []
     for key, params in ((alice, FAST), (bob, SCRYPT)):
         file = f"{key.name.lower()}.sfekey"
@@ -224,6 +288,7 @@ def make(out: Path) -> None:
                 "name": key.name,
                 "seed": key.seed.hex(),
                 "fingerprint": key.public.fingerprint,
+                "fingerprint_v1": key.public.fingerprint_v1,
                 "text": key.public.to_text(),
             }
         )
@@ -239,6 +304,32 @@ def make(out: Path) -> None:
     print(f"wrote {len(cases)} vectors to {out}")
 
 
+def forge(signed: Path, target: Path, recipient: PrivateKey, new_content: bytes) -> None:
+    """Re-encrypt a signed file's header and signature around other content (what any recipient could try)."""
+    from sfe.core.engine import _V3_INFO_ENC, _hkdf, unwrap_file_key
+    from sfe.core.format import HeaderV3
+    from sfe.core.stream import DecryptingReader, SegmentReader, SegmentWriter
+
+    class Ignore:
+        def update(self, _data):
+            pass
+
+    with signed.open("rb") as fh:
+        header, raw = HeaderV3.read(fh)
+        key = _hkdf(unwrap_file_key(header, [recipient]), _V3_INFO_ENC)
+        segments = SegmentReader(fh, key, header.nonce_prefix, raw, 1 << 16)
+        meta = segments.read_metadata()
+        reader = DecryptingReader(segments, hasher=Ignore())
+        reader.read()
+        block = reader.signature
+    with target.open("wb") as fh:
+        fh.write(raw)
+        writer = SegmentWriter(fh, key, header.nonce_prefix, raw)
+        writer.write_segment(meta, final=False)
+        writer.write_segment(new_content, final=False)
+        writer.write_segment(block, final=True)
+
+
 def check(src: Path) -> None:
     manifest = json.loads((src / "manifest.json").read_text("utf-8"))
     failures = 0
@@ -246,6 +337,17 @@ def check(src: Path) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             try:
+                if case.get("refuse"):
+                    me = [PrivateKey(bytes.fromhex(case["seed"]))] if "seed" in case else None
+                    secret = passwords.to_bytes(case["password"]) if "password" in case else None
+                    try:
+                        engine.decrypt(src / case["file"], out, secret, identities=me)
+                        raise AssertionError("a forged file opened")
+                    except CorruptedFileError as exc:
+                        assert case["refuse"] in str(exc), f"refused for another reason: {exc}"
+                    assert not any(out.iterdir()), "something was written"
+                    print(f"ok    {case['file']} (refused)")
+                    continue
                 if "seed" in case:
                     others = [PrivateKey(bytes.fromhex(seed)) for seed in case.get("others", [])]
                     try:
@@ -258,6 +360,12 @@ def check(src: Path) -> None:
                 else:
                     result = engine.decrypt(src / case["file"], out, passwords.to_bytes(case["password"]))
                 assert result.kind == case["kind"], f"kind {result.kind}"
+                assert result.format_version == case.get("version", 2), f"version {result.format_version}"
+                if "signer" in case:
+                    assert result.signer is not None, "no signer"
+                    assert result.signer.fingerprint == case["signer"], f"signer {result.signer.fingerprint}"
+                else:
+                    assert result.signer is None, "unexpected signer"
                 assert result.destination.name == case["name"], f"name {result.destination.name!r}"
                 if case["kind"] == "file":
                     data = result.destination.read_bytes()
