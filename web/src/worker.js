@@ -1,7 +1,8 @@
 // Runs encryption and decryption off the main thread so the page stays responsive.
 import { decryptFile, encryptFile, encryptFolder, folderToZip } from './core/sfep.js';
 import { SfeError } from './core/errors.js';
-import { createKey, unlockKey } from './core/keys.js';
+import { createKey, keyFileInfo, keyId, unlockKey } from './core/keys.js';
+import { openKey, PASSKEY, sealCopy } from './core/unlock.js';
 import { LEVELS } from './core/format.js';
 import { folderOutput } from './save.js';
 
@@ -17,7 +18,9 @@ const learned = new Map();
 function unlockFor(msg, key = msg.key) {
   const id = `${msg.run}:${key.id}`;
   if (!unlocked.has(id)) {
-    const p = unlockKey(key.file, key.passphrase).then((k) => {
+    const p = (
+      key.passkey ? openKey(key.passkey.copy, key.passkey.output, keyFileInfo(key.file)) : unlockKey(key.file, key.passphrase)
+    ).then((k) => {
       learned.set(key.id, k.signingKey);
       return [k.seed];
     });
@@ -55,6 +58,23 @@ self.onmessage = async (event) => {
       // Keys get the Standard setting, as on the desktop.
       const key = await createKey(msg.name, msg.passphrase, { params: LEVELS.standard });
       self.postMessage({ type: 'done', id: msg.id, result: key });
+      return;
+    } else if (msg.type === 'check-key') {
+      await unlockKey(msg.file, msg.passphrase); // throws for a wrong passphrase
+      self.postMessage({ type: 'done', id: msg.id, result: true });
+      return;
+    } else if (msg.type === 'seal-unlock') {
+      // Passkey unlock: the passphrase proves it's your key, then the seed is sealed with
+      // the passkey's secret. Only the sealed copy goes back to the page.
+      const key = await unlockKey(msg.file, msg.passphrase);
+      const copy = await sealCopy({
+        output: msg.output,
+        seed: key.seed,
+        keyId: keyId(key.publicKey),
+        credential: msg.credential,
+        kind: PASSKEY,
+      });
+      self.postMessage({ type: 'done', id: msg.id, result: copy });
       return;
     } else if (msg.type === 'encrypt') {
       const signer = msg.signKey ? (await unlockFor(msg, msg.signKey))[0] : undefined;

@@ -7,6 +7,8 @@ Layout, inside the per-user data folder::
         mine/<id>.sfepub        their full public keys (with the signing key),
                                 saved when a key is made or unlocked
         contacts/<id>.sfepub    public keys of people you send files to
+        unlock/<id>.json        a second copy of a key, sealed by a security key
+                                (optional; see sfe.core.unlock and docs/FORMAT.md)
 
 ``<id>`` is the key's version 1 fingerprint (of the encryption key) without
 spaces, so the same key is never
@@ -16,12 +18,13 @@ stored twice. Everything is plain files: back up the folder, or use
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from sfe.core import keys
+from sfe.core import keys, unlock
 from sfe.core.errors import CryptoError, InvalidKeyError
 from sfe.core.kdf import KdfParams
 from sfe.storage.settings import app_data_dir
@@ -57,6 +60,13 @@ class MyKey:
 
     def unlock(self, passphrase: bytes) -> keys.PrivateKey:
         private = keys.unlock(self.path.read_bytes(), passphrase)
+        if not self.signing_key:
+            _remember_public(self.path, private)
+        return private
+
+    def unlock_with(self, copy: unlock.UnlockCopy, output: bytes) -> keys.PrivateKey:
+        """Open the key with a security key's answer instead of the passphrase."""
+        private = unlock.open_key(copy, output, self.info)
         if not self.signing_key:
             _remember_public(self.path, private)
         return private
@@ -122,6 +132,7 @@ class Keyring:
         self.root = (directory or app_data_dir()) / "keys"
         self.mine_dir = self.root / "mine"
         self.contacts_dir = self.root / "contacts"
+        self.unlock_dir = self.root / "unlock"
 
     # ------------------------------------------------------------------ yours
     def my_keys(self) -> list[MyKey]:
@@ -160,9 +171,32 @@ class Keyring:
             raise InvalidKeyError("That key was not found.")
         key.path.unlink()
         _public_path(key.path).unlink(missing_ok=True)
+        self._unlock_path(key.info.public.id).unlink(missing_ok=True)
 
     def find_mine(self, query: str) -> MyKey | None:
         return _find(self.my_keys(), query)
+
+    # ------------------------------------------------------- security key unlock
+    def _unlock_path(self, key_id: str) -> Path:
+        return self.unlock_dir / f"{key_id}.json"
+
+    def unlock_copy(self, key: MyKey) -> unlock.UnlockCopy | None:
+        """The security key unlock saved for ``key``, if there is one (a damaged one counts as none)."""
+        try:
+            copy = unlock.UnlockCopy.from_json(
+                json.loads(self._unlock_path(key.info.public.id).read_text(encoding="utf-8"))
+            )
+        except (OSError, UnicodeDecodeError, CryptoError, ValueError):
+            return None
+        return copy if copy.key_id == key.info.public.id else None
+
+    def set_unlock_copy(self, key: MyKey, copy: unlock.UnlockCopy) -> None:
+        if copy.key_id != key.info.public.id:
+            raise InvalidKeyError("This unlock belongs to another key.")
+        _write_private(self._unlock_path(copy.key_id), (json.dumps(copy.to_json()) + "\n").encode("utf-8"))
+
+    def remove_unlock_copy(self, key: MyKey) -> None:
+        self._unlock_path(key.info.public.id).unlink(missing_ok=True)
 
     # --------------------------------------------------------------- contacts
     def contacts(self) -> list[Contact]:
