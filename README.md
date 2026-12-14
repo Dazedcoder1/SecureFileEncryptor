@@ -20,6 +20,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 - **Big files are fine.** Data is streamed in 1 MiB pieces, so a 50 GB video never sits in memory.
 - **Safe writes.** Output appears only when it is complete; a cancelled or failed job leaves nothing half-written behind.
 - **Private by default.** The activity list is off until you turn it on, and even then it stores only time, action, file name, size and result.
+- **No calls home.** The apps don't contact anything unless you use rooms or turn on *Tell me about new versions* (off by default), which asks GitHub once a day for the newest version number.
 - **Light and dark themes**, following your system by default.
 - **Command line** for automation: `sfe encrypt`, `sfe decrypt`, `sfe info`, `sfe keys`.
 - **Opens older files.** Files made by version 1 of this app still decrypt.
@@ -37,6 +38,7 @@ Encrypt files and folders with a password, or share them using post-quantum publ
 The [web version](https://dazedcoder1.github.io/SecureFileEncryptor/) runs entirely in the browser, on computers and phones. It encrypts and decrypts files and folders with the same format and settings as the desktop app, so files move freely between the two. Encryption happens on your device; nothing you encrypt is uploaded.
 
 - Folders you decrypt in the browser download as a `.zip`.
+- **Works offline.** After your first visit the site keeps a copy of itself, so it opens and encrypts or decrypts without a connection (Rooms still need one). When a new version is out, the site says so and switches when you press *Reload*.
 - **Rooms** send files to another browser or the Android app with a short code. This is the one part of the site that uses a server, the room server in [`relay/`](relay/), which passes on encrypted data only.
 - **Public keys:** the *Keys* page creates keys, imports a key backup (`.sfekey`) from the desktop app, and keeps the public keys of people you send files to. Your keys stay in that browser only, encrypted with their passphrase. Clearing the site's data or using a private window loses them, so save a backup of each key.
 - **Very large files:** in Chrome and Edge on a computer, turn on *Save straight to a folder* (it comes on by itself for files over 1 GB) and pick a folder; results are written to disk as they are made. Other browsers, and all phone browsers, hold each result in memory until it is saved, so files over about 2 GB may not work there; use the desktop app or the Android app for those. Folders you decrypt are still unpacked in memory before they are zipped.
@@ -183,6 +185,7 @@ src/sfe/
   gui/         PySide6 desktop app (pages, widgets, theme, icons)
   rooms/       sending files with a code: SPAKE2, the room engine, sfe room
   cli.py       the sfe command
+  updates.py   the opt-in check for a newer release
 tests/         pytest suite (core, CLI, storage and GUI)
 packaging/     PyInstaller spec, Windows installer, Linux desktop entry
 scripts/       build.py, checksums.py, make_icons.py, screenshots.py

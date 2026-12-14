@@ -5,6 +5,8 @@ import { openKeyStore } from '../keystore.js';
 import { fingerprint, isKeyFile, parsePublicKey, PRIVATE_EXTENSION, PUBLIC_EXTENSION, publicKeyText } from '../core/keys.js';
 import { policyIssues } from '../core/passwords.js';
 import { safeFilename } from '../core/names.js';
+import { drawQr, fingerprintText } from '../qr.js';
+import { canScan, scan } from '../scan.js';
 
 const $ = (id) => document.getElementById(id);
 let h; // helpers from main.js: el, saveBlob, runJob, onChange
@@ -100,6 +102,7 @@ function render() {
     if (created) sub.append(h.el('div', 'small', created));
     list.append(
       row('key', key.name, sub, [
+        button('QR', 'qr', () => showQr(key), 'Show the fingerprint as a QR code'),
         button('Copy', 'copy', () => copyPublic({ ...key, yours: true }), 'Copy public key'),
         button('Share', 'upload', () => savePublic(key), 'Save public key to share'),
         button('Backup', 'download', () => backup(key), 'Save a backup of the private key'),
@@ -123,6 +126,44 @@ function render() {
   }
   for (const id of ['key-new', 'key-import', 'contact-open']) $(id).disabled = !!storeError;
   updateContactCheck();
+}
+
+function showQr(key) {
+  $('qr-title').textContent = key.name;
+  $('qr-fp').textContent = key.fingerprint;
+  const canvas = $('qr-canvas');
+  canvas.setAttribute('aria-label', `Fingerprint ${key.fingerprint} as a QR code`);
+  drawQr(canvas, fingerprintText(key.fingerprint));
+  $('qr-dialog').showModal();
+}
+
+/** What a scanned fingerprint matches: a saved key, the key being added, or nothing. */
+export function matchFingerprint(found, { mine: own = mine, contacts: people = contacts, pending = '' } = {}) {
+  const contact = people.find((c) => c.fingerprint === found);
+  if (contact) return { ok: true, text: `It matches the key you saved for ${contact.name}.` };
+  const key = own.find((k) => k.fingerprint === found);
+  if (key) return { ok: true, text: `It's your own key “${key.name}”.` };
+  if (pending && pending === found) return { ok: true, text: 'It matches the key you are adding. You can add it.' };
+  return {
+    ok: false,
+    text: `No key you saved has the fingerprint ${found}. Don't rely on a key until its fingerprint matches.`,
+  };
+}
+
+function pendingFingerprint() {
+  try {
+    const { key, signingKey } = parsePublicKey($('contact-text').value.trim());
+    return fingerprint(key, signingKey);
+  } catch {
+    return '';
+  }
+}
+
+async function scanFingerprint() {
+  const found = await scan('fingerprint', 'Scan a key fingerprint');
+  if (!found) return;
+  const result = matchFingerprint(found.value, { pending: pendingFingerprint() });
+  banner(result.ok ? 'Fingerprint matches' : "Fingerprint doesn't match", result.text, !result.ok);
 }
 
 function trash(label, onClick) {
@@ -293,6 +334,9 @@ export function initKeys(helpers) {
   });
   $('contact-text').addEventListener('input', updateContactCheck);
   $('contact-add').addEventListener('click', addContact);
+  $('fp-scan').hidden = !canScan();
+  $('fp-scan').addEventListener('click', scanFingerprint);
+  $('qr-close').addEventListener('click', () => $('qr-dialog').close());
   $('contact-open').addEventListener('click', () => $('contact-input').click());
   $('contact-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];

@@ -23,14 +23,15 @@ no analytics, and nothing is uploaded except through rooms.
 
 In order of priority:
 
-1. **The X-Wing combiner** (`src/sfe/core/pq.py`). The only public-key
-   cryptography written in the project. ML-KEM-768 and X25519 come from
-   `cryptography` 48+ (OpenSSL); the module expands the seed, joins the keys
-   and hashes the shared secrets as draft-connolly-cfrg-xwing-kem says.
-2. **The file format**, versions 2 and 3 (`src/sfe/core/format.py`,
-   `stream.py`, `kdf.py`, `keys.py`, `engine.py`; the website's
-   `web/src/core/` and the Android core's `android/core/.../core/` read and
-   write version 2). Version 1 is read only and documented as weak.
+1. **The X-Wing combiner.** The only public-key cryptography written in the
+   project, twice: `src/sfe/core/pq.py` (ML-KEM-768 and X25519 from
+   `cryptography` 48+, OpenSSL) and the Android core's `Pq.kt` (both from
+   Bouncy Castle). Each expands the seed, joins the keys and hashes the shared
+   secrets as draft-connolly-cfrg-xwing-kem says. The website takes the whole
+   of X-Wing from `@noble/post-quantum` (`web/src/core/pq.js`).
+2. **The file format**, versions 2 and 3, and private key files, on all
+   three platforms (`src/sfe/core/`, `web/src/core/`,
+   `android/core/.../core/`). Version 1 is read only and documented as weak.
 3. **The room protocol** (`src/sfe/rooms/`, `web/src/rooms/`,
    `android/core/.../core/rooms/`): SPAKE2, key derivation, frame encryption
    and counters, resuming after a dropped connection, protocol 2 folders and
@@ -53,7 +54,9 @@ are still welcome.
 
 - The contents, name, size, dates and folder layout of an encrypted file.
 - Files and messages sent in a room.
-- Private keys at rest (sealed with a passphrase).
+- Private keys at rest (sealed with a passphrase; on Android, optionally a
+  second copy sealed by an Android Keystore key that needs a strong
+  fingerprint or face check).
 
 ### Who the attacker is
 
@@ -84,7 +87,8 @@ are still welcome.
 | Format v2, STREAM segments | `src/sfe/core/format.py`, `src/sfe/core/stream.py`, `src/sfe/core/engine.py` | `web/src/core/sfep.js`, `web/src/core/format.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/Format.kt`, `Stream.kt`, `Engine.kt` |
 | Password hashing and its limits | `src/sfe/core/kdf.py` | `web/src/core/kdf.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/Kdf.kt` |
 | Names, paths, tar extraction | `src/sfe/core/paths.py`, `src/sfe/core/engine.py` | `web/src/core/names.js`, `web/src/core/tar.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/Names.kt`, `Tar.kt` |
-| Format v3, X-Wing, key files | `src/sfe/core/pq.py`, `src/sfe/core/keys.py`, `src/sfe/storage/keyring.py` | (in review: PR #23) | (in review: PR #23) |
+| Format v3, X-Wing, key files | `src/sfe/core/pq.py`, `src/sfe/core/keys.py`, `src/sfe/storage/keyring.py` | `web/src/core/pq.js`, `web/src/core/keys.js`, `web/src/core/v3.js`, `web/src/keystore.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/Pq.kt`, `Keys.kt`, `KeyRing.kt` |
+| Fingerprint or face unlock for keys | | | `android/app/src/main/java/io/github/dazedcoder1/sfe/BiometricUnlock.kt` |
 | Version 1 (read only) | `src/sfe/core/legacy_v1.py` | `web/src/core/legacy.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/LegacyV1.kt` |
 | Room codes | `src/sfe/rooms/code.py` | `web/src/rooms/code.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/rooms/RoomCode.kt` |
 | SPAKE2 | `src/sfe/rooms/spake2.py` | `web/src/rooms/spake2.js` | `android/core/src/main/kotlin/io/github/dazedcoder1/sfe/core/rooms/Spake2.kt` |
@@ -95,10 +99,11 @@ are still welcome.
 
 **X-Wing**
 
-- Does `pq.py` match the current X-Wing draft exactly (seed expansion with
-  SHAKE256 to 96 bytes, the order of the combiner's inputs, the label)? The
+- Do `pq.py` and `Pq.kt` match the current X-Wing draft exactly (seed
+  expansion with SHAKE256 to 96 bytes, the order of the combiner's inputs, the
+  label), and does `@noble/post-quantum`'s X-Wing match the same version? The
   vectors in `tests/data/xwing-test-vectors.json` come from the draft's
-  repository; are they the right ones for the version followed?
+  repository; all three implementations are tested against them.
 - `encapsulate` and `decapsulate` refuse an X25519 point that gives an all-zero
   secret, which the draft doesn't ask for. Is that harmless?
 - Does `MLKEM768PublicKey.from_public_bytes` in `cryptography` do the FIPS 203
@@ -117,6 +122,14 @@ are still welcome.
 - The STREAM nonce is a 7-byte random prefix, a 4-byte counter and a final
   flag. Is a random 56-bit prefix per file enough, given that every file also
   has its own key?
+
+**Keys**
+
+- The website keeps private keys in IndexedDB, sealed with their passphrase.
+  Is anything else about a key, or its passphrase, left in the page's storage?
+- On Android, fingerprint unlock keeps a second copy of the key sealed by a
+  Keystore key that requires a strong biometric and is invalidated when a new
+  one is enrolled. Is the way that copy is made, stored and removed sound?
 
 **Rooms**
 
@@ -171,7 +184,7 @@ Tests that check the cryptography against published vectors:
 
 | What | Test | Vectors |
 |---|---|---|
-| X-Wing | `tests/test_pq.py` | `tests/data/xwing-test-vectors.json` (from the draft) |
+| X-Wing | `tests/test_pq.py`, `web/test/pubkey.test.js`, `android/core/src/test/kotlin/io/github/dazedcoder1/sfe/core/KeysTest.kt` | `tests/data/xwing-test-vectors.json` (from the draft) |
 | SPAKE2 P-256 | `tests/test_rooms.py`, `web/test/rooms.test.js`, `android/core/src/test/kotlin/io/github/dazedcoder1/sfe/core/rooms/Spake2Test.kt` | RFC 9382, appendix B |
 | Saved files that must keep opening | `tests/test_pubkey.py` | `tests/data/*.sfep`, `tests/data/alice-fixture.sfekey` |
 | Files made on one platform open on the others | `web/test/interop.test.js`, `android/core/src/test/kotlin/io/github/dazedcoder1/sfe/core/InteropTest.kt`, `scripts/web_interop.py` | made fresh by each run (below) |

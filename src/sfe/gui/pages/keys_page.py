@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sfe import APP_NAME
+from sfe import APP_NAME, qr
 from sfe.core import jobs, keys, passwords, pq
 from sfe.core.errors import CryptoError
 from sfe.core.kdf import SecurityLevel, default_params
@@ -153,6 +153,40 @@ class CreateKeyDialog(QDialog):
         self.issue.setVisible(bool(issues))
         ok = bool(keys.clean_name(self.name.text())) and bool(phrase) and not issues and self.confirm.text() == phrase
         self.create_btn.setEnabled(ok)
+
+
+class FingerprintQrDialog(QDialog):
+    """Your key's fingerprint as a QR code, for someone to scan and compare."""
+
+    def __init__(self, name: str, fingerprint: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Fingerprint QR code")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(w.label(name, "DropTitle", wrap=True))
+        self.qr = w.QrCode(220)
+        self.qr.set_text(qr.fingerprint_text(fingerprint))
+        self.qr.setAccessibleName(f"Fingerprint {fingerprint} as a QR code")
+        lay.addWidget(self.qr, 0, Qt.AlignCenter)
+        fp = w.label(fingerprint, "Fingerprint")
+        fp.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(fp, 0, Qt.AlignCenter)
+        lay.addWidget(
+            w.label(
+                "On their phone or the website, they open Keys and choose Scan fingerprint. "
+                "It tells them whether the key they saved for you matches.",
+                "Muted",
+                wrap=True,
+            )
+        )
+        row = QHBoxLayout()
+        row.addStretch(1)
+        done = QPushButton("Done")
+        done.setObjectName("Primary")
+        done.clicked.connect(self.accept)
+        row.addWidget(done)
+        lay.addLayout(row)
 
 
 class AddContactDialog(QDialog):
@@ -330,6 +364,7 @@ class KeysPage(QScrollArea):
         for key in mine:
             created = dt.datetime.fromtimestamp(key.info.created).strftime("%d %b %Y") if key.info.created else ""
             row = KeyRow(key.name, key.fingerprint, f"Created {created}" if created else "", "key")
+            row.add_button("Show fingerprint as a QR code", "qr", lambda _=False, k=key: self._show_qr(k))
             row.add_button("Copy public key", "copy", lambda _=False, k=key: self._copy(self._full_public(k)))
             row.add_button(
                 "Save public key to share…", "upload", lambda _=False, k=key: self._save_public(self._full_public(k))
@@ -347,6 +382,9 @@ class KeysPage(QScrollArea):
             row.add_button("Copy public key", "copy", lambda _=False, c=contact: self._copy(c.public))
             row.add_button("Remove contact", "trash", lambda _=False, c=contact: self._remove(c), danger=True)
             self.contacts_box.addWidget(row)
+
+    def _show_qr(self, key: MyKey) -> None:
+        FingerprintQrDialog(key.name, key.fingerprint, self).exec()
 
     def _changed(self) -> None:
         self.reload()

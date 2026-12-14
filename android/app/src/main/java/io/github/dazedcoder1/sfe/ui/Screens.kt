@@ -518,6 +518,27 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                 SectionTitle("Privacy")
                 ToggleRow("Keep activity history", "A list of what you encrypted and decrypted. Passwords are never saved.", vm.keepHistory) { vm.setKeepHistoryChoice(it) }
                 ToggleRow("Block screenshots", "Hides the app in the recent apps screen and stops screenshots.", vm.secureScreen) { vm.setSecure(it) }
+                if (vm.updatesOffered) {
+                    ToggleRow(
+                        "Tell me about new versions",
+                        "Once a day the app asks GitHub for the newest version number. Nothing about you or your files is sent. Off by default.",
+                        vm.checkUpdates,
+                    ) { vm.setCheckUpdatesChoice(it) }
+                    if (vm.checkUpdates) {
+                        vm.updateStatus?.let { Text(it, color = p.muted, fontSize = 13.sp) }
+                        Row {
+                            TextButton(onClick = { vm.checkUpdatesNow() }, contentPadding = PaddingValues(0.dp)) {
+                                Text("Check now", color = p.accent)
+                            }
+                            vm.newRelease?.let { r ->
+                                Spacer(Modifier.size(16.dp))
+                                TextButton(onClick = { uri.openUri(r.page) }, contentPadding = PaddingValues(0.dp)) {
+                                    Text("Open release page", color = p.accent)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
