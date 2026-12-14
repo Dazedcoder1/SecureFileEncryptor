@@ -90,7 +90,7 @@ unlock keys. Your passphrase still works."
 **Desktop.** Uses Yubico's `fido2` Python library (BSD licence, a library, not a
 service), the one new dependency. Any FIDO2 security key with hmac-secret
 works: YubiKey 5 and Bio, Google Titan, SoloKey, Nitrokey 3. On Windows the app
-goes through Windows' own WebAuthn API, so it needs Windows 10 1903 or newer and
+goes through Windows' own WebAuthn API, so it needs an up-to-date Windows 10 or 11 and
 shows the Windows security key prompt. On Linux the key must be accessible to
 your user (the usual `libfido2`/`u2f` udev rules). Not YubiKey's older OTP
 "challenge-response" slot: it needs special setup and only works with YubiKeys.
