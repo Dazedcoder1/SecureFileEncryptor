@@ -24,10 +24,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sfe import APP_NAME, qr
-from sfe.core import jobs, keys, passwords, pq
+from sfe import APP_NAME, qr, security_key
+from sfe.core import jobs, keys, passwords, pq, unlock
 from sfe.core.errors import CryptoError
 from sfe.core.kdf import SecurityLevel, default_params
+from sfe.gui import security_key_ui
 from sfe.gui import widgets as w
 from sfe.storage.keyring import Contact, Keyring, MyKey
 from sfe.storage.settings import SettingsStore
@@ -363,7 +364,17 @@ class KeysPage(QScrollArea):
             )
         for key in mine:
             created = dt.datetime.fromtimestamp(key.info.created).strftime("%d %b %Y") if key.info.created else ""
-            row = KeyRow(key.name, key.fingerprint, f"Created {created}" if created else "", "key")
+            detail = [f"Created {created}"] if created else []
+            has_security_key = self.keyring.unlock_copy(key) is not None
+            if has_security_key:
+                detail.append("Opens with a security key")
+            row = KeyRow(key.name, key.fingerprint, " · ".join(detail), "key")
+            if has_security_key:
+                row.add_button(
+                    "Turn off security key unlock", "shield", lambda _=False, k=key: self._security_key_off(k)
+                )
+            elif security_key.available():
+                row.add_button("Unlock with a security key…", "shield", lambda _=False, k=key: self._security_key_on(k))
             row.add_button("Show fingerprint as a QR code", "qr", lambda _=False, k=key: self._show_qr(k))
             row.add_button("Copy public key", "copy", lambda _=False, k=key: self._copy(self._full_public(k)))
             row.add_button(
@@ -511,6 +522,63 @@ class KeysPage(QScrollArea):
         self.banner.show_message(
             "success", f"Added “{contact.name}”", "You can now encrypt files for them on the Encrypt page."
         )
+
+    # ------------------------------------------------------------ security key
+    def _security_key_on(self, key: MyKey) -> None:
+        if getattr(self, "_security_key_busy", False):
+            return
+        phrase, ok = QInputDialog.getText(
+            self,
+            APP_NAME,
+            f"Enter the passphrase of “{key.name}”. Then touch your security key when it blinks "
+            "(twice for most keys) and enter its PIN if asked.\n\n"
+            "Your passphrase keeps working. The security key only adds a faster way in on this computer.",
+            QLineEdit.Password,
+        )
+        if not ok or not phrase:
+            return
+        secret = passwords.to_bytes(phrase)
+        keyring = self.keyring
+
+        def work(client):
+            private = key.unlock(secret)
+            credential, output = security_key.create(client, key.info.public.id, key.name)
+            copy = unlock.seal(output, private.seed, key.info.public.id, credential, unlock.SECURITY_KEY)
+            keyring.set_unlock_copy(key, copy)
+            return key.name
+
+        self._security_key_busy = True
+        self.banner.show_message("info", "Touch your security key", "Enter its PIN if asked.")
+        security_key_ui.run(self, work, self._security_key_set, self._security_key_failed)
+
+    def _security_key_set(self, name: str) -> None:
+        self._security_key_busy = False
+        self._changed()
+        self.banner.show_message(
+            "success",
+            f"“{name}” opens with your security key",
+            "When you decrypt, choose Use security key. Your passphrase still works too.",
+        )
+
+    def _security_key_failed(self, exc: Exception) -> None:
+        self._security_key_busy = False
+        if isinstance(exc, security_key.CancelledError):
+            self.banner.hide()
+            return
+        self.banner.show_message("error", "Security key not set up", jobs.friendly_error(exc))
+
+    def _security_key_off(self, key: MyKey) -> None:
+        if not self._confirm(
+            f"Stop opening “{key.name}” with a security key?",
+            "Your passphrase still opens it. The security key itself is not changed.",
+        ):
+            return
+        try:
+            self.keyring.remove_unlock_copy(key)
+        except OSError as exc:
+            self.banner.show_message("error", "Couldn't turn it off", jobs.friendly_error(exc))
+            return
+        self._changed()
 
     def _confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self, APP_NAME, f"{title}\n\n{text}") == QMessageBox.Yes

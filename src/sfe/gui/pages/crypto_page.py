@@ -19,8 +19,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sfe import security_key
 from sfe.core import engine, jobs, keys, passwords, pq, sig
 from sfe.core.kdf import SecurityLevel, default_params
+from sfe.gui import security_key_ui
 from sfe.gui import widgets as w
 from sfe.gui import worker as bg
 from sfe.storage.keyring import Keyring
@@ -178,6 +180,7 @@ class CryptoPage(QWidget):
         self.key_card = w.Card()
         self.key_combo: QComboBox | None = None
         self.key_passphrase: w.PasswordField | None = None
+        self.use_security_key: QCheckBox | None = None
         if mode == jobs.ENCRYPT:
             self.key_card.body.addWidget(w.label("ENCRYPT FOR", "SectionTitle"))
             self.recipient_box = QVBoxLayout()
@@ -194,7 +197,13 @@ class CryptoPage(QWidget):
         else:
             self.key_card.body.addWidget(w.label("YOUR KEY", "SectionTitle"))
             self.key_combo = QComboBox()
+            self.key_combo.currentIndexChanged.connect(self._validate)
             self.key_card.body.addWidget(self.key_combo)
+            self.use_security_key = QCheckBox("Use my security key instead")
+            self.use_security_key.setToolTip("Touch your security key instead of typing the passphrase.")
+            self.use_security_key.setCursor(Qt.PointingHandCursor)
+            self.use_security_key.toggled.connect(self._validate)
+            self.key_card.body.addWidget(self.use_security_key)
             self.key_passphrase = w.PasswordField("Key passphrase")
             self.key_passphrase.textChanged.connect(self._validate)
             self.key_passphrase.returnPressed.connect(self._submit)
@@ -508,10 +517,29 @@ class CryptoPage(QWidget):
                 has_key = self.key_combo is not None and self.key_combo.count() > 0
                 self.no_key_note.setVisible(not has_key)
                 self.key_combo.setVisible(has_key)
-                self.key_passphrase.setVisible(has_key)
-                ready = ready and has_key and bool(self.key_passphrase.text())
+                can_touch = has_key and self._security_key_copy() is not None
+                self.use_security_key.setVisible(can_touch)
+                touch = can_touch and self.use_security_key.isChecked()
+                self.key_passphrase.setVisible(has_key and not touch)
+                ready = ready and has_key and (touch or bool(self.key_passphrase.text()))
         self.submit_btn.setEnabled(ready)
         return ready
+
+    def _security_key_copy(self):
+        """The chosen key's security key unlock, when it has one and security keys work here."""
+        if self.key_combo is None or not security_key.available():
+            return None
+        key = self.keyring.find_mine(self.key_combo.currentData() or "")
+        return self.keyring.unlock_copy(key) if key is not None else None
+
+    def _security_key_loader(self, key, copy):
+        ask_pin = security_key_ui.pin_asker(self)  # made here, on the GUI thread
+
+        def load():
+            client = security_key.open_client(ask_pin=ask_pin)
+            return [key.unlock_with(copy, security_key.output_for(client, copy))]
+
+        return load
 
     # -------------------------------------------------------------------- run
     def is_busy(self) -> bool:
@@ -524,12 +552,17 @@ class CryptoPage(QWidget):
         need_pw, need_key = self._needs()
         recipients: tuple = ()
         identities = None
+        touch = False
         if need_key and self.mode == jobs.ENCRYPT:
             recipients = tuple(item.public for item in self.selected_recipients())
         elif need_key:
             key = self.keyring.find_mine(self.key_combo.currentData() or "")
-            phrase = passwords.to_bytes(self.key_passphrase.text())
-            if key is not None:
+            copy = self._security_key_copy()
+            touch = key is not None and copy is not None and self.use_security_key.isChecked()
+            if touch:
+                identities = jobs.unlock_once(self._security_key_loader(key, copy))
+            elif key is not None:
+                phrase = passwords.to_bytes(self.key_passphrase.text())
                 identities = jobs.unlock_once(lambda k=key, p=phrase: [k.unlock(p)])
         signer = None
         sign_with = self.signing_key_id()
@@ -562,7 +595,11 @@ class CryptoPage(QWidget):
         self.progress.start(
             self.text["doing"],
             len(paths),
-            "Deriving key from your password…" if need_pw else "Preparing keys…",
+            "Deriving key from your password…"
+            if need_pw
+            else "Touch your security key…"
+            if touch
+            else "Preparing keys…",
         )
         self.progress.show()
         self.banner.hide()
