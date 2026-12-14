@@ -48,6 +48,11 @@ class Prefs(context: Context) {
         get() = p.getString("decrypt_key", null)
         set(v) = p.edit().putString("decrypt_key", v).apply()
 
+    /** Encrypt page: the key to sign files with (its id), or null to not sign. */
+    var signWith: String?
+        get() = p.getString("sign_with", null)
+        set(v) = p.edit().putString("sign_with", v).apply()
+
     /** A room server address to use instead of the one this build came with. */
     var roomServer: String
         get() = p.getString("room_server", "") ?: ""

@@ -3,7 +3,7 @@ package io.github.dazedcoder1.sfe.core
 import java.nio.ByteBuffer
 
 /**
- * The .sfep container, format version 2. See docs/FORMAT.md.
+ * The .sfep container, format version 2 (4 when signed). See docs/FORMAT.md.
  *
  * HEADER (74 bytes, the associated data of every segment)
  *   magic 4 "SFEP" | version 1 | kdf_id 1 | time_cost 4 | memory 4 | parallelism 1
@@ -14,6 +14,19 @@ object Format {
     const val VERSION = 2
     const val LEGACY_VERSION = 1
     const val PUBKEY_VERSION = 3
+    const val SIGNED_VERSION = 4 // version 2, signed
+    const val SIGNED_PUBKEY_VERSION = 5 // version 3, signed
+    val KNOWN_VERSIONS = setOf(LEGACY_VERSION, VERSION, PUBKEY_VERSION, SIGNED_VERSION, SIGNED_PUBKEY_VERSION)
+
+    /** A signed file's last segment: kem_id 1 || public key 1216 || signing key 1984 || signature 3373. */
+    const val SIGNATURE_SEGMENT_SIZE = 1 + Xwing.PUBLIC_KEY_SIZE + Sig.PUBLIC_KEY_SIZE + Sig.SIGNATURE_SIZE // 6574
+    val SIGNED_FILE_DOMAIN = "SFEP signed file v1".toByteArray()
+
+    fun isPubkey(version: Int) = version == PUBKEY_VERSION || version == SIGNED_PUBKEY_VERSION
+    fun isSigned(version: Int) = version == SIGNED_VERSION || version == SIGNED_PUBKEY_VERSION
+
+    /** What a signed file's signature covers ([contentHash] is SHA-512 over len(meta) || meta || content). */
+    fun signedMessage(rawHeader: ByteArray, contentHash: ByteArray): ByteArray = SIGNED_FILE_DOMAIN + rawHeader + contentHash
     const val EXTENSION = ".sfep"
 
     const val SALT_SIZE = 16
@@ -31,7 +44,7 @@ object Format {
             throw InvalidFileFormatException("This is not a file encrypted by Secure File Encryptor.")
         }
         val version = prefix[4].toInt() and 0xff
-        if (version != LEGACY_VERSION && version != VERSION && version != PUBKEY_VERSION) {
+        if (version !in KNOWN_VERSIONS) {
             throw UnsupportedVersionException(
                 "This file uses format version $version, which this version of the app cannot open.",
             )
@@ -46,11 +59,12 @@ class Header(
     val noncePrefix: ByteArray,
     val chunkSize: Int,
     val commitment: ByteArray,
+    val signed: Boolean = false,
 ) {
     fun pack(): ByteArray {
         val buf = ByteBuffer.allocate(Format.HEADER_SIZE) // big-endian by default
         buf.put(Format.MAGIC)
-        buf.put(Format.VERSION.toByte())
+        buf.put((if (signed) Format.SIGNED_VERSION else Format.VERSION).toByte())
         buf.put(params.kdfId.toByte())
         buf.putInt(params.timeCost)
         buf.putInt(params.memory)
@@ -73,7 +87,7 @@ class Header(
                 throw InvalidFileFormatException("This is not a file encrypted by Secure File Encryptor.")
             }
             val version = buf.get().toInt() and 0xff
-            if (version != Format.VERSION) {
+            if (version != Format.VERSION && version != Format.SIGNED_VERSION) {
                 throw UnsupportedVersionException(
                     "This file uses format version $version, which this version of the app cannot open.",
                 )
@@ -97,15 +111,15 @@ class Header(
             if (chunk !in Format.MIN_CHUNK_SIZE..Format.MAX_CHUNK_SIZE) {
                 throw InvalidFileFormatException("The file header is damaged (bad chunk size).")
             }
-            return Header(params, salt, prefix, chunk.toInt(), commitment)
+            return Header(params, salt, prefix, chunk.toInt(), commitment, version == Format.SIGNED_VERSION)
         }
     }
 }
 
 /**
- * Public-key files, format version 3. Same segments as v2; only the header differs:
+ * Public-key files, format version 3 (5 when signed). Same segments as v2; only the header differs:
  *
- *   magic 4 "SFEP" | version 1 (3) | kem_id 1 (1 = X-Wing) | nonce_prefix 7 | chunk_size 4 | count 2
+ *   magic 4 "SFEP" | version 1 (3 or 5) | kem_id 1 (1 = X-Wing) | nonce_prefix 7 | chunk_size 4 | count 2
  *   recipients count x (capsule 1120 || wrapped file key 48) | commitment 32
  *
  * The whole header is the segments' associated data; the first 19 bytes (the
@@ -117,10 +131,11 @@ class HeaderV3(
     val chunkSize: Int,
     val recipients: List<Recipient>,
     val commitment: ByteArray,
+    val signed: Boolean = false,
 ) {
     class Recipient(val capsule: ByteArray, val wrappedKey: ByteArray)
 
-    fun prelude(): ByteArray = prelude(kemId, noncePrefix, chunkSize, recipients.size)
+    fun prelude(): ByteArray = prelude(kemId, noncePrefix, chunkSize, recipients.size, signed)
 
     fun pack(): ByteArray {
         val buf = ByteBuffer.allocate(PRELUDE_SIZE + recipients.size * RECIPIENT_SIZE + Kdf.COMMITMENT_SIZE)
@@ -138,9 +153,9 @@ class HeaderV3(
         const val MAX_RECIPIENTS = 64
         const val PRELUDE_SIZE = 4 + 1 + 1 + Format.NONCE_PREFIX_SIZE + 4 + 2 // 19
 
-        fun prelude(kemId: Int, noncePrefix: ByteArray, chunkSize: Int, count: Int): ByteArray =
+        fun prelude(kemId: Int, noncePrefix: ByteArray, chunkSize: Int, count: Int, signed: Boolean = false): ByteArray =
             ByteBuffer.allocate(PRELUDE_SIZE)
-                .put(Format.MAGIC).put(Format.PUBKEY_VERSION.toByte()).put(kemId.toByte())
+                .put(Format.MAGIC).put((if (signed) Format.SIGNED_PUBKEY_VERSION else Format.PUBKEY_VERSION).toByte()).put(kemId.toByte())
                 .put(noncePrefix).putInt(chunkSize).putShort(count.toShort())
                 .array()
 
@@ -153,7 +168,7 @@ class HeaderV3(
                 throw InvalidFileFormatException("This is not a file encrypted by Secure File Encryptor.")
             }
             val version = buf.get().toInt() and 0xff
-            if (version != Format.PUBKEY_VERSION) {
+            if (!Format.isPubkey(version)) {
                 throw UnsupportedVersionException(
                     "This file uses format version $version, which this version of the app cannot open.",
                 )
@@ -189,7 +204,7 @@ class HeaderV3(
                 Recipient(ByteArray(Xwing.CAPSULE_SIZE).also { buf.get(it) }, ByteArray(WRAPPED_KEY_SIZE).also { buf.get(it) })
             }
             val commitment = ByteArray(Kdf.COMMITMENT_SIZE).also { buf.get(it) }
-            return HeaderV3(KEM_XWING, prefix, chunk, recipients, commitment)
+            return HeaderV3(KEM_XWING, prefix, chunk, recipients, commitment, raw[4].toInt() == Format.SIGNED_PUBKEY_VERSION)
         }
     }
 }

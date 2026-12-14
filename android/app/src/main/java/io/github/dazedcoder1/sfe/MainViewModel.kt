@@ -54,8 +54,10 @@ data class Item(
     val outputIsFolder: Boolean = false,
     /** For the decrypt list: false if the file is not a .sfep file. */
     val readable: Boolean = true,
-    /** For the decrypt list: encrypted for a public key (format v3), so it opens with your key. */
+    /** For the decrypt list: encrypted for a public key (format v3 or 5), so it opens with your key. */
     val publicKey: Boolean = false,
+    /** For the decrypt list: the public key text of a signer you haven't saved, so it can be added. */
+    val signerKeyText: String? = null,
 )
 
 data class Work(val mode: Mode, val fraction: Float, val label: String)
@@ -111,6 +113,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val ticked = mutableStateListOf<String>()
     var decryptKeyId by mutableStateOf(prefs.decryptKeyId); private set
     var keyPassphrase by mutableStateOf("")
+
+    /** Encrypt page: sign with one of your keys (its id), or null. */
+    var signWithId by mutableStateOf(prefs.signWith); private set
+    var signPassphrase by mutableStateOf("")
+
+    /** Keys page: public key text to put in the "Add someone's key" box (from a file's unknown signer). */
+    var pendingContact by mutableStateOf<String?>(null)
     var keysWorking by mutableStateOf<String?>(null); private set
     /** The last result on the Keys page: text and whether it went well. */
     var keysMessage by mutableStateOf<Pair<String, Boolean>?>(null)
@@ -168,6 +177,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLockWith(key: Boolean) { lockWithKey = key; prefs.lockWithKey = key }
 
+    fun chooseSigner(id: String?) {
+        if (id != signWithId) signPassphrase = ""
+        signWithId = id
+        prefs.signWith = id
+    }
+
+    /** The key files are signed with, if any (and if it still exists). */
+    val signer: KeyRing.MyKey? get() = myKeys.firstOrNull { it.id == signWithId }
+
+    /** "Signed by …" for a checked signature: one of your keys, a saved contact, or an unknown key's fingerprint. */
+    private fun signedBy(signer: PublicKey): String = when (val who = runCatching { keyRing.whoSigned(signer) }.getOrNull()) {
+        is KeyRing.MyKey -> "Signed by you (${who.name})"
+        is KeyRing.Contact -> "Signed by ${who.name}"
+        else -> "Signed by a key you haven't saved (${signer.fingerprint})"
+    }
+
+    /** Keys page, with an unknown signer's key ready to add. */
+    fun saveSignerKey(item: Item) {
+        pendingContact = item.signerKeyText ?: return
+        openKeys()
+    }
+
     fun toggleRecipient(id: String) { if (id in ticked) ticked.remove(id) else ticked.add(id) }
 
     fun chooseDecryptKey(id: String) {
@@ -220,7 +251,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val data = storage.open(uri).use { it.readBytes() }
             when (val added = keyRing.importFile(data)) {
                 is KeyRing.MyKey -> "Added your key “${added.name}”. Its passphrase is the one it was made with."
-                is KeyRing.Contact -> "Added “${added.name}”. Check the fingerprint ${added.fingerprint} with them."
+                is KeyRing.Contact -> if (added.upgraded) {
+                    "Updated “${added.name}” with the key they sign with. Compare the new fingerprint ${added.fingerprint} with them."
+                } else {
+                    "Added “${added.name}”. Check the fingerprint ${added.fingerprint} with them."
+                }
                 else -> "Added."
             }
         }
@@ -230,7 +265,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         keysJob("Adding…") {
             val added = keyRing.addContact(text, name.ifBlank { null })
             viewModelScope.launch(Dispatchers.Main) { onAdded() }
-            "Added “${added.name}”."
+            if (added.upgraded) {
+                "Updated “${added.name}” with the key they sign with. Its fingerprint is now ${added.fingerprint}. Compare it with them once more."
+            } else {
+                "Added “${added.name}”."
+            }
         }
     }
 
@@ -429,7 +468,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     it.formatVersion == 1 -> "Older format (v1)"
                                     it.isPublicKey -> "Public key · for ${plural(it.recipients, "person", "people")}"
                                     else -> it.kdf.substringBefore(",") + " · format v${it.formatVersion}"
-                                }
+                                } + if (it.signed) " · signed" else ""
                             },
                             { size(d.size) },
                         ),
@@ -543,7 +582,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (chosenRecipients().isEmpty()) listOf("Choose at least one person to encrypt for.") else emptyList()
         } else {
             Passwords.policyIssues(password, confirm)
-        }
+        } + if (signer != null && signPassphrase.isEmpty()) listOf("Type the passphrase of the key you sign with.") else emptyList()
 
     fun startEncrypt() {
         if (busy) return
@@ -557,10 +596,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val bundleName = Names.safeFilename(packName.trim(), "My files")
         val params = level.params
         val replace = replaceExisting
+        val signWith = signer
+        val signPhrase = signPassphrase
         cancelFlag.set(false)
         encryptSummary = null
-        _work.value = Work(Mode.ENCRYPT, 0f, "Preparing…")
+        _work.value = Work(Mode.ENCRYPT, 0f, if (signWith != null) "Unlocking the key you sign with…" else "Preparing…")
         viewModelScope.launch(Dispatchers.IO) {
+            // Unlock the signing key once for the whole run; a wrong passphrase stops before anything is written.
+            val signing = signWith?.let { runCatching { it.unlock(signPhrase) } }
+            val signKey = signing?.getOrElse { e ->
+                todo.forEach { item -> update(Mode.ENCRYPT, item.id) { it.copy(state = ItemState.FAILED, message = message(e)) } }
+                withContext(Dispatchers.Main) {
+                    _work.value = null
+                    encryptSummary = Summary(Mode.ENCRYPT, 0, todo.size, outputLabel ?: "the save folder")
+                }
+                return@launch
+            }
+            if (signKey != null) refreshKeys() // the full public key is remembered on first unlock
             val outDir = storage.rootDoc(tree)
             val total = todo.sumOf { (it.size ?: 0L) + 1024 }.coerceAtLeast(1)
             var doneBytes = 0L
@@ -589,7 +641,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val d = storage.describe(single.uri)
                             val size = d.size ?: storage.sizeOf(single.uri)
                             storage.open(single.uri).use { input ->
-                                Engine.encryptFile(input, size, single.name, d.mtimeMillis?.let { it / 1000.0 }, out, pw, params, progress = progress, cancel = cancelFlag::get, recipients = recipients)
+                                Engine.encryptFile(
+                                    input, size, single.name, d.mtimeMillis?.let { it / 1000.0 }, out, pw, params,
+                                    progress = progress, cancel = cancelFlag::get, recipients = recipients, signer = signKey,
+                                )
                             }
                         } else {
                             val entries = if (single != null) {
@@ -597,7 +652,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             } else {
                                 bundle(items)
                             }
-                            Engine.encryptFolder(name, entries, out, pw, params, progress = progress, cancel = cancelFlag::get, recipients = recipients)
+                            Engine.encryptFolder(
+                                name, entries, out, pw, params,
+                                progress = progress, cancel = cancelFlag::get, recipients = recipients, signer = signKey,
+                            )
                         }
                     }
                     if (cancelFlag.get()) throw CancelledException()
@@ -622,6 +680,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (!cancelled) withContext(Dispatchers.Main) { record(true, name, items.sumOf { it.size ?: 0L }, false, message(e)) }
                 }
             }
+            signKey?.seed?.fill(0)
             withContext(Dispatchers.Main) {
                 _work.value = null
                 encryptSummary = Summary(Mode.ENCRYPT, ok, failed, outputLabel ?: "the save folder")
@@ -629,6 +688,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     password = ""
                     confirm = ""
                     suggested = null
+                    signPassphrase = ""
                 }
                 if (cancelFlag.get()) notice = "Cancelled. Nothing was left half-written."
             }
@@ -705,10 +765,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 result.onSuccess { r ->
                     ok++
                     val outName = sink.createdName ?: r.name
+                    val signedNote = r.signer?.let { signedBy(it) }
+                    val unknownSigner = r.signer?.takeIf { s -> runCatching { keyRing.whoSigned(s) }.getOrNull() == null }
                     update(Mode.DECRYPT, item.id) {
                         it.copy(
                             state = ItemState.DONE, outputUri = sink.created, outputName = outName, outputIsFolder = sink.isFolder,
-                            message = if (sink.isFolder) "Restored the folder $outName" else "Restored as $outName",
+                            message = (if (sink.isFolder) "Restored the folder $outName" else "Restored as $outName") +
+                                (signedNote?.let { s -> ". $s." } ?: ""),
+                            signerKeyText = unknownSigner?.toText(),
                         )
                     }
                     withContext(Dispatchers.Main) { record(false, item.name, r.sizeBytes, true, "Restored as $outName") }
@@ -729,6 +793,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     keyPassphrase = ""
                     forgetUnlockedKey()
                 }
+                if (todo.any { it.publicKey }) refreshKeys() // an unlocked key's full public key is now remembered
                 if (cancelFlag.get()) notice = "Cancelled. Nothing was left half-written."
             }
         }
