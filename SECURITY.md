@@ -41,6 +41,8 @@ These are outside what any file-encryption app can promise:
 - **One window per user.** So that files opened from the right-click menu join the window that is already open, the desktop app listens on a local socket (a named pipe on Windows) that only your user account can open. Another app running as you can use it to add files to the app's list, nothing more: it can't start a job, read a password or see results. The right-click items themselves are small files or registry entries in your own user account, added only when you turn them on.
 - **What is visible:** that a file is a `.sfep` file, its approximate size (to the nearest segment), and either the password-hashing settings or how many people it was encrypted for (never who).
 
+The [privacy policy](https://dazedcoder1.github.io/SecureFileEncryptor/privacy.html) says the same in plain words: what the apps keep on your device, what the room server, the STUN server and GitHub see, and that there are no accounts or analytics.
+
 For a full review, [docs/REVIEW.md](docs/REVIEW.md) sets out the scope, the threat model, where the code is and how to run the tests.
 
 ## Cryptography used

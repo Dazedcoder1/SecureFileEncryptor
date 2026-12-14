@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sfe import APP_NAME, HOMEPAGE, __version__
+from sfe import APP_NAME, HOMEPAGE, PRIVACY_POLICY, __version__
 from sfe.core.kdf import SecurityLevel, argon2_available, default_params
 from sfe.gui import widgets as w
 from sfe.gui.update_check import UpdateChecker
@@ -173,7 +173,13 @@ class SettingsPage(QScrollArea):
         card.body.addWidget(w.label("AES-256-GCM · Argon2id · ML-KEM-768 + X25519 · file format v2 and v3", "Small"))
         link = w.icon_button("Project page", "open", "Ghost", role="accent")
         link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(HOMEPAGE)))
-        card.body.addWidget(link, 0, Qt.AlignLeft)
+        self.privacy_link = w.icon_button("Privacy policy", "open", "Ghost", role="accent")
+        self.privacy_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(PRIVACY_POLICY)))
+        links = QHBoxLayout()
+        links.addWidget(link)
+        links.addWidget(self.privacy_link)
+        links.addStretch(1)
+        card.body.addLayout(links)
         root.addStretch(1)
         self._refresh_output()
 

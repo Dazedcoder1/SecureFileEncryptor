@@ -566,6 +566,10 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                     TextButton(onClick = { uri.openUri("https://dazedcoder1.github.io/SecureFileEncryptor/") }, contentPadding = PaddingValues(0.dp)) {
                         Text("Website", color = p.accent)
                     }
+                    Spacer(Modifier.size(16.dp))
+                    TextButton(onClick = { uri.openUri("https://dazedcoder1.github.io/SecureFileEncryptor/privacy.html") }, contentPadding = PaddingValues(0.dp)) {
+                        Text("Privacy policy", color = p.accent)
+                    }
                 }
             }
         }
