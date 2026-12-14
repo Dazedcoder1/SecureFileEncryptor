@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The website fits narrow phones: the page buttons show their icon above a short label, cards and the room code box no longer run off the side of the screen, and the About and Rooms cards stack on one column.
+- The website no longer turns into the README page after some changes to the project. It is now rebuilt on every change, so the app always comes back on top.
 - Release builds no longer stop when a release's tag isn't like `v2.2.0`. They take the version from the VERSION file instead and say so. *Build apps* can also be run by hand with a release tag to attach the downloads to that release, as *Android app* already could.
 
 ## 2.2.0

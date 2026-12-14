@@ -3,16 +3,11 @@ name: Web app
 # Tests the browser version against the Python core in both directions, then
 # publishes it to GitHub Pages from main.
 on:
+  # Every change to main redeploys the site. If the repository's Pages setting still says
+  # "Deploy from a branch", GitHub also publishes the README there on each push; this run
+  # finishes later and puts the app back. Settings > Pages > Source: GitHub Actions stops that.
   push:
     branches: [main]
-    paths:
-      - "web/**"
-      - "relay/**"
-      - "docs/room-words.txt"
-      - "VERSION"
-      - "src/sfe/core/**"
-      - "scripts/web_interop.py"
-      - ".github/workflows/web.yml"
   pull_request:
     paths:
       - "web/**"

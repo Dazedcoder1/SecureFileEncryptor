@@ -231,10 +231,10 @@ select {
 .segmented button[aria-checked='true'] { background: var(--surface); color: var(--text); font-weight: 600; }
 .segmented + .small { margin-bottom: 0; }
 .checks { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
-.checks label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.checks label { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; cursor: pointer; min-width: 0; }
 .checks input { accent-color: var(--accent); width: 16px; height: 16px; }
 .checks .fp { margin-left: auto; }
-.fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .key-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .list-head.first { margin-top: 0; }
 .key-text { width: 100%; box-sizing: border-box; resize: vertical; color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
@@ -244,7 +244,7 @@ select {
 .empty { color: var(--muted); padding: 6px 2px; }
 
 /* ------------------------------------------------------------- about */
-.about { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.about { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .about h2 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
 .about h2 .ico { color: var(--accent); }
 .about p { margin: 0 0 8px; color: var(--muted); }
@@ -257,7 +257,7 @@ select {
 .card-title { font-size: 15px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
 .card-title .ico { color: var(--accent); }
 .card p { margin: 0 0 14px; }
-.room-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.room-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; }
 .room-how { grid-column: 1 / -1; }
 .room-how .plain { margin-bottom: 4px; }
 .room-join { display: flex; gap: 8px; }
@@ -299,7 +299,7 @@ select {
   .sidebar-foot { margin: 0; order: 2; }
   .theme-btn .label, .version { display: none; }
   .nav { order: 3; flex-direction: row; width: 100%; gap: 4px; }
-  .nav-btn { flex: 1; justify-content: center; padding: 8px 6px; }
+  .nav-btn { flex: 1 1 0; min-width: 0; justify-content: center; padding: 8px 6px; }
   .content { padding: 18px 14px calc(30px + env(safe-area-inset-bottom)); }
   .grid { grid-template-columns: 1fr; gap: 14px; }
   .page-head h1 { font-size: 22px; }
@@ -307,6 +307,26 @@ select {
   .dropzone { padding: 22px 16px; }
   .list-head { margin-top: 14px; }
   .room-code { font-size: 26px; }
+}
+/* Phones: the five page buttons get the icon above a short label, so they always fit the width. */
+@media (max-width: 560px) {
+  .nav { gap: 2px; }
+  .nav-btn {
+    flex-direction: column; gap: 3px; padding: 6px 2px; font-size: 11.5px; line-height: 1.15;
+    text-align: center; overflow-wrap: anywhere;
+  }
+  .nav-btn .ico { width: 18px; height: 18px; }
+  .content { padding-left: 12px; padding-right: 12px; }
+  .card { padding: 16px 14px; }
+  .page-head h1 { font-size: 21px; }
+  .room-code { font-size: 22px; }
+  .qr { width: min(220px, 70vw); height: min(220px, 70vw); }
+}
+/* Very narrow phones: the room code box gets its own line above Join and Scan. */
+@media (max-width: 380px) {
+  .room-join { flex-wrap: wrap; }
+  .room-join .text-input { flex: 1 1 100%; }
+  .room-join .btn { flex: 1; }
 }
 @media (hover: none) {
   .drop-title .desktop-only { display: none; }
