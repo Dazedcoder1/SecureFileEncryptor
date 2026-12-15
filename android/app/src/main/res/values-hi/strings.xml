@@ -253,6 +253,8 @@
     <string name="some_files_here_were_encrypted_for">यहाँ की कुछ फ़ाइलें पब्लिक कुंजी के लिए एन्क्रिप्ट की गई थीं। उन्हें खोलने के लिए कुंजियाँ पेज पर अपनी कुंजी का बैकअप (.sfekey) इम्पोर्ट करें।</string>
     <string name="something_went_wrong">कुछ गड़बड़ हो गई।</string>
     <string name="source_code">सोर्स कोड</string>
+    <string name="support">सहयोग करें</string>
+    <string name="support_on_patreon">Patreon पर सहयोग करें</string>
     <string name="start_a_room">रूम शुरू करें</string>
     <string name="stay">रुकें</string>
     <string name="stop">रोकें</string>

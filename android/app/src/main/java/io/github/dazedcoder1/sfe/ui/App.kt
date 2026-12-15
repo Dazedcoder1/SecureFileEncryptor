@@ -3,6 +3,15 @@ package io.github.dazedcoder1.sfe.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,8 +103,10 @@ fun SecureFileApp(vm: MainViewModel) {
                     BrandMark(30.dp)
                     Text(
                         tr(R.string.app_name), color = p.text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
-                        modifier = Modifier.padding(start = 10.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp).weight(1f),
                     )
+                    SupportButton()
                 }
                 HorizontalDivider(color = p.border)
             }
@@ -127,5 +139,28 @@ fun SecureFileApp(vm: MainViewModel) {
                 else -> SettingsScreen(vm, chooseOutput)
             }
         }
+    }
+}
+
+/** The project's Patreon page, linked from the top bar and from Settings. */
+const val PATREON_URL = "https://patreon.com/ShamsTahzib"
+
+/** A small "Support" pill at the right of the top bar that opens the Patreon page. */
+@Composable
+private fun SupportButton() {
+    val p = LocalPalette.current
+    val uri = LocalUriHandler.current
+    val label = tr(R.string.support_on_patreon)
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(p.accentSoft)
+            .clickable(onClickLabel = label, role = Role.Button) { uri.openUri(PATREON_URL) }
+            .semantics { contentDescription = label }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = p.accent, modifier = Modifier.size(16.dp))
+        Text(tr(R.string.support), color = p.accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
     }
 }

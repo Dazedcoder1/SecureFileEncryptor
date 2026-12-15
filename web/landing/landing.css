@@ -84,6 +84,11 @@ p { margin: 0; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-text); }
 .btn-small { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.btn-support { background: var(--accent-soft); border-color: transparent; color: var(--accent); gap: 6px; }
+.btn-support:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.btn-support svg { width: 16px; height: 16px; flex: none; }
+.btn-support .short { display: none; }
+.top-nav + .btn-support { margin-left: 0; }
 
 /* ------------------------------------------------------------- hero */
 .hero { padding: 72px 0 64px; }
@@ -186,6 +191,10 @@ h2 { font-size: clamp(26px, 3.4vw, 34px); letter-spacing: -0.01em; }
   .wrap { width: calc(100% - 32px); }
   .gallery { margin-inline: -16px; padding-inline: 16px; }
   .brand span { font-size: 15px; }
+  .top-row { gap: 10px; }
+  .top-row .brand { margin-right: auto; }
+  .btn-support .long { display: none; }
+  .btn-support .short { display: inline; }
   .hero { padding: 36px 0 44px; }
   .lead { font-size: 16px; }
   .hero-actions .btn { flex: 1 1 100%; }
@@ -193,6 +202,6 @@ h2 { font-size: clamp(26px, 3.4vw, 34px); letter-spacing: -0.01em; }
   .cards, .downloads { grid-template-columns: 1fr; }
   .dl-actions .btn { flex: 1 1 auto; }
 }
-@media (max-width: 380px) {
+@media (max-width: 480px) {
   .brand span { display: none; }
 }
