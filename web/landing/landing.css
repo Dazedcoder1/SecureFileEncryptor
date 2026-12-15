@@ -138,6 +138,17 @@ h2 { font-size: clamp(26px, 3.4vw, 34px); letter-spacing: -0.01em; }
   padding: 2px 8px; border-radius: 999px;
 }
 
+.support {
+  margin-top: 24px; padding: 22px; border-radius: 14px;
+  background: var(--accent-soft); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+}
+.support h3 { font-size: 17px; margin-bottom: 4px; }
+.support p { font-size: 15px; }
+@media (max-width: 560px) {
+  .support { flex-direction: column; align-items: stretch; }
+}
+
 .note {
   margin-top: 24px; padding: 22px; border-radius: 14px;
   background: var(--surface2); border: 1px solid var(--border);
