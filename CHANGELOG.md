@@ -4,6 +4,7 @@
 
 ### Added
 
+- A *Support* button on Patreon at the top of the home page, the web app and the Android app, and a Patreon link in the Android app's Settings.
 - A *Support on Patreon* link on the home page (next to the downloads and at the bottom) and on the web app's About page.
 - A home page at https://dazedcoder1.github.io/SecureFileEncryptor/ with what the app does, screenshots, and downloads for every system from the latest release, with the one for your device first. The web app moved to https://dazedcoder1.github.io/SecureFileEncryptor/app/. Room links and QR codes made by earlier versions, and old links to the app's pages, still open the app.
 

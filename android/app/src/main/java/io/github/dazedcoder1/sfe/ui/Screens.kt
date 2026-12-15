@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -593,6 +594,10 @@ fun SettingsScreen(vm: MainViewModel, chooseOutput: (Mode?) -> Unit) {
                     TextButton(onClick = { uri.openUri("https://dazedcoder1.github.io/SecureFileEncryptor/privacy.html") }, contentPadding = PaddingValues(0.dp)) {
                         Text(tr(R.string.privacy_policy), color = p.accent)
                     }
+                }
+                TextButton(onClick = { uri.openUri(PATREON_URL) }, contentPadding = PaddingValues(0.dp)) {
+                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = p.accent, modifier = Modifier.size(16.dp))
+                    Text((" " + tr(R.string.support_on_patreon)), color = p.accent)
                 }
             }
         }
